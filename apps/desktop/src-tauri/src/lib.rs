@@ -452,6 +452,12 @@ fn select_preview(app: AppHandle, store: State<'_, AppStore>, id: EntityId, slid
 }
 
 #[tauri::command]
+fn project_slide(app: AppHandle, store: State<'_, AppStore>, id: EntityId, slide_index: usize) -> Result<AppSnapshot, String> {
+    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.project_slide(id, slide_index)?;
+    commit(&app, &store)
+}
+
+#[tauri::command]
 fn go_live(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
     store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.go_live()?;
     commit(&app, &store)
@@ -616,7 +622,7 @@ pub fn run() {
             set_slide_background, clear_slide_background, update_service_metadata,
             update_presentation_theme,
             move_service_entry, remove_service_entry, update_service_notes,
-            select_preview, go_live, step_live, set_blank, send_alert, clear_alert,
+            select_preview, project_slide, go_live, step_live, set_blank, send_alert, clear_alert,
             save_service_as, open_service_dialog, toggle_projector, open_stage_window,
             start_lan, stop_lan, get_lan_status
         ])

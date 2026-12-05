@@ -667,6 +667,24 @@ impl AppSnapshot {
         Ok(())
     }
 
+    pub fn project_slide(&mut self, entry_id: EntityId, slide_index: usize) -> Result<(), String> {
+        let entry = self.service.iter().find(|entry| entry.id == entry_id)
+            .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
+        if slide_index >= entry.slides.len() {
+            return Err("El número de diapositiva no es válido".into());
+        }
+        let target = Cursor { entry_id, slide_index };
+        let previous_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
+        self.preview = Some(target.clone());
+        self.live = Some(target);
+        if previous_entry != Some(entry_id) {
+            self.record_song_projection(entry_id);
+        }
+        self.blank_mode = BlankMode::None;
+        self.bump_version();
+        Ok(())
+    }
+
     pub fn go_live(&mut self) -> Result<(), String> {
         let target = self.preview.clone();
         if target.is_none() {

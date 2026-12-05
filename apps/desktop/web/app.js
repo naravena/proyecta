@@ -9,7 +9,7 @@ let workspace = "library";
 let search = "";
 let toastTimer = null;
 let lanInfo = { running: false, port: null, controlUrls: [], stageUrls: [] };
-const defaultPanelOrder = ["live", "controls", "preview", "alerts"];
+const defaultPanelOrder = ["preview", "alerts"];
 let projectorOpen = false;
 let layoutEditing = false;
 let panelOrder = loadPanelOrder();
@@ -118,13 +118,27 @@ function panelBlock(id, content) {
 }
 function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
   const blocks = {
-    live: panelBlock("live", `<div class="live-head"><span class="eyebrow">VISTA EN VIVO</span><button class="small-btn" data-action="blank">${state.blankMode === "black" ? "Restaurar" : "Pantalla negra"}</button></div><div class="live-canvas ${state.blankMode === "black" ? "blackout" : ""}">${state.blankMode === "black" ? "" : (liveSlide ? `${imageMarkup(liveSlide.imagePath, "rail-image")}${esc(liveSlide.body)}` : "Sin diapositiva en vivo")}</div><div class="live-title">${liveEntry ? esc(liveEntry.title) : "La proyección está en espera"}</div>`),
-    controls: panelBlock("controls", `<div class="live-controls"><button class="btn" data-action="prev-live">← Anterior</button><button class="btn" data-action="next-live">Siguiente →</button><button class="btn primary" data-action="go-live">Enviar vista previa a proyección</button></div>`),
     preview: panelBlock("preview", `<div class="service-detail"><h3>Vista previa</h3><div class="live-canvas">${previewSlide ? `${imageMarkup(previewSlide.imagePath, "rail-image")}${esc(previewSlide.body)}` : "Selecciona una diapositiva"}</div><div class="live-title">${previewEntry ? esc(previewEntry.title) : ""}</div>${previewEntry ? `<button class="small-btn" data-action="${previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background"}" data-id="${previewEntry.id}" data-index="${state.preview.slideIndex}">${previewSlide?.imagePath ? "Quitar fondo de diapositiva" : "Fondo de diapositiva"}</button><button class="small-btn" data-action="stage-cue">Enviar indicación privada al escenario</button>` : ""}</div>`),
     alerts: panelBlock("alerts", `<div class="service-detail"><h3>Avisos</h3><button class="btn" data-action="send-alert">+ Nuevo aviso</button>${state.alert ? `<button class="small-btn" data-action="clear-alert">Quitar aviso activo</button>` : ""}</div>`),
   };
   const order = layoutEditing ? panelOrderDraft : panelOrder;
-  return `<aside class="right-rail">${panelEditTools()}${order.map((id) => blocks[id]).join("")}</aside>`;
+  const liveLabel = liveSlide?.label ? ` · ${liveSlide.label}` : "";
+  const selectionLabel = previewSlide?.label ? ` · ${previewSlide.label}` : "";
+  return `<aside class="right-rail">
+    <section class="control-dock" aria-label="Controles de proyección">
+      <div class="dock-status"><span class="live-indicator"><i></i> EN VIVO</span><strong>${liveEntry ? `${esc(liveEntry.title)}${esc(liveLabel)}` : "Proyección en espera"}</strong><span class="dock-selection">Selección: ${previewEntry ? `${esc(previewEntry.title)}${esc(selectionLabel)}` : "ninguna"}</span></div>
+      <div class="dock-actions">
+        <button class="btn" data-action="prev-live" title="Diapositiva anterior (←)">← Anterior</button>
+        <button class="btn primary" data-action="go-live" ${previewSlide ? "" : "disabled"}>Proyectar selección</button>
+        <button class="btn" data-action="next-live" title="Siguiente diapositiva (→)">Siguiente →</button>
+        <button class="small-btn" data-action="blank">${state.blankMode === "black" ? "Restaurar pantalla" : "Pantalla negra"}</button>
+        <button class="small-btn ${projectorOpen ? "projection-open" : ""}" data-action="toggle-projector">${projectorOpen ? "Cerrar proyección" : "Abrir proyección"}</button>
+        <button class="small-btn" data-action="send-alert">Aviso</button>
+        ${state.alert ? `<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>` : ""}
+      </div>
+    </section>
+    <details class="dock-more"><summary>Vista previa y opciones del panel</summary><div class="dock-extra">${panelEditTools()}${order.map((id) => blocks[id]).join("")}</div></details>
+  </aside>`;
 }
 
 function notify(message) {
@@ -260,7 +274,7 @@ function renderOperator() {
       </div>
     </header>
     <div class="workspace">
-      <main class="main-area">${workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService()}</main>
+      <main class="main-area ${workspace === "service" ? "service-main" : ""}">${workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService()}</main>
       ${renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide)}
     </div>
     <footer class="statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin conexión a Internet</span><span>${state.songs.length} canciones · ${state.service.length} elementos</span></footer>
@@ -308,11 +322,13 @@ function renderService() {
     </article>`;
   }).join("");
   const selected = currentEntry(state.preview);
-  const slideStrip = selected ? `<div class="service-detail"><h3>Diapositivas · ${esc(selected.title)}</h3><div class="service-toolbar">${selected.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${selected.id}">Quitar fondo del elemento</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${selected.id}">Asignar fondo al elemento</button>`}</div><div class="slide-strip">${selected.slides.map((slide, i) => `<button class="slide-chip ${state.preview?.slideIndex === i ? "active" : ""}" data-action="select-slide" data-id="${selected.id}" data-index="${i}">${i + 1}. ${slide.label ? `<strong>${esc(slide.label)}</strong><br>` : ""}${esc(slide.body.slice(0, 100))}</button>`).join("")}</div></div>` : "";
+  const slideStrip = selected ? `<div class="service-detail"><h3>Diapositivas · ${esc(selected.title)} <span class="subheading">(clic para proyectar)</span></h3><div class="service-toolbar">${selected.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${selected.id}">Quitar fondo del elemento</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${selected.id}">Asignar fondo al elemento</button>`}</div><div class="slide-strip">${selected.slides.map((slide, i) => `<button class="slide-chip ${state.preview?.slideIndex === i ? "active" : ""} ${state.live?.entryId === selected.id && state.live?.slideIndex === i ? "is-live" : ""}" data-action="select-slide" data-id="${selected.id}" data-index="${i}"><span class="slide-chip-index">${String(i + 1).padStart(2, "0")}</span>${slide.label ? `<strong>${esc(slide.label)}</strong>` : ""}<span>${esc(slide.body.slice(0, 150))}</span></button>`).join("")}</div></div>` : `<div class="empty"><strong>Selecciona un elemento</strong>Elige una canción de la lista para ver sus diapositivas.</div>`;
   return `<div class="heading-row"><div><h1>${esc(state.serviceName || "Servicio")}</h1><div class="subheading">Ordena los elementos y prepara el próximo pase.</div></div><button class="btn" data-action="edit-service-metadata">Datos del servicio</button><button class="btn" data-action="create-service">Nuevo servicio</button></div>
     <div class="service-toolbar"><button class="btn" data-action="new-custom">＋ Diapositiva de texto</button><button class="btn" data-action="add-media">+ Audio/vídeo</button><button class="btn" data-action="add-image">+ Añadir imagen</button><button class="btn" data-action="tab-library">＋ Añadir canción</button></div>
-    ${state.service.length ? `<section class="service-list">${entries}</section>` : `<div class="empty"><strong>El servicio está vacío</strong>Añade canciones desde la biblioteca o crea una diapositiva de texto.</div>`}
-    ${slideStrip}`;
+    <div class="service-workbench">
+      <section class="service-list-pane"><div class="pane-heading">Elementos del servicio <span>${state.service.length}</span></div>${state.service.length ? `<section class="service-list">${entries}</section>` : `<div class="empty"><strong>El servicio está vacío</strong>Añade canciones o una diapositiva de texto.</div>`}</section>
+      <section class="service-slide-pane">${slideStrip}</section>
+    </div>`;
 }
 
 function showServiceMetadataEditor() {
@@ -529,7 +545,7 @@ document.addEventListener("click", async (event) => {
       case "move-entry": await call("move_service_entry", { id, delta: Number(button.dataset.delta) }); break;
       case "remove-entry": await call("remove_service_entry", { id }); break;
       case "select-entry": await call("select_preview", { id, slideIndex: 0 }); break;
-      case "select-slide": await call("select_preview", { id, slideIndex: Number(button.dataset.index) }); break;
+      case "select-slide": await call("project_slide", { id, slideIndex: Number(button.dataset.index) }); break;
       case "edit-notes": showNotesEditor(entryById(id)); break;
       case "go-live": await call("go_live"); break;
       case "next-live": await call("step_live", { delta: 1 }); break;
