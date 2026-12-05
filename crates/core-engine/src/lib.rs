@@ -242,6 +242,14 @@ impl AppSnapshot {
         Ok(())
     }
 
+    pub fn set_blank_mode(&mut self, blank: bool) {
+        let next_mode = if blank { BlankMode::Black } else { BlankMode::None };
+        if self.blank_mode != next_mode {
+            self.blank_mode = next_mode;
+            self.bump_version();
+        }
+    }
+
     pub fn step_live(&mut self, delta: isize) {
         let Some(mut cursor) = self.live.clone() else {
             let selected = self.preview.as_ref().filter(|preview| {
@@ -284,4 +292,123 @@ impl AppSnapshot {
     }
 
     fn bump_version(&mut self) { self.version = self.version.saturating_add(1); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn save_song(snapshot: &mut AppSnapshot, title: &str, lyrics: &str) -> EntityId {
+        snapshot.upsert_song(SongDraft {
+            id: None,
+            title: title.to_owned(),
+            author: "Prueba".to_owned(),
+            slides: split_lyrics(lyrics),
+            chords: String::new(),
+        }).expect("song should be valid")
+    }
+
+    fn add_song(snapshot: &mut AppSnapshot, song_id: EntityId) -> EntityId {
+        snapshot.add_song(song_id).expect("song should be addable")
+    }
+
+    #[test]
+    fn blank_paragraphs_split_lyrics_and_ignore_empty_edges() {
+        let slides = split_lyrics("\nVerso 1\nsegunda línea\n\n\nEstribillo\n\n");
+
+        assert_eq!(slides.len(), 2);
+        assert_eq!(slides[0].body, "Verso 1\nsegunda línea");
+        assert_eq!(slides[1].body, "Estribillo");
+    }
+
+    #[test]
+    fn same_song_can_be_added_twice_as_distinct_service_entries() {
+        let mut snapshot = AppSnapshot::default();
+        let song_id = save_song(&mut snapshot, "Canción de prueba", "Verso\n\nEstribillo");
+
+        let first = add_song(&mut snapshot, song_id);
+        let second = add_song(&mut snapshot, song_id);
+
+        assert_eq!(snapshot.service.len(), 2);
+        assert_ne!(first, second);
+        assert_eq!(snapshot.service[0].source_id, Some(song_id));
+        assert_eq!(snapshot.service[1].source_id, Some(song_id));
+    }
+
+    #[test]
+    fn preview_does_not_change_live_until_go_live() {
+        let mut snapshot = AppSnapshot::default();
+        let song_id = save_song(&mut snapshot, "Canción", "Primera\n\nSegunda");
+        let entry_id = add_song(&mut snapshot, song_id);
+
+        snapshot.select_preview(entry_id, 1).expect("slide should exist");
+        assert!(snapshot.live.is_none());
+
+        snapshot.go_live().expect("preview should go live");
+        let live = snapshot.live.as_ref().expect("live cursor should exist");
+        assert_eq!(live.entry_id, entry_id);
+        assert_eq!(live.slide_index, 1);
+    }
+
+    #[test]
+    fn live_navigation_crosses_entries_and_stops_at_service_edges() {
+        let mut snapshot = AppSnapshot::default();
+        let first_song = save_song(&mut snapshot, "Primera", "A1\n\nA2");
+        let second_song = save_song(&mut snapshot, "Segunda", "B1\n\nB2");
+        let first_entry = add_song(&mut snapshot, first_song);
+        let second_entry = add_song(&mut snapshot, second_song);
+        snapshot.select_preview(first_entry, 0).expect("first slide should exist");
+        snapshot.go_live().expect("preview should go live");
+
+        snapshot.step_live(1);
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(1));
+        snapshot.step_live(1);
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.entry_id), Some(second_entry));
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(0));
+        snapshot.step_live(-1);
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.entry_id), Some(first_entry));
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(1));
+        snapshot.step_live(-1);
+        snapshot.step_live(-1);
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.entry_id), Some(first_entry));
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(0));
+    }
+
+    #[test]
+    fn black_screen_preserves_live_position_and_can_be_restored() {
+        let mut snapshot = AppSnapshot::default();
+        let song_id = save_song(&mut snapshot, "Canción", "Primera\n\nSegunda");
+        let entry_id = add_song(&mut snapshot, song_id);
+        snapshot.select_preview(entry_id, 1).expect("slide should exist");
+        snapshot.go_live().expect("preview should go live");
+        let version_before_blank = snapshot.version;
+
+        snapshot.set_blank_mode(true);
+        assert_eq!(snapshot.blank_mode, BlankMode::Black);
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(1));
+        assert!(snapshot.version > version_before_blank);
+
+        snapshot.set_blank_mode(false);
+        assert_eq!(snapshot.blank_mode, BlankMode::None);
+        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(1));
+    }
+
+    #[test]
+    fn saved_service_round_trips_with_private_notes() {
+        let mut snapshot = AppSnapshot::default();
+        let song_id = save_song(&mut snapshot, "Canción", "Verso\n\nCoro");
+        let entry_id = add_song(&mut snapshot, song_id);
+        snapshot.service[0].notes = "Indicación privada".to_owned();
+        let expected_title = snapshot.service[0].title.clone();
+        let file = ServiceFile { format_version: 1, service: snapshot.service };
+
+        let json = serde_json::to_string(&file).expect("service should serialize");
+        let restored: ServiceFile = serde_json::from_str(&json).expect("service should deserialize");
+
+        assert_eq!(restored.format_version, 1);
+        assert_eq!(restored.service.len(), 1);
+        assert_eq!(restored.service[0].id, entry_id);
+        assert_eq!(restored.service[0].title, expected_title);
+        assert_eq!(restored.service[0].notes, "Indicación privada");
+    }
 }

@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf, sync::Mutex};
 
 use lumenstage_core::{
-    AlertDestination, AlertMessage, AppSnapshot, BlankMode, EntityId, ServiceFile, SongDraft,
+    AlertDestination, AlertMessage, AppSnapshot, EntityId, ServiceFile, SongDraft,
 };
 use serde::Deserialize;
 use tauri::{
@@ -197,8 +197,7 @@ fn step_live(app: AppHandle, store: State<'_, AppStore>, delta: isize) -> Result
 fn set_blank(app: AppHandle, store: State<'_, AppStore>, blank: bool) -> Result<AppSnapshot, String> {
     {
         let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
-        snapshot.blank_mode = if blank { BlankMode::Black } else { BlankMode::None };
-        snapshot.version = snapshot.version.saturating_add(1);
+        snapshot.set_blank_mode(blank);
     }
     commit(&app, &store)
 }

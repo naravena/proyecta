@@ -35,3 +35,13 @@ cargo build --release -p proyecta-desktop
 ```
 
 The executable will be under `target\release`. An installer/bundle is not configured as a release deliverable yet.
+
+## Basic tests
+
+Run the core behavior tests with:
+
+```powershell
+cargo test -p lumenstage-core
+```
+
+The current tests cover paragraph splitting, repeated songs in a service, preview/live separation, live navigation boundaries, blackout position preservation, and service serialization. The desktop WebView E2E harness is a separate next step; see [docs/MINIMUM-TESTS.md](docs/MINIMUM-TESTS.md).
