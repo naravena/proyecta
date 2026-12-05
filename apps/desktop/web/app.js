@@ -20,6 +20,8 @@ let panelVisibility = loadPanelVisibility();
 let panelVisibilityDraft = { ...panelVisibility };
 const defaultUiTheme = { accent: "#6b63d9", background: "#f5f6f8", fontFamily: "Segoe UI", fontScale: 100, density: "comfortable" };
 let uiTheme = loadUiTheme();
+let installedFonts = ["Segoe UI", "Arial", "Aptos", "Verdana", "Tahoma", "Trebuchet MS", "Georgia"];
+let installedFontsLoaded = false;
 let searchScope = "all";
 let compactLibrary = localStorage.getItem("proyecta-library-compact") === "true";
 
@@ -65,11 +67,27 @@ function loadUiTheme() {
     return {
       accent: /^#[0-9a-f]{6}$/i.test(saved.accent || "") ? saved.accent : defaultUiTheme.accent,
       background: /^#[0-9a-f]{6}$/i.test(saved.background || "") ? saved.background : defaultUiTheme.background,
-      fontFamily: ["Segoe UI", "Arial", "Aptos", "Verdana", "Tahoma", "Trebuchet MS", "Georgia"].includes(saved.fontFamily) ? saved.fontFamily : defaultUiTheme.fontFamily,
+      fontFamily: typeof saved.fontFamily === "string" && saved.fontFamily.trim() && saved.fontFamily.length <= 120 ? saved.fontFamily.trim() : defaultUiTheme.fontFamily,
       fontScale: Math.min(140, Math.max(90, Number(saved.fontScale) || defaultUiTheme.fontScale)),
       density: ["comfortable", "compact"].includes(saved.density) ? saved.density : defaultUiTheme.density,
     };
   } catch { return { ...defaultUiTheme }; }
+}
+
+async function loadInstalledFonts() {
+  if (!installedFontsLoaded) {
+    try {
+      const fonts = await invoke("get_installed_fonts");
+      if (Array.isArray(fonts) && fonts.length) installedFonts = [...new Set(fonts.filter((font) => typeof font === "string" && font.trim()))];
+    } catch { /* Browser preview or older app build: keep the common-font fallback. */ }
+    installedFontsLoaded = true;
+  }
+  return installedFonts;
+}
+
+function fontPickerMarkup(id, value, fonts) {
+  const options = [...new Set([value, ...fonts])].map((font) => `<option value="${esc(font)}"></option>`).join("");
+  return `<input id="${id}" class="field" type="text" list="${id}-list" value="${esc(value)}" autocomplete="off" placeholder="Escribe para buscar una fuente" /><datalist id="${id}-list">${options}</datalist>`;
 }
 
 function colorLuminance(hex) {
@@ -370,9 +388,10 @@ function showServiceMetadataEditor() {
   });
 }
 
-function showThemeEditor() {
+async function showThemeEditor() {
+  const fonts = await loadInstalledFonts();
   const theme = state.theme || { backgroundColor: "#050609", textColor: "#ffffff", fontFamily: "Segoe UI", fontSizePx: 64, alignment: "center" };
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label><select id="theme-font" class="field">${["Segoe UI", "Arial", "Georgia", "Verdana", "Tahoma"].map((font) => `<option ${theme.fontFamily === font ? "selected" : ""}>${font}</option>`).join("")}</select></div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
   overlay.querySelector("#theme-size").addEventListener("input", (event) => { overlay.querySelector("#theme-size-label").textContent = `${event.target.value}px`; });
   overlay.querySelector("#save-theme").addEventListener("click", async () => {
     await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: overlay.querySelector("#theme-font").value, fontSizePx: Number(overlay.querySelector("#theme-size").value), alignment: overlay.querySelector("#theme-align").value } });
@@ -380,13 +399,13 @@ function showThemeEditor() {
   });
 }
 
-function showUiThemeEditor() {
+async function showUiThemeEditor() {
+  const fonts = await loadInstalledFonts();
   const original = { ...uiTheme };
   const draft = { ...uiTheme };
-  const fonts = ["Segoe UI", "Arial", "Aptos", "Verdana", "Tahoma", "Trebuchet MS", "Georgia"];
   overlay.innerHTML = `<div class="modal-backdrop"><section class="modal appearance-modal"><h2>Apariencia de Proyecta</h2><p class="subheading">Estos ajustes afectan a la interfaz de quien opera, no al proyector ni a la vista de escenario.</p>
     <div class="form-grid"><div class="form-row"><label for="ui-accent">Color de acento</label><input id="ui-accent" type="color" class="field color-field" value="${esc(draft.accent)}" /></div><div class="form-row"><label for="ui-background">Fondo de la aplicación</label><input id="ui-background" type="color" class="field color-field" value="${esc(draft.background)}" /></div></div>
-    <div class="form-grid"><div class="form-row"><label for="ui-font">Tipografía de la interfaz</label><select id="ui-font" class="field">${fonts.map((font) => `<option ${draft.fontFamily === font ? "selected" : ""}>${font}</option>`).join("")}</select></div><div class="form-row"><label for="ui-density">Espaciado</label><select id="ui-density" class="field"><option value="comfortable" ${draft.density === "comfortable" ? "selected" : ""}>Cómodo</option><option value="compact" ${draft.density === "compact" ? "selected" : ""}>Compacto</option></select></div></div>
+    <div class="form-grid"><div class="form-row"><label for="ui-font">Tipografía de la interfaz</label>${fontPickerMarkup("ui-font", draft.fontFamily, fonts)}</div><div class="form-row"><label for="ui-density">Espaciado</label><select id="ui-density" class="field"><option value="comfortable" ${draft.density === "comfortable" ? "selected" : ""}>Cómodo</option><option value="compact" ${draft.density === "compact" ? "selected" : ""}>Compacto</option></select></div></div>
     <div class="form-row"><label for="ui-size">Tamaño del texto: <span id="ui-size-label">${draft.fontScale}%</span></label><input id="ui-size" type="range" min="90" max="140" step="5" value="${draft.fontScale}" /><div class="range-hints"><span>90%</span><span>100%</span><span>140%</span></div></div>
     <div class="appearance-preview" id="appearance-preview"><strong>Vista previa</strong><p>Biblioteca · Cuando amanece</p><button class="btn primary" type="button">Acción principal</button></div>
     <div class="modal-footer"><button class="btn" id="reset-ui-theme">Restablecer valores</button><button class="btn" id="cancel-ui-theme">Cancelar</button><button class="btn primary" id="save-ui-theme">Guardar apariencia</button></div></section></div>`;

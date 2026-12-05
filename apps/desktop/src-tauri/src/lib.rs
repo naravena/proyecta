@@ -14,6 +14,9 @@ use tauri::{
 };
 use uuid::Uuid;
 
+#[cfg(windows)]
+use winreg::{enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}, RegKey};
+
 struct AppStore {
     snapshot: Mutex<AppSnapshot>,
     data_file: PathBuf,
@@ -219,6 +222,44 @@ fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
 #[tauri::command]
 fn get_snapshot(store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
     store.snapshot.lock().map(|state| state.clone()).map_err(|_| "El estado de la app quedó bloqueado".to_owned())
+}
+
+#[tauri::command]
+fn get_installed_fonts() -> Vec<String> {
+    let mut fonts = std::collections::BTreeMap::<String, String>::new();
+    for font in ["Segoe UI", "Arial", "Aptos", "Verdana", "Tahoma", "Trebuchet MS", "Georgia"] {
+        fonts.insert(font.to_lowercase(), font.to_owned());
+    }
+
+    #[cfg(windows)]
+    {
+        const FONT_KEYS: [&str; 2] = [
+            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
+            "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
+        ];
+        for root in [RegKey::predef(HKEY_LOCAL_MACHINE), RegKey::predef(HKEY_CURRENT_USER)] {
+            for path in FONT_KEYS {
+                if let Ok(key) = root.open_subkey(path) {
+                    for (registry_name, _) in key.enum_values().flatten() {
+                        let mut name = registry_name.trim();
+                        for suffix in [" (TrueType)", " (OpenType)", " (Type 1)", " (All res)"] {
+                            if let Some(stripped) = name.strip_suffix(suffix) {
+                                name = stripped.trim();
+                                break;
+                            }
+                        }
+                        if !name.is_empty() {
+                            fonts.entry(name.to_lowercase()).or_insert_with(|| name.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut fonts: Vec<_> = fonts.into_values().collect();
+    fonts.sort_by_key(|font| font.to_lowercase());
+    fonts
 }
 
 #[tauri::command]
@@ -614,7 +655,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            get_snapshot, split_lyrics, save_song, add_demo_song, delete_song,
+            get_snapshot, get_installed_fonts, split_lyrics, save_song, add_demo_song, delete_song,
             create_service, add_song_to_service, add_custom_text,
             add_image_to_service, set_service_background, clear_service_background,
             add_media_to_service,

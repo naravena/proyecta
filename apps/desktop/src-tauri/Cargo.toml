@@ -20,3 +20,6 @@ serde_json.workspace = true
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 tauri = { version = "2", features = ["protocol-asset"] }
 uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"

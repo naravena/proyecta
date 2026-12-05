@@ -2679,6 +2679,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "uuid",
+ "winreg",
 ]
 
 [[package]]
