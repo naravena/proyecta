@@ -9,6 +9,7 @@ use std::{
 };
 
 use lumenstage_core::{AlertDestination, AlertMessage, AppSnapshot};
+use qrcode::{render::svg, QrCode};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
@@ -25,6 +26,8 @@ pub struct LanInfo {
     pub port: Option<u16>,
     pub control_urls: Vec<String>,
     pub stage_urls: Vec<String>,
+    pub control_qr_svgs: Vec<String>,
+    pub stage_qr_svgs: Vec<String>,
 }
 
 pub struct LanServer {
@@ -77,12 +80,16 @@ pub fn start(app: AppHandle, store: &AppStore) -> Result<LanInfo, String> {
     let port = listener.local_addr().map_err(|error| error.to_string())?.port();
     let control_key = Uuid::new_v4().simple().to_string();
     let stage_key = Uuid::new_v4().simple().to_string();
-    let control_urls = local_ipv4_addresses().into_iter()
+    let addresses = local_ipv4_addresses();
+    let control_urls: Vec<String> = addresses.iter()
+        .copied()
         .map(|ip| format!("http://{ip}:{port}/?role=remote&key={control_key}"))
         .collect();
-    let stage_urls = local_ipv4_addresses().into_iter()
+    let stage_urls: Vec<String> = addresses.into_iter()
         .map(|ip| format!("http://{ip}:{port}/?role=stage&key={stage_key}"))
         .collect();
+    let control_qr_svgs: Vec<String> = control_urls.iter().map(|url| qr_svg(url)).collect();
+    let stage_qr_svgs: Vec<String> = stage_urls.iter().map(|url| qr_svg(url)).collect();
 
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
@@ -99,9 +106,19 @@ pub fn start(app: AppHandle, store: &AppStore) -> Result<LanInfo, String> {
         }
     }).map_err(|error| format!("No se pudo crear el servidor LAN: {error}"))?;
 
-    let info = LanInfo { running: true, port: Some(port), control_urls, stage_urls };
+    let info = LanInfo { running: true, port: Some(port), control_urls, stage_urls, control_qr_svgs, stage_qr_svgs };
     *slot = Some(LanServer { info: info.clone(), stop, worker: Some(worker) });
     Ok(info)
+}
+
+fn qr_svg(value: &str) -> String {
+    match QrCode::new(value.as_bytes()) {
+        Ok(code) => code.render::<svg::Color>().min_dimensions(240, 240).build(),
+        Err(error) => {
+            eprintln!("Could not create LAN connection QR code: {error}");
+            String::new()
+        }
+    }
 }
 
 pub fn stop(store: &AppStore) -> Result<LanInfo, String> {

@@ -15,8 +15,13 @@ let layoutEditing = false;
 let panelOrder = loadPanelOrder();
 let panelOrderDraft = [...panelOrder];
 let draggedPanel = null;
-const defaultUiTheme = { accent: "#6b63d9", background: "#f5f6f8" };
+const defaultPanelVisibility = { preview: true, alerts: true };
+let panelVisibility = loadPanelVisibility();
+let panelVisibilityDraft = { ...panelVisibility };
+const defaultUiTheme = { accent: "#6b63d9", background: "#f5f6f8", fontFamily: "Segoe UI", fontScale: 100, density: "comfortable" };
 let uiTheme = loadUiTheme();
+let searchScope = "all";
+let compactLibrary = localStorage.getItem("proyecta-library-compact") === "true";
 
 const app = document.querySelector("#app");
 const overlay = document.createElement("div");
@@ -57,9 +62,13 @@ function applyPresentationTheme() {
 function loadUiTheme() {
   try {
     const saved = JSON.parse(localStorage.getItem("proyecta-ui-theme") || "{}");
-    return Object.fromEntries(Object.entries(defaultUiTheme).map(([key, fallback]) => [
-      key, /^#[0-9a-f]{6}$/i.test(saved[key] || "") ? saved[key] : fallback,
-    ]));
+    return {
+      accent: /^#[0-9a-f]{6}$/i.test(saved.accent || "") ? saved.accent : defaultUiTheme.accent,
+      background: /^#[0-9a-f]{6}$/i.test(saved.background || "") ? saved.background : defaultUiTheme.background,
+      fontFamily: ["Segoe UI", "Arial", "Aptos", "Verdana", "Tahoma", "Trebuchet MS", "Georgia"].includes(saved.fontFamily) ? saved.fontFamily : defaultUiTheme.fontFamily,
+      fontScale: Math.min(140, Math.max(90, Number(saved.fontScale) || defaultUiTheme.fontScale)),
+      density: ["comfortable", "compact"].includes(saved.density) ? saved.density : defaultUiTheme.density,
+    };
   } catch { return { ...defaultUiTheme }; }
 }
 
@@ -90,6 +99,10 @@ function applyUiTheme() {
   root.setProperty("--muted", muted);
   root.setProperty("--line", mixColors(surface, text, dark ? 0.28 : 0.12));
   root.setProperty("--accent", uiTheme.accent);
+  root.setProperty("--ui-font-family", `"${uiTheme.fontFamily}", system-ui, sans-serif`);
+  root.setProperty("--ui-font-scale", String(uiTheme.fontScale / 100));
+  root.setProperty("--ui-density", uiTheme.density === "compact" ? "0.78" : "1");
+  document.documentElement.dataset.uiDensity = uiTheme.density;
   root.setProperty("--accent-strong", mixColors(uiTheme.accent, dark ? "#ffffff" : "#000000", 0.18));
   root.setProperty("--accent-soft", mixColors(uiTheme.accent, surface, 0.88));
   root.setProperty("--accent-ink", colorLuminance(uiTheme.accent) > 0.48 ? "#20232a" : "#ffffff");
@@ -106,9 +119,16 @@ function loadPanelOrder() {
   } catch { return [...defaultPanelOrder]; }
 }
 
+function loadPanelVisibility() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("proyecta-panel-visibility") || "{}");
+    return { preview: saved.preview !== false, alerts: saved.alerts !== false };
+  } catch { return { ...defaultPanelVisibility }; }
+}
+
 function panelEditTools() {
-  if (!layoutEditing) return `<div class="rail-layout-toolbar"><span>Controles y vistas</span><div>${state.alert ? `<button class="small-btn alert-dismiss" data-action="clear-alert" aria-label="Quitar el aviso activo">Quitar aviso activo</button>` : ""}<button class="small-btn" data-action="edit-panel-layout">Personalizar orden</button></div></div>`;
-  return `<div class="rail-layout-toolbar is-editing"><span>Arrastra los bloques para ordenarlos</span><div><button class="small-btn" data-action="save-panel-layout">Guardar</button><button class="small-btn" data-action="cancel-panel-layout">Cancelar</button><button class="small-btn" data-action="reset-panel-layout">Restablecer</button></div></div>`;
+  if (!layoutEditing) return `<div class="rail-layout-toolbar"><span>Vistas y avisos</span><div>${state.alert ? `<button class="small-btn alert-dismiss" data-action="clear-alert" aria-label="Quitar el aviso activo">Quitar aviso activo</button>` : ""}<button class="small-btn" data-action="edit-panel-layout">Personalizar panel</button></div></div>`;
+  return `<div class="rail-layout-toolbar is-editing"><span>Orden y visibilidad del panel</span><div class="panel-layout-options"><label><input type="checkbox" data-panel-toggle="preview" ${panelVisibilityDraft.preview ? "checked" : ""}/> Vista previa</label><label><input type="checkbox" data-panel-toggle="alerts" ${panelVisibilityDraft.alerts ? "checked" : ""}/> Avisos</label></div><div><button class="small-btn" data-action="save-panel-layout">Guardar</button><button class="small-btn" data-action="cancel-panel-layout">Cancelar</button><button class="small-btn" data-action="reset-panel-layout">Restablecer</button></div></div>`;
 }
 
 function panelBlock(id, content) {
@@ -121,12 +141,12 @@ function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
     preview: panelBlock("preview", `<div class="service-detail"><h3>Vista previa</h3><div class="live-canvas">${previewSlide ? `${imageMarkup(previewSlide.imagePath, "rail-image")}${esc(previewSlide.body)}` : "Selecciona una diapositiva"}</div><div class="live-title">${previewEntry ? esc(previewEntry.title) : ""}</div>${previewEntry ? `<button class="small-btn" data-action="${previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background"}" data-id="${previewEntry.id}" data-index="${state.preview.slideIndex}">${previewSlide?.imagePath ? "Quitar fondo de diapositiva" : "Fondo de diapositiva"}</button><button class="small-btn" data-action="stage-cue">Enviar indicación privada al escenario</button>` : ""}</div>`),
     alerts: panelBlock("alerts", `<div class="service-detail"><h3>Avisos</h3><button class="btn" data-action="send-alert">+ Nuevo aviso</button>${state.alert ? `<button class="small-btn" data-action="clear-alert">Quitar aviso activo</button>` : ""}</div>`),
   };
-  const order = layoutEditing ? panelOrderDraft : panelOrder;
+  const order = (layoutEditing ? panelOrderDraft : panelOrder).filter((id) => (layoutEditing ? panelVisibilityDraft : panelVisibility)[id]);
   const liveLabel = liveSlide?.label ? ` · ${liveSlide.label}` : "";
   const selectionLabel = previewSlide?.label ? ` · ${previewSlide.label}` : "";
   return `<aside class="right-rail">
     <section class="control-dock" aria-label="Controles de proyección">
-      <div class="dock-status"><span class="live-indicator"><i></i> EN VIVO</span><strong>${liveEntry ? `${esc(liveEntry.title)}${esc(liveLabel)}` : "Proyección en espera"}</strong><span class="dock-selection">Selección: ${previewEntry ? `${esc(previewEntry.title)}${esc(selectionLabel)}` : "ninguna"}</span></div>
+      <div class="dock-status"><span class="live-indicator ${liveSlide ? "" : "is-idle"}"><i></i> ${liveSlide ? "EN VIVO" : "EN ESPERA"}</span><strong aria-live="polite">${liveEntry ? `${esc(liveEntry.title)}${esc(liveLabel)}` : "Proyección en espera"}</strong><span class="dock-selection">Selección: ${previewEntry ? `${esc(previewEntry.title)}${esc(selectionLabel)}` : "ninguna"}</span></div>
       <div class="dock-actions">
         <button class="btn" data-action="prev-live" title="Diapositiva anterior (←)">← Anterior</button>
         <button class="btn primary" data-action="go-live" ${previewSlide ? "" : "disabled"}>Proyectar selección</button>
@@ -136,6 +156,7 @@ function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
         <button class="small-btn" data-action="send-alert">Aviso</button>
         ${state.alert ? `<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>` : ""}
       </div>
+      <div class="shortcut-hint" aria-label="Atajos de teclado">Teclado: ← / → o Espacio para cambiar de diapositiva</div>
     </section>
     <details class="dock-more"><summary>Vista previa y opciones del panel</summary><div class="dock-extra">${panelEditTools()}${order.map((id) => blocks[id]).join("")}</div></details>
   </aside>`;
@@ -143,17 +164,21 @@ function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
 
 function notify(message) {
   let node = document.querySelector(".toast");
-  if (!node) { node = document.createElement("div"); node.className = "toast"; document.body.append(node); }
+  if (!node) { node = document.createElement("div"); node.className = "toast"; node.setAttribute("role", "status"); node.setAttribute("aria-live", "polite"); document.body.append(node); }
   node.textContent = message;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.remove(), 2800);
 }
 
 function showLanLinks() {
-  const control = lanInfo.controlUrls.map((url) => `<label class="lan-link"><span>Control remoto</span><input readonly value="${esc(url)}" /><button class="small-btn" data-copy-url="${esc(url)}">Copiar</button></label>`).join("");
-  const stage = lanInfo.stageUrls.map((url) => `<label class="lan-link"><span>Vista de escenario</span><input readonly value="${esc(url)}" /><button class="small-btn" data-copy-url="${esc(url)}">Copiar</button></label>`).join("");
-  const noAddress = !control && !stage ? `<p>No detecté una dirección IPv4 privada. Comprueba que el PC esté conectado a la red local y vuelve a iniciar el servidor.</p>` : "";
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Control local de Proyecta</h2><p>Conecta el móvil o la tablet a la misma red Wi-Fi. No hace falta Internet. Comparte cada enlace solo con quien deba tener ese acceso.</p><p>Si Windows pregunta por el Firewall, permite la conexión en redes privadas.</p>${control || ""}${stage || ""}${noAddress}<div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn danger" data-action="lan-stop">Detener servidor</button></div></section></div>`;
+  const cards = (urls, qrSvgs, title, note) => urls.map((url, index) => {
+    const qr = qrSvgs[index];
+    return `<article class="lan-link-card"><div class="lan-card-heading"><strong>${title}</strong><span>${esc(url.split("/")[2] || "")}</span></div><p>${note}</p>${qr ? `<img class="lan-qr" src="data:image/svg+xml;base64,${btoa(qr)}" alt="Código QR para abrir ${title.toLocaleLowerCase("es")}" />` : `<div class="lan-qr-unavailable" role="status">No se pudo generar el QR. Copia el enlace.</div>`}<div class="lan-link-url"><input aria-label="Dirección de ${title.toLocaleLowerCase("es")}" readonly value="${esc(url)}" /><button class="small-btn" data-copy-url="${esc(url)}">Copiar enlace</button></div></article>`;
+  }).join("");
+  const control = cards(lanInfo.controlUrls, lanInfo.controlQrSvgs || [], "Control remoto", "Escanea con el móvil conectado a la misma red.");
+  const stage = cards(lanInfo.stageUrls, lanInfo.stageQrSvgs || [], "Vista de escenario", "Abre la vista privada para quien dirige la reunión.");
+  const noAddress = !control && !stage ? `<div class="lan-empty"><strong>No se encontró una dirección de esta red</strong><p>Comprueba que el PC está conectado a la Wi-Fi o red local y vuelve a abrir esta ventana.</p></div>` : "";
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal lan-modal"><h2>Conectar dispositivos por LAN</h2><p>El móvil o la tablet deben estar en la misma red que este PC. No se necesita Internet.</p><div class="lan-access-note"><strong>Acceso privado</strong><span>El QR de control permite manejar la proyección. Comparte cada QR solo con la persona adecuada.</span></div><div class="lan-cards">${control}${stage}</div>${noAddress}<p class="lan-firewall-note">Si Windows pregunta, permite la conexión en redes privadas.</p><div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn danger" data-action="lan-stop">Detener servidor LAN</button></div></section></div>`;
 }
 
 async function copyLanUrl(button) {
@@ -253,24 +278,31 @@ function renderOperator() {
   const liveEntry = currentEntry(state.live);
   const liveSlide = currentSlide(state.live);
   const q = search.trim().toLocaleLowerCase("es");
-  const filtered = state.songs.filter((song) => !q || [song.title, song.artist, song.author, song.key, ...song.slides.map((s) => s.body)].join(" ").toLocaleLowerCase("es").includes(q));
+  const filtered = state.songs.filter((song) => {
+    if (!q) return true;
+    const fields = { title: song.title, artist: song.artist, author: song.author, lyrics: song.slides.map((slide) => slide.body).join(" ") };
+    const haystack = searchScope === "all" ? [fields.title, fields.artist, fields.author, song.key, ...song.slides.map((slide) => slide.body)].join(" ") : fields[searchScope] || "";
+    return haystack.toLocaleLowerCase("es").includes(q);
+  });
 
   app.innerHTML = `<div class="shell">
     <header class="topbar">
       <div class="brand"><div class="brand-mark">P</div><div class="brand-name">Proyecta<span class="brand-caption">PRESENTACIONES</span></div></div>
-      <nav class="top-nav">
+      <nav class="top-nav" aria-label="Secciones principales">
         <button data-action="tab-library" class="${workspace === "library" ? "active" : ""}">Biblioteca</button>
         <button data-action="tab-bible" class="${workspace === "bible" ? "active" : ""}">Biblia</button><button data-action="tab-reports" class="${workspace === "reports" ? "active" : ""}">Informes</button><button data-action="tab-service" class="${workspace === "service" ? "active" : ""}">Servicio <span class="service-kind">${state.service.length}</span></button>
       </nav>
-      <div class="top-actions">
-        <span class="pill">Sin Internet · local</span>
-        <button class="btn" data-action="open-stage">Escenario</button>
-        <button class="btn" data-action="edit-theme">Tema proyección</button>
-        <button class="btn" data-action="edit-ui-theme">Apariencia</button>
-        <button class="btn" data-action="lan-toggle">${lanInfo.running ? "Control LAN activo" : "Control LAN"}</button>
-        <button class="btn ${projectorOpen ? "projection-open" : ""}" data-action="toggle-projector">${projectorOpen ? "Cerrar proyección" : "Abrir proyección"}</button>
-        <button class="btn" data-action="open-service">Abrir</button>
+      <div class="top-actions" aria-label="Acciones principales">
+        <span class="pill local-status">Local · sin Internet</span>
+        <button class="btn ${projectorOpen ? "projection-open" : ""}" data-action="toggle-projector" aria-pressed="${projectorOpen}" title="Abrir o cerrar la ventana de proyección">${projectorOpen ? "Cerrar proyección" : "Abrir proyección"}</button>
+        <button class="btn" data-action="open-service">Abrir servicio</button>
         <button class="btn primary" data-action="save-service">Guardar servicio</button>
+        <button class="btn lan-access-button" data-action="lan-toggle">${lanInfo.running ? "LAN activa · Ver QR" : "Conectar por LAN"}</button>
+        <details class="top-tools"><summary class="btn">Más opciones</summary><div class="top-tools-menu">
+          <button class="btn" data-action="open-stage">Vista de escenario</button>
+          <button class="btn" data-action="edit-theme">Tema de proyección</button>
+          <button class="btn" data-action="edit-ui-theme">Apariencia</button>
+        </div></details>
       </div>
     </header>
     <div class="workspace">
@@ -306,12 +338,11 @@ function renderReports() {
 function renderLibrary(songs) {
   const list = songs.length ? songs.map((song) => `<article class="song-card">
     <div class="song-meta"><div class="song-title">${esc(song.title)}</div><div class="song-author">${song.artist ? `Artista: ${esc(song.artist)}` : "Artista sin indicar"}${song.author ? ` · Autor: ${esc(song.author)}` : ""}${song.key ? ` · ${esc(song.key)}` : ""}${song.bpm ? ` · ${esc(song.bpm)} BPM` : ""} · ${song.slides.length} diapositivas</div><div class="song-snippet">${esc(song.slides[0]?.body || "Sin letra")}</div></div>
-    <div class="card-actions"><button class="small-btn" data-action="edit-song" data-id="${song.id}">Editar</button><button class="small-btn primary" data-action="add-song" data-id="${song.id}">＋ Servicio</button><button class="small-btn" data-action="delete-song" data-id="${song.id}">Eliminar</button></div>
+    <div class="card-actions"><button class="small-btn" data-action="edit-song" data-id="${song.id}">Editar</button><button class="small-btn primary" data-action="add-song" data-id="${song.id}">+ Servicio</button><button class="small-btn" data-action="delete-song" data-id="${song.id}">Eliminar</button></div>
   </article>`).join("") : `<div class="empty"><strong>${state.songs.length ? "No hay resultados" : "Tu biblioteca está vacía"}</strong>${state.songs.length ? "Prueba otra búsqueda." : "Crea una canción para empezar a preparar el servicio."}</div>`;
-  return `<div class="heading-row"><div><h1>Biblioteca</h1><div class="subheading">Crea canciones y busca por título, artista, autor o letra.</div></div><button class="btn" data-action="import-songbook">Importar cancionero JSON</button><button class="btn" data-action="add-demo-song">Cargar demo</button><button class="btn primary" data-action="new-song">＋ Nueva canción</button></div>
-    <div class="search-row"><input id="song-search" class="field" placeholder="Buscar canciones…" value="${esc(search)}" /></div><section class="song-list">${list}</section>`;
+  return `<div class="heading-row"><div><h1>Biblioteca</h1><div class="subheading">Busca por título, artista, autor o letra y añade canciones al servicio.</div></div><button class="btn primary" data-action="new-song">+ Nueva canción</button><details class="library-tools"><summary class="btn">Importar</summary><div><button class="btn" data-action="import-songbook">Importar cancionero JSON</button><button class="btn" data-action="add-demo-song">Cargar demo</button></div></details></div>
+    <div class="library-toolbar"><div class="search-row"><label class="visually-hidden" for="song-search">Buscar canciones</label><input id="song-search" class="field" aria-label="Buscar canciones por título, artista, autor o letra" placeholder="Buscar por título, artista, autor o letra" value="${esc(search)}" /><button class="small-btn" data-action="clear-search" ${search ? "" : "disabled"}>Borrar</button><select id="search-scope" class="field" aria-label="Buscar dentro de"><option value="all" ${searchScope === "all" ? "selected" : ""}>Todos los campos</option><option value="title" ${searchScope === "title" ? "selected" : ""}>Título</option><option value="artist" ${searchScope === "artist" ? "selected" : ""}>Artista</option><option value="author" ${searchScope === "author" ? "selected" : ""}>Autor</option><option value="lyrics" ${searchScope === "lyrics" ? "selected" : ""}>Letra</option></select></div><div class="library-list-tools"><span class="result-count" aria-live="polite">${songs.length} de ${state.songs.length} canciones</span><button class="small-btn" data-action="toggle-library-density" aria-pressed="${compactLibrary}" title="Cambiar densidad de la lista">${compactLibrary ? "Vista cómoda" : "Vista compacta"}</button></div></div><section class="song-list ${compactLibrary ? "is-compact" : ""}" aria-label="Canciones de la biblioteca">${list}</section>`;
 }
-
 function renderService() {
   const entries = state.service.map((entry, index) => {
     const selected = state.preview?.entryId === entry.id;
@@ -341,7 +372,7 @@ function showServiceMetadataEditor() {
 
 function showThemeEditor() {
   const theme = state.theme || { backgroundColor: "#050609", textColor: "#ffffff", fontFamily: "Segoe UI", fontSizePx: 64, alignment: "center" };
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label><select id="theme-font" class="field">${["Segoe UI", "Arial", "Georgia", "Verdana", "Tahoma"].map((font) => `<option ${theme.fontFamily === font ? "selected" : ""}>${font}</option>`).join("")}</select></div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Aplicar tema</button></div></section></div>`;
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label><select id="theme-font" class="field">${["Segoe UI", "Arial", "Georgia", "Verdana", "Tahoma"].map((font) => `<option ${theme.fontFamily === font ? "selected" : ""}>${font}</option>`).join("")}</select></div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
   overlay.querySelector("#theme-size").addEventListener("input", (event) => { overlay.querySelector("#theme-size-label").textContent = `${event.target.value}px`; });
   overlay.querySelector("#save-theme").addEventListener("click", async () => {
     await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: overlay.querySelector("#theme-font").value, fontSizePx: Number(overlay.querySelector("#theme-size").value), alignment: overlay.querySelector("#theme-align").value } });
@@ -350,22 +381,50 @@ function showThemeEditor() {
 }
 
 function showUiThemeEditor() {
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Apariencia de Proyecta</h2><p class="subheading">Elige el color de acento y el fondo. Los paneles y el texto se ajustan para conservar el contraste. Esto no cambia la proyección ni el escenario.</p><div class="form-grid"><div class="form-row"><label for="ui-accent">Color de acento</label><input id="ui-accent" type="color" class="field color-field" value="${esc(uiTheme.accent)}" /></div><div class="form-row"><label for="ui-background">Fondo de la aplicación</label><input id="ui-background" type="color" class="field color-field" value="${esc(uiTheme.background)}" /></div></div><div class="modal-footer"><button class="btn" id="reset-ui-theme">Restablecer</button><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-ui-theme">Aplicar apariencia</button></div></section></div>`;
+  const original = { ...uiTheme };
+  const draft = { ...uiTheme };
+  const fonts = ["Segoe UI", "Arial", "Aptos", "Verdana", "Tahoma", "Trebuchet MS", "Georgia"];
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal appearance-modal"><h2>Apariencia de Proyecta</h2><p class="subheading">Estos ajustes afectan a la interfaz de quien opera, no al proyector ni a la vista de escenario.</p>
+    <div class="form-grid"><div class="form-row"><label for="ui-accent">Color de acento</label><input id="ui-accent" type="color" class="field color-field" value="${esc(draft.accent)}" /></div><div class="form-row"><label for="ui-background">Fondo de la aplicación</label><input id="ui-background" type="color" class="field color-field" value="${esc(draft.background)}" /></div></div>
+    <div class="form-grid"><div class="form-row"><label for="ui-font">Tipografía de la interfaz</label><select id="ui-font" class="field">${fonts.map((font) => `<option ${draft.fontFamily === font ? "selected" : ""}>${font}</option>`).join("")}</select></div><div class="form-row"><label for="ui-density">Espaciado</label><select id="ui-density" class="field"><option value="comfortable" ${draft.density === "comfortable" ? "selected" : ""}>Cómodo</option><option value="compact" ${draft.density === "compact" ? "selected" : ""}>Compacto</option></select></div></div>
+    <div class="form-row"><label for="ui-size">Tamaño del texto: <span id="ui-size-label">${draft.fontScale}%</span></label><input id="ui-size" type="range" min="90" max="140" step="5" value="${draft.fontScale}" /><div class="range-hints"><span>90%</span><span>100%</span><span>140%</span></div></div>
+    <div class="appearance-preview" id="appearance-preview"><strong>Vista previa</strong><p>Biblioteca · Cuando amanece</p><button class="btn primary" type="button">Acción principal</button></div>
+    <div class="modal-footer"><button class="btn" id="reset-ui-theme">Restablecer valores</button><button class="btn" id="cancel-ui-theme">Cancelar</button><button class="btn primary" id="save-ui-theme">Guardar apariencia</button></div></section></div>`;
+  const preview = () => {
+    draft.accent = overlay.querySelector("#ui-accent").value;
+    draft.background = overlay.querySelector("#ui-background").value;
+    draft.fontFamily = overlay.querySelector("#ui-font").value;
+    draft.fontScale = Number(overlay.querySelector("#ui-size").value);
+    draft.density = overlay.querySelector("#ui-density").value;
+    overlay.querySelector("#ui-size-label").textContent = `${draft.fontScale}%`;
+    uiTheme = { ...draft };
+    applyUiTheme();
+    const sample = overlay.querySelector("#appearance-preview");
+    sample.style.fontFamily = `"${draft.fontFamily}", system-ui, sans-serif`;
+    sample.style.fontSize = `calc(14px * ${draft.fontScale / 100})`;
+  };
+  overlay.querySelectorAll("#ui-accent, #ui-background, #ui-font, #ui-density, #ui-size").forEach((field) => field.addEventListener("input", preview));
+  overlay.querySelectorAll("#ui-accent, #ui-background, #ui-font, #ui-density, #ui-size").forEach((field) => field.addEventListener("change", preview));
+  preview();
   overlay.querySelector("#reset-ui-theme").addEventListener("click", () => {
-    uiTheme = { ...defaultUiTheme };
-    localStorage.setItem("proyecta-ui-theme", JSON.stringify(uiTheme));
+    Object.assign(draft, defaultUiTheme);
+    overlay.querySelector("#ui-accent").value = draft.accent;
+    overlay.querySelector("#ui-background").value = draft.background;
+    overlay.querySelector("#ui-font").value = draft.fontFamily;
+    overlay.querySelector("#ui-density").value = draft.density;
+    overlay.querySelector("#ui-size").value = draft.fontScale;
+    preview();
+  });
+  overlay.querySelector("#cancel-ui-theme").addEventListener("click", () => {
+    uiTheme = original;
     applyUiTheme();
     overlay.innerHTML = "";
-    render();
   });
   overlay.querySelector("#save-ui-theme").addEventListener("click", () => {
-    uiTheme = {
-      accent: overlay.querySelector("#ui-accent").value,
-      background: overlay.querySelector("#ui-background").value,
-    };
-    localStorage.setItem("proyecta-ui-theme", JSON.stringify(uiTheme));
-    overlay.innerHTML = "";
+    localStorage.setItem("proyecta-ui-theme", JSON.stringify(draft));
+    uiTheme = { ...draft };
     applyUiTheme();
+    overlay.innerHTML = "";
     render();
     notify("Apariencia guardada en este equipo");
   });
@@ -461,6 +520,14 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "song-search") { search = event.target.value; render(); const field = document.querySelector("#song-search"); field?.focus(); field?.setSelectionRange(search.length, search.length); }
 });
 
+document.addEventListener("change", (event) => {
+  if (event.target.id === "search-scope") { searchScope = event.target.value; render(); }
+  if (event.target.matches("[data-panel-toggle]")) {
+    panelVisibilityDraft[event.target.dataset.panelToggle] = event.target.checked;
+    render();
+  }
+});
+
 document.addEventListener("dragstart", (event) => {
   const panel = event.target.closest("[data-panel]");
   if (!layoutEditing || !panel || event.target.closest("button, input, textarea, select")) { event.preventDefault(); return; }
@@ -503,6 +570,7 @@ document.addEventListener("click", async (event) => {
   if (!button) return;
   const action = button.dataset.action;
   const id = button.dataset.id;
+  button.closest("details")?.removeAttribute("open");
   try {
     switch (action) {
       case "tab-library": workspace = "library"; render(); break;
@@ -522,10 +590,12 @@ document.addEventListener("click", async (event) => {
       case "edit-service-metadata": showServiceMetadataEditor(); break;
       case "edit-theme": showThemeEditor(); break;
       case "edit-ui-theme": showUiThemeEditor(); break;
-      case "edit-panel-layout": layoutEditing = true; panelOrderDraft = [...panelOrder]; render(); break;
-      case "save-panel-layout": panelOrder = [...panelOrderDraft]; localStorage.setItem("proyecta-panel-order", JSON.stringify(panelOrder)); layoutEditing = false; render(); notify("Diseño del panel guardado"); break;
-      case "cancel-panel-layout": layoutEditing = false; panelOrderDraft = [...panelOrder]; render(); break;
-      case "reset-panel-layout": panelOrderDraft = [...defaultPanelOrder]; render(); break;
+      case "edit-panel-layout": layoutEditing = true; panelOrderDraft = [...panelOrder]; panelVisibilityDraft = { ...panelVisibility }; render(); break;
+      case "save-panel-layout": panelOrder = [...panelOrderDraft]; panelVisibility = { ...panelVisibilityDraft }; localStorage.setItem("proyecta-panel-order", JSON.stringify(panelOrder)); localStorage.setItem("proyecta-panel-visibility", JSON.stringify(panelVisibility)); layoutEditing = false; render(); notify("Panel personalizado"); break;
+      case "cancel-panel-layout": layoutEditing = false; panelOrderDraft = [...panelOrder]; panelVisibilityDraft = { ...panelVisibility }; render(); break;
+      case "reset-panel-layout": panelOrderDraft = [...defaultPanelOrder]; panelVisibilityDraft = { ...defaultPanelVisibility }; render(); break;
+      case "clear-search": search = ""; render(); document.querySelector("#song-search")?.focus(); break;
+      case "toggle-library-density": compactLibrary = !compactLibrary; localStorage.setItem("proyecta-library-compact", String(compactLibrary)); render(); break;
       case "move-panel": {
         const from = panelOrderDraft.indexOf(id);
         const to = from + Number(button.dataset.delta);
@@ -554,9 +624,10 @@ document.addEventListener("click", async (event) => {
       case "toggle-projector": projectorOpen = await call("toggle_projector"); render(); break;
       case "open-stage": await openStageWindow(); break;
       case "lan-toggle":
-        lanInfo = await call(lanInfo.running ? "stop_lan" : "start_lan");
+        if (lanInfo.running) { showLanLinks(); break; }
+        lanInfo = await call("start_lan");
         render();
-        if (lanInfo.running) showLanLinks(); else notify("Control LAN detenido");
+        if (lanInfo.running) showLanLinks();
         break;
       case "lan-stop":
         lanInfo = await call("stop_lan");
