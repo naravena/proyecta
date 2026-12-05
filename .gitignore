@@ -1,0 +1,13 @@
+/target
+/.cargo-home
+/apps/desktop/node_modules
+/apps/desktop/dist
+/apps/desktop/src-tauri/target
+*.log
+*.pdb
+*.ilk
+Thumbs.db
+.DS_Store
+.env
+.env.*
+!.env.example
