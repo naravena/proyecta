@@ -104,7 +104,7 @@ function loadPanelOrder() {
 }
 
 function panelEditTools() {
-  if (!layoutEditing) return `<div class="rail-layout-toolbar"><span>Panel de control</span><button class="small-btn" data-action="edit-panel-layout">Personalizar</button></div>`;
+  if (!layoutEditing) return `<div class="rail-layout-toolbar"><span>Controles y vistas</span><div>${state.alert ? `<button class="small-btn alert-dismiss" data-action="clear-alert" aria-label="Quitar el aviso activo">Quitar aviso activo</button>` : ""}<button class="small-btn" data-action="edit-panel-layout">Personalizar orden</button></div></div>`;
   return `<div class="rail-layout-toolbar is-editing"><span>Arrastra los bloques para ordenarlos</span><div><button class="small-btn" data-action="save-panel-layout">Guardar</button><button class="small-btn" data-action="cancel-panel-layout">Cancelar</button><button class="small-btn" data-action="reset-panel-layout">Restablecer</button></div></div>`;
 }
 
