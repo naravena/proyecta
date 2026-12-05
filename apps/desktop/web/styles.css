@@ -66,7 +66,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .panel-block.is-draggable:active { cursor: grabbing; }
 .panel-block.is-dragging { opacity: .4; }
 .panel-block.is-drop-target { outline: 3px solid color-mix(in srgb, var(--accent) 42%, transparent); outline-offset: 2px; }
-.panel-drag-handle { margin-bottom: 8px; color: var(--accent-strong); font-size: 11px; font-weight: 750; user-select: none; }
+.panel-drag-handle { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; color: var(--accent-strong); font-size: 11px; font-weight: 750; user-select: none; }
+.panel-drag-handle > div { display: flex; gap: 5px; }
+.panel-drag-handle .small-btn { min-width: 34px; padding: 5px 8px; }
+.panel-drag-handle .small-btn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
 .panel-block[data-panel="controls"] .live-controls { padding: 4px 0; }
 .panel-block[data-panel="live"], .panel-block[data-panel="preview"] { min-width: 0; }
 .alert-dismiss { color: #8d3c2a; border-color: #eac6a0; background: #fff3e4; }

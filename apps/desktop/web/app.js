@@ -109,9 +109,10 @@ function panelEditTools() {
 }
 
 function panelBlock(id, content) {
-  return `<section class="panel-block ${layoutEditing ? "is-draggable" : ""}" data-panel="${id}" ${layoutEditing ? 'draggable="true"' : ""}>${layoutEditing ? `<div class="panel-drag-handle" aria-hidden="true">Mover · arrastra este bloque</div>` : ""}${content}</section>`;
+  const index = panelOrderDraft.indexOf(id);
+  const moveTools = layoutEditing ? `<div class="panel-drag-handle"><span>Bloque ${index + 1} - usa flechas o arrastra</span><div><button class="small-btn" data-action="move-panel" data-id="${id}" data-delta="-1" aria-label="Mover bloque hacia arriba" title="Mover arriba" ${index === 0 ? "disabled" : ""}>&#8593;</button><button class="small-btn" data-action="move-panel" data-id="${id}" data-delta="1" aria-label="Mover bloque hacia abajo" title="Mover abajo" ${index === panelOrderDraft.length - 1 ? "disabled" : ""}>&#8595;</button></div></div>` : "";
+  return `<section class="panel-block ${layoutEditing ? "is-draggable" : ""}" data-panel="${id}" ${layoutEditing ? 'draggable="true"' : ""}>${moveTools}${content}</section>`;
 }
-
 function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
   const blocks = {
     live: panelBlock("live", `<div class="live-head"><span class="eyebrow">VISTA EN VIVO</span><button class="small-btn" data-action="blank">${state.blankMode === "black" ? "Restaurar" : "Pantalla negra"}</button></div><div class="live-canvas ${state.blankMode === "black" ? "blackout" : ""}">${state.blankMode === "black" ? "" : (liveSlide ? `${imageMarkup(liveSlide.imagePath, "rail-image")}${esc(liveSlide.body)}` : "Sin diapositiva en vivo")}</div><div class="live-title">${liveEntry ? esc(liveEntry.title) : "La proyección está en espera"}</div>`),
@@ -464,7 +465,7 @@ document.addEventListener("dragend", () => {
 });
 
 document.addEventListener("click", async (event) => {
-  if (layoutEditing && event.target.closest("[data-panel]")) return;
+  if (layoutEditing && event.target.closest("[data-panel]") && !event.target.closest('[data-action="move-panel"]')) return;
   const button = event.target.closest("[data-action]");
   if (!button) return;
   const action = button.dataset.action;
@@ -491,6 +492,16 @@ document.addEventListener("click", async (event) => {
       case "save-panel-layout": panelOrder = [...panelOrderDraft]; localStorage.setItem("proyecta-panel-order", JSON.stringify(panelOrder)); layoutEditing = false; render(); notify("Diseño del panel guardado"); break;
       case "cancel-panel-layout": layoutEditing = false; panelOrderDraft = [...panelOrder]; render(); break;
       case "reset-panel-layout": panelOrderDraft = [...defaultPanelOrder]; render(); break;
+      case "move-panel": {
+        const from = panelOrderDraft.indexOf(id);
+        const to = from + Number(button.dataset.delta);
+        if (from >= 0 && to >= 0 && to < panelOrderDraft.length) {
+          const [moved] = panelOrderDraft.splice(from, 1);
+          panelOrderDraft.splice(to, 0, moved);
+          render();
+        }
+        break;
+      }
       case "add-image": await call("add_image_to_service"); workspace = "service"; render(); break;
       case "add-media": await call("add_media_to_service"); workspace = "service"; render(); break;
       case "set-entry-background": await call("set_service_background", { id }); break;
