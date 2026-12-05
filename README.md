@@ -1,47 +1,49 @@
 # Proyecta
 
-Windows-first, offline church presentation software written in Rust. This is an early prototype inspired by the OpenLP workflows selected for the MVP; it is not a complete OpenLP replacement yet.
+Software de proyección para reuniones e iglesias, desarrollado en Rust y pensado primero para Windows. Funciona sin conexión a Internet. Es un prototipo inicial inspirado en los flujos de trabajo de OpenLP que seleccionamos para el MVP; todavía no sustituye a OpenLP.
 
-## Current prototype
+## Funciones disponibles en el prototipo
 
-- Local song library with title/author/lyric search, editable lyrics and chords.
-- Blank paragraphs split lyrics into slides; slide text and order can be edited manually.
-- Service creation, open/save as `.lumen`, repeated songs, custom text slides, reorder and private notes.
-- Independent preview and live state, keyboard navigation, black screen, alert destinations.
-- Separate projector and stage windows; projector targets a second detected monitor.
-- App state stored locally in the Windows app-data folder. No cloud service or internet-hosted assets are used.
+- Biblioteca local de canciones con búsqueda por título, autor y letra; permite editar letras y acordes.
+- Las letras se dividen en diapositivas al encontrar párrafos en blanco. Después se pueden editar y reordenar manualmente.
+- Creación, apertura y guardado de servicios en formato `.lumen`; permite repetir canciones, añadir diapositivas de texto, reordenar elementos y guardar notas privadas.
+- Vistas previa y en directo independientes, navegación con el teclado, pantalla negra y selección del destino de los avisos.
+- Ventanas independientes para proyección y escenario. Si detecta un segundo monitor, la ventana de proyección se abre en esa pantalla.
+- Los datos de la aplicación se guardan en el equipo, en la carpeta de datos de usuario de Windows. No se utilizan servicios en la nube ni recursos alojados en Internet.
 
-The LAN browser control and private stage-view code is now present, but still needs a manual check from a second device on Windows. Image handling, service metadata, and installer packaging are not implemented yet. See [docs/MVP-ACCEPTANCE.md](docs/MVP-ACCEPTANCE.md).
+El control desde el navegador de la red local y la vista de escenario web ya están incluidos en el código, pero aún deben probarse manualmente desde otro dispositivo conectado a la red local. Todavía faltan la gestión de imágenes, los metadatos editables de los servicios y los instaladores. Consulta los [criterios de aceptación del MVP](docs/MVP-ACCEPTANCE.md).
 
-The agreed feature roadmap, including offline Bible modules, media, additional outputs, reporting, scheduling, and automation, is in [docs/ROADMAP.md](docs/ROADMAP.md).
+La [hoja de ruta](docs/ROADMAP.md) recoge las funciones acordadas para futuras entregas, como biblias sin conexión, medios, varias salidas, informes, programación y automatización.
 
-## Build on Windows
+## Compilar en Windows
 
-Install Rust with `rustup` (Cargo is included) and the Visual Studio C++ Build Tools workload. Tauri also needs the WebView2 Runtime, which is present on most current Windows installations.
+Instala Rust mediante `rustup` (incluye Cargo) y la carga de trabajo **Desarrollo para el escritorio con C++** de Visual Studio Build Tools. Tauri también necesita el entorno de ejecución de WebView2, que ya está instalado en la mayoría de los Windows actuales.
 
-Open PowerShell in this folder and run:
+Abre PowerShell en esta carpeta y ejecuta:
 
 ```powershell
 cargo check --workspace
 cargo run -p proyecta-desktop
 ```
 
-If PowerShell says `cargo` is not recognized after installing Rust, close and reopen the terminal so the updated PATH is loaded. Cargo normally lives at `$env:USERPROFILE\.cargo\bin\cargo.exe`.
+Si PowerShell indica que no reconoce `cargo` después de instalar Rust, cierra y vuelve a abrir la terminal para que cargue la nueva configuración de `PATH`. Normalmente, Cargo se instala en `$env:USERPROFILE\.cargo\bin\cargo.exe`.
 
-To make a release build:
+Para generar una compilación optimizada:
 
 ```powershell
 cargo build --release -p proyecta-desktop
 ```
 
-The executable will be under `target\release`. An installer/bundle is not configured as a release deliverable yet.
+El ejecutable se genera en `target\release`. Por ahora no está configurada la generación de un instalador como artefacto de publicación.
 
-## Basic tests
+## Pruebas básicas
 
-Run the workspace regression tests with:
+Para ejecutar las pruebas de regresión del workspace:
 
 ```powershell
 cargo test --workspace
 ```
 
-The current tests cover paragraph splitting, repeated songs in a service, preview/live separation, live navigation boundaries, blackout position preservation, service serialization, and LAN privacy filtering. The desktop WebView E2E harness is a separate next step; see [docs/MINIMUM-TESTS.md](docs/MINIMUM-TESTS.md).
+Las pruebas actuales cubren la división de letras por párrafos, la repetición de canciones en un servicio, la separación entre vista previa y directo, los límites de navegación en directo, la conservación de la diapositiva al activar la pantalla negra, la serialización de servicios y el filtrado de datos privados en la red local.
+
+La prueba de extremo a extremo de la interfaz WebView de escritorio queda pendiente. Consulta el [plan de pruebas mínimas](docs/MINIMUM-TESTS.md).
