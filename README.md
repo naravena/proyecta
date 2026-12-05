@@ -13,6 +13,8 @@ Windows-first, offline church presentation software written in Rust. This is an 
 
 LAN browser control/stage, image handling, service metadata, and installer packaging are not implemented yet. See [docs/MVP-ACCEPTANCE.md](docs/MVP-ACCEPTANCE.md).
 
+The agreed feature roadmap, including offline Bible modules, media, additional outputs, reporting, scheduling, and automation, is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Build on Windows
 
 Install Rust with `rustup` (Cargo is included) and the Visual Studio C++ Build Tools workload. Tauri also needs the WebView2 Runtime, which is present on most current Windows installations.
