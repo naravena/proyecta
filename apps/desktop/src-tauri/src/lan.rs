@@ -232,6 +232,16 @@ fn current_state(app: &AppHandle, stage: bool) -> Result<AppSnapshot, String> {
 }
 
 fn state_for_role(mut snapshot: AppSnapshot, stage: bool) -> AppSnapshot {
+    snapshot.songs.clear();
+    snapshot.bible_modules.clear();
+    snapshot.projection_history.clear();
+    for entry in &mut snapshot.service {
+        entry.background_image = None;
+        entry.media_path = None;
+        for slide in &mut entry.slides {
+            slide.image_path = None;
+        }
+    }
     if stage {
         if snapshot.alert.as_ref().is_some_and(|alert| alert.destination == AlertDestination::Projector) {
             snapshot.alert = None;
@@ -345,5 +355,25 @@ mod tests {
 
         assert_eq!(stage.service[0].notes, "Indicación privada");
         assert!(stage.alert.is_none());
+    }
+
+    #[test]
+    fn lan_snapshots_exclude_library_history_and_large_local_images() {
+        let mut snapshot = snapshot_with_private_note();
+        snapshot.songs.push(lumenstage_core::Song {
+            id: Uuid::new_v4(), title: "No se transmite".into(), author: String::new(),
+            slides: Vec::new(), chords: String::new(),
+        });
+        snapshot.service[0].background_image = Some("data:image/png;base64,private-image".into());
+        snapshot.service[0].slides[0].image_path = Some("data:image/png;base64,slide-image".into());
+        snapshot.service[0].media_path = Some("C:\\private\\video.mp4".into());
+
+        let remote = state_for_role(snapshot, false);
+
+        assert!(remote.songs.is_empty());
+        assert!(remote.projection_history.is_empty());
+        assert!(remote.service[0].background_image.is_none());
+        assert!(remote.service[0].media_path.is_none());
+        assert!(remote.service[0].slides[0].image_path.is_none());
     }
 }

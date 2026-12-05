@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 pub type EntityId = Uuid;
@@ -9,6 +10,9 @@ pub enum ItemKind {
     Song,
     CustomText,
     Image,
+    Bible,
+    Audio,
+    Video,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,6 +41,37 @@ pub struct Song {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BibleModule {
+    #[serde(default = "Uuid::new_v4")]
+    pub id: EntityId,
+    pub name: String,
+    pub books: Vec<BibleBook>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BibleBook {
+    pub name: String,
+    pub chapters: Vec<BibleChapter>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BibleChapter {
+    pub number: u16,
+    pub verses: Vec<BibleVerse>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BibleVerse {
+    pub number: u16,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+#[serde(rename_all = "camelCase")]
 pub struct ServiceEntry {
     pub id: EntityId,
     pub source_id: Option<EntityId>,
@@ -46,6 +81,18 @@ pub struct ServiceEntry {
     pub chords: String,
     pub notes: String,
     pub background_image: Option<String>,
+    pub media_path: Option<String>,
+    pub media_missing: bool,
+}
+
+impl Default for ServiceEntry {
+    fn default() -> Self {
+        Self {
+            id: Uuid::new_v4(), source_id: None, kind: ItemKind::CustomText, title: String::new(),
+            slides: Vec::new(), chords: String::new(), notes: String::new(), background_image: None,
+            media_path: None, media_missing: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,12 +111,71 @@ pub enum AlertDestination {
     Both,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextAlignment {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationTheme {
+    pub background_color: String,
+    pub text_color: String,
+    pub font_family: String,
+    pub font_size_px: u16,
+    pub alignment: TextAlignment,
+}
+
+impl Default for PresentationTheme {
+    fn default() -> Self {
+        Self {
+            background_color: "#050609".into(),
+            text_color: "#ffffff".into(),
+            font_family: "Segoe UI".into(),
+            font_size_px: 64,
+            alignment: TextAlignment::Center,
+        }
+    }
+}
+
+impl PresentationTheme {
+    pub fn validate(&self) -> Result<(), String> {
+        let is_hex_color = |value: &str| {
+            value.len() == 7
+                && value.starts_with('#')
+                && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+        };
+        if !is_hex_color(&self.background_color) || !is_hex_color(&self.text_color) {
+            return Err("Los colores del tema deben tener formato #RRGGBB".into());
+        }
+        if !["Segoe UI", "Arial", "Georgia", "Verdana", "Tahoma"].contains(&self.font_family.as_str()) {
+            return Err("La fuente seleccionada no está disponible".into());
+        }
+        if !(24..=120).contains(&self.font_size_px) {
+            return Err("El tamaño del texto debe estar entre 24 y 120 px".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AlertMessage {
     pub id: EntityId,
     pub text: String,
     pub destination: AlertDestination,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectionRecord {
+    pub timestamp_ms: u64,
+    pub song_id: EntityId,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -80,11 +186,17 @@ pub struct Cursor {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {
     pub version: u64,
     pub songs: Vec<Song>,
     pub service: Vec<ServiceEntry>,
+    pub service_name: String,
+    pub service_date: String,
+    pub theme: PresentationTheme,
+    pub projection_history: Vec<ProjectionRecord>,
+    pub bible_modules: Vec<BibleModule>,
     pub preview: Option<Cursor>,
     pub live: Option<Cursor>,
     pub blank_mode: BlankMode,
@@ -102,10 +214,19 @@ pub struct SongDraft {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceFile {
     pub format_version: u32,
+    pub service_name: String,
+    pub service_date: String,
     pub service: Vec<ServiceEntry>,
+}
+
+impl Default for ServiceFile {
+    fn default() -> Self {
+        Self { format_version: 1, service_name: String::new(), service_date: String::new(), service: Vec::new() }
+    }
 }
 
 /// Splits lyrics on one or more blank lines while preserving line breaks
@@ -169,6 +290,8 @@ impl AppSnapshot {
             chords: song.chords.clone(),
             notes: String::new(),
             background_image: None,
+            media_path: None,
+            media_missing: false,
         };
         let id = entry.id;
         self.service.push(entry);
@@ -193,10 +316,135 @@ impl AppSnapshot {
             chords: String::new(),
             notes: String::new(),
             background_image: None,
+            media_path: None,
+            media_missing: false,
         });
         self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
         self.bump_version();
         Ok(id)
+    }
+
+    pub fn add_image_to_service(&mut self, title: String, data_uri: String) -> Result<EntityId, String> {
+        let title = title.trim();
+        if title.is_empty() || data_uri.trim().is_empty() {
+            return Err("Selecciona una imagen válida".into());
+        }
+        let id = Uuid::new_v4();
+        self.service.push(ServiceEntry {
+            id,
+            source_id: None,
+            kind: ItemKind::Image,
+            title: title.to_owned(),
+            slides: vec![Slide { id: Uuid::new_v4(), body: String::new(), image_path: Some(data_uri) }],
+            chords: String::new(),
+            notes: String::new(),
+            background_image: None,
+            media_path: None,
+            media_missing: false,
+        });
+        self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
+        self.bump_version();
+        Ok(id)
+    }
+
+    pub fn add_media_to_service(&mut self, title: String, media_path: String, kind: ItemKind) -> Result<EntityId, String> {
+        if !matches!(kind, ItemKind::Audio | ItemKind::Video) || title.trim().is_empty() || media_path.trim().is_empty() {
+            return Err("Selecciona un archivo de audio o vídeo válido".into());
+        }
+        let id = Uuid::new_v4();
+        self.service.push(ServiceEntry {
+            id, source_id: None, kind, title: title.trim().to_owned(), slides: vec![Slide::text(title.trim())],
+            chords: String::new(), notes: String::new(), background_image: None,
+            media_path: Some(media_path), media_missing: false,
+        });
+        self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
+        self.bump_version();
+        Ok(id)
+    }
+
+    pub fn add_bible_module(&mut self, mut module: BibleModule) -> Result<EntityId, String> {
+        module.name = module.name.trim().to_owned();
+        if module.name.is_empty() || module.books.is_empty() {
+            return Err("El módulo bíblico necesita nombre y libros".into());
+        }
+        if module.books.iter().any(|book| book.name.trim().is_empty() || book.chapters.is_empty()
+            || book.chapters.iter().any(|chapter| chapter.verses.is_empty()
+                || chapter.verses.iter().any(|verse| verse.text.trim().is_empty()))) {
+            return Err("El módulo contiene libros, capítulos o versículos vacíos".into());
+        }
+        let id = module.id;
+        if let Some(existing) = self.bible_modules.iter_mut().find(|existing| existing.id == id) {
+            *existing = module;
+        } else {
+            self.bible_modules.push(module);
+        }
+        self.bump_version();
+        Ok(id)
+    }
+
+    pub fn add_bible_passage(&mut self, module_id: EntityId, reference: &str) -> Result<EntityId, String> {
+        let module = self.bible_modules.iter().find(|module| module.id == module_id)
+            .ok_or_else(|| "No se encontró el módulo bíblico".to_owned())?;
+        let (title, text) = Self::lookup_bible_passage(module, reference)?;
+        let slides = text.split("\n\n").map(Slide::text).collect();
+        let id = Uuid::new_v4();
+        self.service.push(ServiceEntry {
+            id,
+            source_id: None,
+            kind: ItemKind::Bible,
+            title,
+            slides,
+            chords: String::new(),
+            notes: String::new(),
+            background_image: None,
+            media_path: None,
+            media_missing: false,
+        });
+        self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
+        self.bump_version();
+        Ok(id)
+    }
+
+    pub fn set_entry_background(&mut self, entry_id: EntityId, data_uri: Option<String>) -> Result<(), String> {
+        if data_uri.as_ref().is_some_and(|uri| uri.trim().is_empty()) {
+            return Err("El fondo debe apuntar a una imagen válida".into());
+        }
+        let entry = self.service.iter_mut().find(|entry| entry.id == entry_id)
+            .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
+        entry.background_image = data_uri;
+        self.bump_version();
+        Ok(())
+    }
+
+    pub fn set_slide_image(&mut self, entry_id: EntityId, slide_index: usize, data_uri: Option<String>) -> Result<(), String> {
+        if data_uri.as_ref().is_some_and(|uri| uri.trim().is_empty()) {
+            return Err("El fondo debe apuntar a una imagen válida".into());
+        }
+        let entry = self.service.iter_mut().find(|entry| entry.id == entry_id)
+            .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
+        let slide = entry.slides.get_mut(slide_index)
+            .ok_or_else(|| "No se encontró la diapositiva".to_owned())?;
+        slide.image_path = data_uri;
+        self.bump_version();
+        Ok(())
+    }
+
+    pub fn update_service_metadata(&mut self, name: String, date: String) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("El servicio necesita un nombre".into());
+        }
+        self.service_name = name.to_owned();
+        self.service_date = date.trim().to_owned();
+        self.bump_version();
+        Ok(())
+    }
+
+    pub fn set_theme(&mut self, theme: PresentationTheme) -> Result<(), String> {
+        theme.validate()?;
+        self.theme = theme;
+        self.bump_version();
+        Ok(())
     }
 
     pub fn move_service_entry(&mut self, entry_id: EntityId, delta: isize) -> Result<(), String> {
@@ -233,9 +481,17 @@ impl AppSnapshot {
     }
 
     pub fn go_live(&mut self) -> Result<(), String> {
-        self.live = self.preview.clone();
-        if self.live.is_none() {
+        let target = self.preview.clone();
+        if target.is_none() {
             return Err("Selecciona una diapositiva en la vista previa".into());
+        }
+        let previous_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
+        self.live = target;
+        let current_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
+        if previous_entry != current_entry {
+            if let Some(entry_id) = current_entry {
+                self.record_song_projection(entry_id);
+            }
         }
         self.blank_mode = BlankMode::None;
         self.bump_version();
@@ -260,6 +516,7 @@ impl AppSnapshot {
                 slide_index: if delta < 0 { entry.slides.len() - 1 } else { 0 },
             }));
             let Some(cursor) = initial else { return; };
+            self.record_song_projection(cursor.entry_id);
             self.live = Some(cursor);
             self.blank_mode = BlankMode::None;
             self.bump_version();
@@ -270,6 +527,7 @@ impl AppSnapshot {
             return;
         };
         let entry = &self.service[entry_index];
+        let previous_entry_id = cursor.entry_id;
         let next_slide = cursor.slide_index as isize + delta;
         if next_slide >= 0 && next_slide < entry.slides.len() as isize {
             cursor.slide_index = next_slide as usize;
@@ -282,7 +540,12 @@ impl AppSnapshot {
             cursor.entry_id = entry.id;
             cursor.slide_index = if delta < 0 { entry.slides.len().saturating_sub(1) } else { 0 };
         }
+        let entered_new_item = cursor.entry_id != previous_entry_id;
+        let new_entry_id = cursor.entry_id;
         self.live = Some(cursor);
+        if entered_new_item {
+            self.record_song_projection(new_entry_id);
+        }
         self.bump_version();
     }
 
@@ -290,6 +553,54 @@ impl AppSnapshot {
         let cursor = self.live.as_ref()?;
         self.service.iter().find(|entry| entry.id == cursor.entry_id)
     }
+
+    fn record_song_projection(&mut self, entry_id: EntityId) {
+        let Some(entry) = self.service.iter().find(|entry| entry.id == entry_id) else { return; };
+        if entry.kind != ItemKind::Song { return; }
+        let Some(song_id) = entry.source_id else { return; };
+        let timestamp_ms = SystemTime::now().duration_since(UNIX_EPOCH)
+            .unwrap_or_default().as_millis().min(u64::MAX as u128) as u64;
+        self.projection_history.push(ProjectionRecord { timestamp_ms, song_id, title: entry.title.clone() });
+        const HISTORY_LIMIT: usize = 10_000;
+        if self.projection_history.len() > HISTORY_LIMIT {
+            let excess = self.projection_history.len() - HISTORY_LIMIT;
+            self.projection_history.drain(0..excess);
+        }
+    }
+
+pub fn lookup_bible_passage(module: &BibleModule, reference: &str) -> Result<(String, String), String> {
+    let normalized = reference.trim().to_lowercase();
+    let mut matched: Option<(&BibleBook, &str)> = None;
+    for book in &module.books {
+        let name = book.name.to_lowercase();
+        if let Some(rest) = normalized.strip_prefix(&name) {
+            if rest.starts_with(' ') && matched.is_none_or(|(current, _)| name.len() > current.name.len()) {
+                matched = Some((book, rest.trim()));
+            }
+        }
+    }
+    let (book, coordinates) = matched.ok_or_else(|| "No se reconoce el libro de la referencia".to_owned())?;
+    let (chapter_str, verses_str) = coordinates.split_once(':')
+        .ok_or_else(|| "Usa una referencia como «Juan 3:16» o «Juan 3:16-18»".to_owned())?;
+    let chapter_number = chapter_str.trim().parse::<u16>().map_err(|_| "El capítulo no es válido".to_owned())?;
+    let (start_str, end_str) = verses_str.trim().split_once('-').unwrap_or((verses_str.trim(), verses_str.trim()));
+    let start = start_str.trim().parse::<u16>().map_err(|_| "El versículo no es válido".to_owned())?;
+    let end = end_str.trim().parse::<u16>().map_err(|_| "El rango de versículos no es válido".to_owned())?;
+    if start == 0 || end < start || end - start > 99 {
+        return Err("El rango debe ser válido y no superar 100 versículos".into());
+    }
+    let chapter = book.chapters.iter().find(|chapter| chapter.number == chapter_number)
+        .ok_or_else(|| "El capítulo no existe en este módulo".to_owned())?;
+    let mut selected = Vec::new();
+    for number in start..=end {
+        let verse = chapter.verses.iter().find(|verse| verse.number == number)
+            .ok_or_else(|| format!("El versículo {number} no existe en este módulo"))?;
+        selected.push(format!("{number}. {}", verse.text.trim()));
+    }
+    let title = format!("{} {}:{}{}", book.name, chapter_number, start,
+        if start == end { String::new() } else { format!("-{end}") });
+    Ok((title, selected.join("\n\n")))
+}
 
     fn bump_version(&mut self) { self.version = self.version.saturating_add(1); }
 }
@@ -396,19 +707,95 @@ mod tests {
     #[test]
     fn saved_service_round_trips_with_private_notes() {
         let mut snapshot = AppSnapshot::default();
+        snapshot.service_name = "Reunión principal".into();
+        snapshot.service_date = "2026-12-06".into();
         let song_id = save_song(&mut snapshot, "Canción", "Verso\n\nCoro");
         let entry_id = add_song(&mut snapshot, song_id);
         snapshot.service[0].notes = "Indicación privada".to_owned();
         let expected_title = snapshot.service[0].title.clone();
-        let file = ServiceFile { format_version: 1, service: snapshot.service };
+        let file = ServiceFile {
+            format_version: 3,
+            service_name: snapshot.service_name,
+            service_date: snapshot.service_date,
+            service: snapshot.service,
+        };
 
         let json = serde_json::to_string(&file).expect("service should serialize");
         let restored: ServiceFile = serde_json::from_str(&json).expect("service should deserialize");
 
-        assert_eq!(restored.format_version, 1);
+        assert_eq!(restored.format_version, 3);
+        assert_eq!(restored.service_name, "Reunión principal");
+        assert_eq!(restored.service_date, "2026-12-06");
         assert_eq!(restored.service.len(), 1);
         assert_eq!(restored.service[0].id, entry_id);
         assert_eq!(restored.service[0].title, expected_title);
         assert_eq!(restored.service[0].notes, "Indicación privada");
+    }
+
+    #[test]
+    fn old_service_files_without_metadata_still_open() {
+        let old_json = r#"{"formatVersion":1,"service":[]}"#;
+        let restored: ServiceFile = serde_json::from_str(old_json).expect("old service should deserialize");
+        assert_eq!(restored.format_version, 1);
+        assert!(restored.service_name.is_empty());
+        assert!(restored.service_date.is_empty());
+    }
+
+    #[test]
+    fn presentation_theme_rejects_unsafe_colors_and_sizes() {
+        let mut snapshot = AppSnapshot::default();
+        let mut theme = PresentationTheme::default();
+        theme.background_color = "url(javascript:alert(1))".into();
+        assert!(snapshot.set_theme(theme).is_err());
+
+        let mut theme = PresentationTheme::default();
+        theme.font_size_px = 200;
+        assert!(snapshot.set_theme(theme).is_err());
+    }
+
+    #[test]
+    fn history_counts_song_entries_not_individual_slides() {
+        let mut snapshot = AppSnapshot::default();
+        let first_song = save_song(&mut snapshot, "Primera", "A1\n\nA2");
+        let second_song = save_song(&mut snapshot, "Segunda", "B1");
+        let first_entry = add_song(&mut snapshot, first_song);
+        let _second_entry = add_song(&mut snapshot, second_song);
+        snapshot.select_preview(first_entry, 0).expect("first slide should exist");
+        snapshot.go_live().expect("preview should go live");
+        assert_eq!(snapshot.projection_history.len(), 1);
+
+        snapshot.step_live(1);
+        assert_eq!(snapshot.projection_history.len(), 1);
+        snapshot.step_live(1);
+        assert_eq!(snapshot.projection_history.len(), 2);
+        assert_eq!(snapshot.projection_history[1].song_id, second_song);
+    }
+
+    #[test]
+    fn offline_bible_module_adds_verse_range_as_separate_slides() {
+        let mut snapshot = AppSnapshot::default();
+        let module_id = Uuid::new_v4();
+        snapshot.add_bible_module(BibleModule {
+            id: module_id,
+            name: "Modulo de prueba".into(),
+            books: vec![BibleBook {
+                name: "Juan".into(),
+                chapters: vec![BibleChapter {
+                    number: 3,
+                    verses: vec![
+                        BibleVerse { number: 16, text: "Texto uno".into() },
+                        BibleVerse { number: 17, text: "Texto dos".into() },
+                    ],
+                }],
+            }],
+        }).expect("module should be accepted");
+
+        let entry_id = snapshot.add_bible_passage(module_id, "Juan 3:16-17")
+            .expect("verse range should resolve");
+        let entry = snapshot.service.iter().find(|entry| entry.id == entry_id).unwrap();
+        assert_eq!(entry.title, "Juan 3:16-17");
+        assert_eq!(entry.kind, ItemKind::Bible);
+        assert_eq!(entry.slides.len(), 2);
+        assert_eq!(entry.slides[1].body, "17. Texto dos");
     }
 }

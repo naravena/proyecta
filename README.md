@@ -2,19 +2,24 @@
 
 Software de proyección para reuniones e iglesias, desarrollado en Rust y pensado primero para Windows. Funciona sin conexión a Internet. Es un prototipo inicial inspirado en los flujos de trabajo de OpenLP que seleccionamos para el MVP; todavía no sustituye a OpenLP.
 
-## Funciones disponibles en el prototipo
+## Funciones implementadas en el prototipo
 
-- Biblioteca local de canciones con búsqueda por título, autor y letra; permite editar letras y acordes.
-- Las letras se dividen en diapositivas al encontrar párrafos en blanco. Después se pueden editar y reordenar manualmente.
-- Creación, apertura y guardado de servicios en formato `.lumen`; permite repetir canciones, añadir diapositivas de texto, reordenar elementos y guardar notas privadas.
-- Vistas previa y en directo independientes, navegación con el teclado, pantalla negra y selección del destino de los avisos.
-- Ventanas independientes para proyección y escenario. Si detecta un segundo monitor, la ventana de proyección se abre en esa pantalla.
-- Los datos de la aplicación se guardan en el equipo, en la carpeta de datos de usuario de Windows. No se utilizan servicios en la nube ni recursos alojados en Internet.
+- Biblioteca local de canciones: crear, editar, borrar y buscar por título, autor o letra; acordes editables.
+- División automática de letras en diapositivas por párrafo en blanco y edición/reordenación manual.
+- Servicios con nombre y fecha; añadir, repetir, ordenar y quitar canciones o textos; guardar y abrir archivos `.lumen`.
+- Proyección independiente de la vista previa, navegación con teclado, pantalla negra y ventanas para proyección y escenario.
+- Temas editables para color de fondo/texto, tipografía, tamaño y alineación.
+- Importación de imágenes PNG, JPEG, WebP y GIF de hasta 8 MB, como elemento o fondo. Los archivos `.lumen` incluyen las imágenes del servicio para poder trasladarlo a otro equipo.
+- Importación de módulos bíblicos JSON locales y selección de versículos. Consulta [docs/BIBLE-MODULE.md](docs/BIBLE-MODULE.md) para el formato.
+- Control remoto y vista de escenario desde el navegador en la red local; no requieren Internet. Las notas privadas y los archivos de imagen no se transmiten al control remoto.
+- Historial e informe local de canciones enviadas al directo.
+- Reproducción de archivos locales de audio y vídeo. El servicio conserva la ruta del medio y avisa si el archivo falta en otro equipo.
 
-El control desde el navegador de la red local y la vista de escenario web ya están incluidos en el código, pero aún deben probarse manualmente desde otro dispositivo conectado a la red local. Todavía faltan la gestión de imágenes, los metadatos editables de los servicios y los instaladores. Consulta los [criterios de aceptación del MVP](docs/MVP-ACCEPTANCE.md).
+El control LAN ya está incluido, pero su comportamiento debe validarse manualmente en la red y en los dispositivos que vayas a usar. También tienes que probar las funciones nuevas de temas, imágenes, módulos bíblicos y servicios en Windows. Consulta los [criterios de aceptación del MVP](docs/MVP-ACCEPTANCE.md).
 
-La [hoja de ruta](docs/ROADMAP.md) recoge las funciones acordadas para futuras entregas, como biblias sin conexión, medios, varias salidas, informes, programación y automatización.
+## Funciones pendientes
 
+Aún faltan la validación manual en el PC de las nuevas funciones, formatos bíblicos adicionales, selección de varias salidas/monitores, informes con filtros y exportación, programación del equipo, macros, MIDI/OSC, integraciones autorizadas de catálogos y un instalador de Windows. La [hoja de ruta](docs/ROADMAP.md) contiene el alcance completo acordado.
 ## Compilar en Windows
 
 Instala Rust mediante `rustup` (incluye Cargo) y la carga de trabajo **Desarrollo para el escritorio con C++** de Visual Studio Build Tools. Tauri también necesita el entorno de ejecución de WebView2, que ya está instalado en la mayoría de los Windows actuales.

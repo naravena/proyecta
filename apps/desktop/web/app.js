@@ -1,5 +1,6 @@
 const tauri = window.__TAURI__;
 const invoke = tauri?.core?.invoke;
+const convertFileSrc = tauri?.core?.convertFileSrc;
 const listen = tauri?.event?.listen;
 const windowLabel = tauri?.window?.getCurrentWindow?.().label;
 const view = ["projector", "stage"].includes(windowLabel) ? windowLabel : (document.body.dataset.view || "operator");
@@ -23,6 +24,24 @@ function currentEntry(cursor) { return cursor ? entryById(cursor.entryId) : null
 function currentSlide(cursor) { return currentEntry(cursor)?.slides?.[cursor.slideIndex] || null; }
 function publicAlert() { return state?.alert && ["projector", "both"].includes(state.alert.destination) ? state.alert : null; }
 function privateAlert() { return state?.alert && ["stage", "both"].includes(state.alert.destination) ? state.alert : null; }
+function safeImageUrl(value) {
+  if (typeof value !== "string" || !value) return "";
+  if (value.startsWith("data:image/")) return value;
+  return convertFileSrc?.(value) || "";
+}
+function imageMarkup(value, className = "") {
+  const src = safeImageUrl(value);
+  return src ? `<img class="${className}" src="${esc(src)}" alt="" />` : "";
+}
+function applyPresentationTheme() {
+  const theme = state?.theme || {};
+  const root = document.documentElement.style;
+  root.setProperty("--projection-background", theme.backgroundColor || "#050609");
+  root.setProperty("--projection-color", theme.textColor || "#ffffff");
+  root.setProperty("--projection-font", theme.fontFamily || "Segoe UI");
+  root.setProperty("--projection-size", `${Math.max(24, Math.min(120, Number(theme.fontSizePx) || 64))}px`);
+  root.setProperty("--projection-align", ["left", "center", "right"].includes(theme.alignment) ? theme.alignment : "center");
+}
 
 function notify(message) {
   let node = document.querySelector(".toast");
@@ -81,6 +100,7 @@ function nextContent(cursor) {
 
 function render() {
   if (!state) return;
+  applyPresentationTheme();
   if (view === "projector") renderProjector();
   else if (view === "stage") renderStage();
   else renderOperator();
@@ -92,8 +112,15 @@ function renderProjector() {
   const slide = currentSlide(cursor);
   const blank = state.blankMode === "black";
   const alert = publicAlert();
+  const background = safeImageUrl(entry?.backgroundImage || (entry?.kind === "image" ? "" : slide?.imagePath));
+  const mediaSrc = entry?.mediaMissing ? "" : safeImageUrl(entry?.mediaPath);
   app.innerHTML = `<main class="projector-view ${blank ? "blackout" : ""}">
-    ${!blank && slide ? `<div class="projector-content">${esc(slide.body)}</div>` : ""}
+    ${!blank && background ? `<div class="projector-image-background" style="background-image:url('${esc(background)}')"></div>` : ""}
+    ${!blank && entry?.kind === "image" && slide?.imagePath ? imageMarkup(slide.imagePath, "projector-image") : ""}
+    ${!blank && entry?.kind === "video" && mediaSrc ? `<video class="projector-video" src="${esc(mediaSrc)}" controls autoplay playsinline></video>` : ""}
+    ${!blank && entry?.kind === "audio" && mediaSrc ? `<div class="projector-audio"><strong>${esc(entry.title)}</strong><audio src="${esc(mediaSrc)}" controls autoplay></audio></div>` : ""}
+    ${!blank && entry?.mediaMissing ? `<div class="projector-content media-missing">No se encuentra el archivo de medio: ${esc(entry.title)}</div>` : ""}
+    ${!blank && slide?.body && !["audio", "video"].includes(entry?.kind) ? `<div class="projector-content">${esc(slide.body)}</div>` : ""}
     ${!blank && entry ? `<div class="projector-footer">${esc(entry.title)}</div>` : ""}
     ${!blank && alert ? `<div class="alert-banner">${esc(alert.text)}</div>` : ""}
   </main>`;
@@ -110,7 +137,7 @@ function renderStage() {
     <div class="stage-grid">
       <section class="stage-panel stage-current">
         <h2>En vivo · ${entry ? esc(entry.title) : "Sin elemento"}</h2>
-        <div class="stage-current-text">${slide ? esc(slide.body) : "Esperando la proyección"}</div>
+        <div class="stage-current-text">${slide ? `${imageMarkup(slide.imagePath, "rail-image")}${esc(slide.body)}` : "Esperando la proyección"}</div>
       </section>
       <section class="stage-panel"><h2>Acordes</h2><div class="stage-chords">${entry?.chords ? esc(entry.chords) : "Aún no hay acordes en esta canción"}</div></section>
       <section class="stage-panel"><h2>Siguiente</h2><div class="stage-next">${next ? `<strong>${esc(next.title)}</strong><br>${esc(next.body)}` : "Fin del servicio"}</div></section>
@@ -133,11 +160,12 @@ function renderOperator() {
       <div class="brand"><div class="brand-mark">P</div><div class="brand-name">Proyecta<span class="brand-caption">PRESENTACIONES</span></div></div>
       <nav class="top-nav">
         <button data-action="tab-library" class="${workspace === "library" ? "active" : ""}">Biblioteca</button>
-        <button data-action="tab-service" class="${workspace === "service" ? "active" : ""}">Servicio <span class="service-kind">${state.service.length}</span></button>
+        <button data-action="tab-bible" class="${workspace === "bible" ? "active" : ""}">Biblia</button><button data-action="tab-reports" class="${workspace === "reports" ? "active" : ""}">Informes</button><button data-action="tab-service" class="${workspace === "service" ? "active" : ""}">Servicio <span class="service-kind">${state.service.length}</span></button>
       </nav>
       <div class="top-actions">
         <span class="pill">Sin Internet · local</span>
         <button class="btn" data-action="open-stage">Escenario</button>
+        <button class="btn" data-action="edit-theme">Tema</button>
         <button class="btn" data-action="lan-toggle">${lanInfo.running ? "Control LAN activo" : "Control LAN"}</button>
         <button class="btn" data-action="close-projector">Cerrar proyección</button><button class="btn" data-action="open-projector">Proyección</button>
         <button class="btn" data-action="open-service">Abrir</button>
@@ -145,10 +173,10 @@ function renderOperator() {
       </div>
     </header>
     <div class="workspace">
-      <main class="main-area">${workspace === "library" ? renderLibrary(filtered) : renderService()}</main>
+      <main class="main-area">${workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService()}</main>
       <aside class="right-rail">
         <div class="live-head"><span class="eyebrow">VISTA EN VIVO</span><button class="small-btn" data-action="blank">${state.blankMode === "black" ? "Restaurar" : "Pantalla negra"}</button></div>
-        <div class="live-canvas ${state.blankMode === "black" ? "blackout" : ""}">${state.blankMode === "black" ? "" : (liveSlide ? esc(liveSlide.body) : "Sin diapositiva en vivo")}</div>
+        <div class="live-canvas ${state.blankMode === "black" ? "blackout" : ""}">${state.blankMode === "black" ? "" : (liveSlide ? `${imageMarkup(liveSlide.imagePath, "rail-image")}${esc(liveSlide.body)}` : "Sin diapositiva en vivo")}</div>
         <div class="live-title">${liveEntry ? esc(liveEntry.title) : "La proyección está en espera"}</div>
         <div class="live-controls">
           <button class="btn" data-action="prev-live">← Anterior</button>
@@ -157,15 +185,37 @@ function renderOperator() {
         </div>
         <div class="service-detail">
           <h3>Vista previa</h3>
-          <div class="live-canvas">${previewSlide ? esc(previewSlide.body) : "Selecciona una diapositiva"}</div>
+          <div class="live-canvas">${previewSlide ? `${imageMarkup(previewSlide.imagePath, "rail-image")}${esc(previewSlide.body)}` : "Selecciona una diapositiva"}</div>
           <div class="live-title">${previewEntry ? esc(previewEntry.title) : ""}</div>
-          ${previewEntry ? `<button class="small-btn" data-action="stage-cue">Enviar indicación privada al escenario</button>` : ""}
+          ${previewEntry ? `<button class="small-btn" data-action="${previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background"}" data-id="${previewEntry.id}" data-index="${state.preview.slideIndex}">${previewSlide?.imagePath ? "Quitar fondo de diapositiva" : "Fondo de diapositiva"}</button><button class="small-btn" data-action="stage-cue">Enviar indicación privada al escenario</button>` : ""}
         </div>
         <div class="service-detail"><h3>Avisos</h3><button class="btn" data-action="send-alert">＋ Nuevo aviso</button>${state.alert ? `<button class="small-btn" data-action="clear-alert">Quitar aviso activo</button>` : ""}</div>
       </aside>
     </div>
     <footer class="statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin conexión a Internet</span><span>${state.songs.length} canciones · ${state.service.length} elementos</span></footer>
   </div>`;
+}
+
+function renderBible() {
+  const modules = state.bibleModules || [];
+  if (!modules.length) {
+    return `<div class="heading-row"><div><h1>Biblia sin conexión</h1><div class="subheading">Importa un módulo local en formato JSON. Proyecta no descarga ni distribuye traducciones.</div></div></div><div class="empty"><strong>No hay módulos importados</strong>Usa una traducción que tengas derecho a utilizar y que esté convertida al formato Proyecta.<p><button class="btn primary" data-action="import-bible">Importar módulo bíblico</button></p><span class="subheading">Formato JSON de importación: consulta docs/BIBLE-MODULE.md en el repositorio.</span></div>`;
+  }
+  const options = modules.map((module) => `<option value="${module.id}">${esc(module.name)}</option>`).join("");
+  return `<div class="heading-row"><div><h1>Biblia sin conexión</h1><div class="subheading">Busca una referencia y añádela al servicio sin depender de Internet.</div></div><button class="btn" data-action="import-bible">Importar módulo</button></div><div class="bible-search"><label for="bible-module">Traducción</label><select class="field" id="bible-module">${options}</select><label for="bible-reference">Referencia</label><div class="bible-reference-row"><input class="field" id="bible-reference" placeholder="Juan 3:16-18" /><button class="btn primary" data-action="add-bible-passage">Añadir al servicio</button></div><p class="subheading">Las referencias pueden incluir un libro, capítulo y versículo o rango dentro del mismo capítulo.</p></div><div class="service-detail"><h3>Módulos locales instalados</h3>${modules.map((module) => `<div class="report-row"><strong>${esc(module.name)}</strong><span>${module.books.length} libros</span></div>`).join("")}</div>`;
+}
+
+function renderReports() {
+  const counts = new Map();
+  for (const record of state.projectionHistory || []) {
+    const current = counts.get(record.songId) || { title: record.title, count: 0, last: 0 };
+    current.count += 1;
+    current.last = Math.max(current.last, record.timestampMs || 0);
+    counts.set(record.songId, current);
+  }
+  const rows = [...counts.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, "es"));
+  const table = rows.length ? `<div class="report-list">${rows.map((row, index) => `<article class="report-row"><span class="service-number">${index + 1}</span><strong>${esc(row.title)}</strong><span>${row.count} proyecciones</span><time>${row.last ? new Date(row.last).toLocaleDateString("es-ES") : "—"}</time></article>`).join("")}</div>` : `<div class="empty"><strong>Aún no hay historial</strong>Al enviar una canción al directo aparecerá aquí.</div>`;
+  return `<div class="heading-row"><div><h1>Historial e informes</h1><div class="subheading">Uso local de canciones proyectadas en este equipo.</div></div></div>${table}`;
 }
 
 function renderLibrary(songs) {
@@ -182,16 +232,34 @@ function renderService() {
     const selected = state.preview?.entryId === entry.id;
     const live = state.live?.entryId === entry.id;
     return `<article class="service-card ${selected ? "selected" : ""} ${live ? "live" : ""}" data-action="select-entry" data-id="${entry.id}">
-      <span class="service-number">${String(index + 1).padStart(2, "0")}</span><span class="service-title">${esc(entry.title)}</span><span class="service-kind">${entry.kind === "custom-text" ? "Texto" : "Canción"}</span>
-      <button class="small-btn" data-action="move-entry" data-id="${entry.id}" data-delta="-1" title="Subir">↑</button><button class="small-btn" data-action="move-entry" data-id="${entry.id}" data-delta="1" title="Bajar">↓</button><button class="small-btn" data-action="edit-notes" data-id="${entry.id}" title="Notas privadas">✎</button><button class="small-btn" data-action="remove-entry" data-id="${entry.id}" title="Quitar">×</button>
+      <span class="service-number">${String(index + 1).padStart(2, "0")}</span><span class="service-title">${esc(entry.title)}</span><span class="service-kind">${entry.kind === "image" ? "Imagen" : entry.kind === "image" ? "Imagen" : entry.kind === "audio" ? "Audio" : entry.kind === "video" ? "Vídeo" : entry.kind === "bible" ? "Biblia" : entry.kind === "custom-text" ? "Texto" : "Canción"}</span>
+      <button class="small-btn" data-action="move-entry" data-id="${entry.id}" data-delta="-1" title="Subir">↑</button><button class="small-btn" data-action="move-entry" data-id="${entry.id}" data-delta="1" title="Bajar">↓</button>${entry.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${entry.id}" title="Quitar fondo">Quitar fondo</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${entry.id}" title="Asignar fondo">Fondo</button>`}<button class="small-btn" data-action="edit-notes" data-id="${entry.id}" title="Notas privadas">✎</button><button class="small-btn" data-action="remove-entry" data-id="${entry.id}" title="Quitar">×</button>
     </article>`;
   }).join("");
   const selected = currentEntry(state.preview);
-  const slideStrip = selected ? `<div class="service-detail"><h3>Diapositivas · ${esc(selected.title)}</h3><div class="slide-strip">${selected.slides.map((slide, i) => `<button class="slide-chip ${state.preview?.slideIndex === i ? "active" : ""}" data-action="select-slide" data-id="${selected.id}" data-index="${i}">${i + 1}. ${esc(slide.body.slice(0, 100))}</button>`).join("")}</div></div>` : "";
-  return `<div class="heading-row"><div><h1>Servicio</h1><div class="subheading">Ordena los elementos y prepara el próximo pase.</div></div><button class="btn" data-action="create-service">Nuevo servicio</button></div>
-    <div class="service-toolbar"><button class="btn" data-action="new-custom">＋ Diapositiva de texto</button><button class="btn" data-action="tab-library">＋ Añadir canción</button></div>
+  const slideStrip = selected ? `<div class="service-detail"><h3>Diapositivas · ${esc(selected.title)}</h3><div class="service-toolbar">${selected.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${selected.id}">Quitar fondo del elemento</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${selected.id}">Asignar fondo al elemento</button>`}</div><div class="slide-strip">${selected.slides.map((slide, i) => `<button class="slide-chip ${state.preview?.slideIndex === i ? "active" : ""}" data-action="select-slide" data-id="${selected.id}" data-index="${i}">${i + 1}. ${esc(slide.body.slice(0, 100))}</button>`).join("")}</div></div>` : "";
+  return `<div class="heading-row"><div><h1>${esc(state.serviceName || "Servicio")}</h1><div class="subheading">Ordena los elementos y prepara el próximo pase.</div></div><button class="btn" data-action="edit-service-metadata">Datos del servicio</button><button class="btn" data-action="create-service">Nuevo servicio</button></div>
+    <div class="service-toolbar"><button class="btn" data-action="new-custom">＋ Diapositiva de texto</button><button class="btn" data-action="add-media">+ Audio/vídeo</button><button class="btn" data-action="add-image">+ Añadir imagen</button><button class="btn" data-action="tab-library">＋ Añadir canción</button></div>
     ${state.service.length ? `<section class="service-list">${entries}</section>` : `<div class="empty"><strong>El servicio está vacío</strong>Añade canciones desde la biblioteca o crea una diapositiva de texto.</div>`}
     ${slideStrip}`;
+}
+
+function showServiceMetadataEditor() {
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Datos del servicio</h2><div class="form-row"><label for="service-name">Nombre</label><input id="service-name" class="field" maxlength="100" value="${esc(state.serviceName || "")}" /></div><div class="form-row"><label for="service-date">Fecha</label><input id="service-date" class="field" type="date" value="${esc(state.serviceDate || "")}" /></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-service-metadata">Guardar</button></div></section></div>`;
+  overlay.querySelector("#save-service-metadata").addEventListener("click", async () => {
+    await call("update_service_metadata", { name: overlay.querySelector("#service-name").value, date: overlay.querySelector("#service-date").value });
+    overlay.innerHTML = "";
+  });
+}
+
+function showThemeEditor() {
+  const theme = state.theme || { backgroundColor: "#050609", textColor: "#ffffff", fontFamily: "Segoe UI", fontSizePx: 64, alignment: "center" };
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label><select id="theme-font" class="field">${["Segoe UI", "Arial", "Georgia", "Verdana", "Tahoma"].map((font) => `<option ${theme.fontFamily === font ? "selected" : ""}>${font}</option>`).join("")}</select></div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Aplicar tema</button></div></section></div>`;
+  overlay.querySelector("#theme-size").addEventListener("input", (event) => { overlay.querySelector("#theme-size-label").textContent = `${event.target.value}px`; });
+  overlay.querySelector("#save-theme").addEventListener("click", async () => {
+    await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: overlay.querySelector("#theme-font").value, fontSizePx: Number(overlay.querySelector("#theme-size").value), alignment: overlay.querySelector("#theme-align").value } });
+    overlay.innerHTML = "";
+  });
 }
 
 function showSongEditor(song = null) {
@@ -280,13 +348,25 @@ document.addEventListener("click", async (event) => {
     switch (action) {
       case "tab-library": workspace = "library"; render(); break;
       case "tab-service": workspace = "service"; render(); break;
+      case "tab-reports": workspace = "reports"; render(); break;
+      case "tab-bible": workspace = "bible"; render(); break;
       case "new-song": showSongEditor(); break;
+      case "import-bible": workspace = "bible"; await call("import_bible_module"); render(); break;
+      case "add-bible-passage": { const moduleId = document.querySelector("#bible-module")?.value; const reference = document.querySelector("#bible-reference")?.value || ""; await call("add_bible_passage", { moduleId, reference }); workspace = "service"; render(); break; }
       case "add-demo-song": await call("add_demo_song"); notify("Demo song ready"); break;
       case "edit-song": showSongEditor(state.songs.find((song) => song.id === id)); break;
       case "delete-song": if (confirm("¿Eliminar esta canción de la biblioteca? Los servicios ya preparados conservarán su copia.")) await call("delete_song", { id }); break;
       case "add-song": await call("add_song_to_service", { id }); workspace = "service"; render(); break;
       case "create-service": if (!state.service.length || confirm("¿Crear un servicio nuevo y vaciar el actual?")) { await call("create_service"); workspace = "service"; } break;
       case "new-custom": showCustomTextEditor(); break;
+      case "edit-service-metadata": showServiceMetadataEditor(); break;
+      case "edit-theme": showThemeEditor(); break;
+      case "add-image": await call("add_image_to_service"); workspace = "service"; render(); break;
+      case "add-media": await call("add_media_to_service"); workspace = "service"; render(); break;
+      case "set-entry-background": await call("set_service_background", { id }); break;
+      case "clear-entry-background": await call("clear_service_background", { id }); break;
+      case "set-slide-background": await call("set_slide_background", { id, slideIndex: Number(button.dataset.index) }); break;
+      case "clear-slide-background": await call("clear_slide_background", { id, slideIndex: Number(button.dataset.index) }); break;
       case "move-entry": await call("move_service_entry", { id, delta: Number(button.dataset.delta) }); break;
       case "remove-entry": await call("remove_service_entry", { id }); break;
       case "select-entry": await call("select_preview", { id, slideIndex: 0 }); break;

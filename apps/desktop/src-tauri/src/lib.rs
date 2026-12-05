@@ -1,9 +1,11 @@
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{fs, path::{Path, PathBuf}, sync::Mutex};
 
 mod lan;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use lumenstage_core::{
-    AlertDestination, AlertMessage, AppSnapshot, EntityId, ServiceFile, SongDraft,
+    AlertDestination, AlertMessage, AppSnapshot, BibleModule, EntityId, PresentationTheme,
+    ServiceFile, SongDraft,
 };
 use serde::Deserialize;
 use tauri::{
@@ -15,6 +17,7 @@ use uuid::Uuid;
 struct AppStore {
     snapshot: Mutex<AppSnapshot>,
     data_file: PathBuf,
+    assets_dir: PathBuf,
     lan_server: Mutex<Option<lan::LanServer>>,
 }
 
@@ -23,6 +26,158 @@ struct AppStore {
 struct CustomTextDraft {
     title: String,
     body: String,
+}
+
+#[derive(Debug)]
+struct ImageAsset {
+    name: String,
+    path: String,
+}
+
+#[derive(Debug)]
+struct MediaAsset {
+    name: String,
+    path: String,
+    kind: lumenstage_core::ItemKind,
+}
+
+fn image_mime(extension: &str, bytes: &[u8]) -> Option<&'static str> {
+    match extension {
+        "png" if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Some("image/png"),
+        "jpg" | "jpeg" if bytes.starts_with(&[0xff, 0xd8, 0xff]) => Some("image/jpeg"),
+        "webp" if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => Some("image/webp"),
+        "gif" if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") => Some("image/gif"),
+        _ => None,
+    }
+}
+
+fn choose_image_asset(assets_dir: &Path) -> Result<Option<ImageAsset>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Imágenes", &["png", "jpg", "jpeg", "webp", "gif"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+
+    const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+    let metadata = fs::metadata(&path).map_err(|error| format!("No se pudo leer la imagen: {error}"))?;
+    if metadata.len() > MAX_IMAGE_BYTES {
+        return Err("La imagen supera el límite de 8 MB".into());
+    }
+    let bytes = fs::read(&path).map_err(|error| format!("No se pudo abrir la imagen: {error}"))?;
+    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if image_mime(&extension, &bytes).is_none() {
+        return Err("El archivo no coincide con un formato de imagen PNG, JPEG, WebP o GIF válido".into());
+    }
+    let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("imagen").to_owned();
+    fs::create_dir_all(assets_dir).map_err(|error| error.to_string())?;
+    let destination = assets_dir.join(format!("{}.{}", Uuid::new_v4(), extension));
+    fs::write(&destination, bytes).map_err(|error| format!("No se pudo copiar la imagen: {error}"))?;
+    Ok(Some(ImageAsset { name, path: destination.to_string_lossy().into_owned() }))
+}
+
+fn choose_media_asset(assets_dir: &Path) -> Result<Option<MediaAsset>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Audio y vídeo", &["mp3", "wav", "ogg", "m4a", "flac", "mp4", "webm"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    const MAX_MEDIA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+    let metadata = fs::metadata(&path).map_err(|error| error.to_string())?;
+    if metadata.len() > MAX_MEDIA_BYTES {
+        return Err("El archivo de audio o vídeo supera el límite de 2 GB".into());
+    }
+    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let kind = match extension.as_str() {
+        "mp3" | "wav" | "ogg" | "m4a" | "flac" => lumenstage_core::ItemKind::Audio,
+        "mp4" | "webm" => lumenstage_core::ItemKind::Video,
+        _ => return Err("Formato no compatible. Usa MP3, WAV, OGG, M4A, FLAC, MP4 o WebM".into()),
+    };
+    fs::create_dir_all(assets_dir).map_err(|error| error.to_string())?;
+    let destination = assets_dir.join(format!("{}.{}", Uuid::new_v4(), extension));
+    fs::copy(&path, &destination).map_err(|error| format!("No se pudo copiar el archivo: {error}"))?;
+    let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("medio").to_owned();
+    Ok(Some(MediaAsset { name, path: destination.to_string_lossy().into_owned(), kind }))
+}
+
+fn data_url_for_asset(value: &str) -> Result<String, String> {
+    if value.starts_with("data:image/") { return Ok(value.to_owned()); }
+    let path = Path::new(value);
+    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let bytes = fs::read(path).map_err(|error| format!("No se encuentra una imagen del servicio: {error}"))?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("Una imagen del servicio supera el límite de 8 MB".into());
+    }
+    let mime = image_mime(&extension, &bytes).ok_or_else(|| "El servicio contiene una imagen dañada o no compatible".to_owned())?;
+    Ok(format!("data:{mime};base64,{}", BASE64.encode(bytes)))
+}
+
+fn make_service_portable(service: &[lumenstage_core::ServiceEntry]) -> Result<Vec<lumenstage_core::ServiceEntry>, String> {
+    let mut portable = service.to_vec();
+    for entry in &mut portable {
+        if let Some(background) = entry.background_image.as_mut() {
+            *background = data_url_for_asset(background)?;
+        }
+        for slide in &mut entry.slides {
+            if let Some(image) = slide.image_path.as_mut() {
+                *image = data_url_for_asset(image)?;
+            }
+        }
+    }
+    Ok(portable)
+}
+
+fn materialize_service_assets(assets_dir: &Path, service: &mut [lumenstage_core::ServiceEntry]) -> Result<(), String> {
+    fs::create_dir_all(assets_dir).map_err(|error| error.to_string())?;
+    for entry in service {
+        if let Some(background) = entry.background_image.as_mut() {
+            *background = materialize_image(assets_dir, background)?;
+        }
+        for slide in &mut entry.slides {
+            if let Some(image) = slide.image_path.as_mut() {
+                *image = materialize_image(assets_dir, image)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn materialize_image(assets_dir: &Path, value: &str) -> Result<String, String> {
+    let Some((header, encoded)) = value.split_once(',') else {
+        if Path::new(value).is_file() { return Ok(value.to_owned()); }
+        return Err("El servicio hace referencia a una imagen que no está disponible".into());
+    };
+    let extension = match header.split(';').next().unwrap_or_default() {
+        "data:image/png" => "png", "data:image/jpeg" => "jpg", "data:image/webp" => "webp", "data:image/gif" => "gif",
+        _ => return Err("El servicio contiene una imagen incrustada no compatible".into()),
+    };
+    let bytes = BASE64.decode(encoded).map_err(|_| "La imagen incrustada está dañada".to_owned())?;
+    if bytes.len() > 8 * 1024 * 1024 { return Err("La imagen incrustada supera el límite de 8 MB".into()); }
+    if image_mime(extension, &bytes).is_none() {
+        return Err("La imagen incrustada está dañada o no coincide con su formato".into());
+    }
+    let destination = assets_dir.join(format!("{}.{}", Uuid::new_v4(), extension));
+    fs::write(&destination, bytes).map_err(|error| error.to_string())?;
+    Ok(destination.to_string_lossy().into_owned())
+}
+
+fn choose_bible_module() -> Result<Option<BibleModule>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Módulo bíblico Proyecta (JSON)", &["json"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    const MAX_MODULE_BYTES: u64 = 64 * 1024 * 1024;
+    let metadata = fs::metadata(&path).map_err(|error| error.to_string())?;
+    if metadata.len() > MAX_MODULE_BYTES {
+        return Err("El módulo supera el límite de 64 MB".into());
+    }
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let module: BibleModule = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("El módulo no cumple el formato de Proyecta: {error}"))?;
+    Ok(Some(module))
 }
 
 fn persist_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
@@ -135,6 +290,8 @@ fn create_service(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnaps
     {
         let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
         snapshot.service.clear();
+        snapshot.service_name = "Servicio nuevo".into();
+        snapshot.service_date.clear();
         snapshot.preview = None;
         snapshot.live = None;
         snapshot.alert = None;
@@ -152,6 +309,81 @@ fn add_song_to_service(app: AppHandle, store: State<'_, AppStore>, id: EntityId)
 #[tauri::command]
 fn add_custom_text(app: AppHandle, store: State<'_, AppStore>, draft: CustomTextDraft) -> Result<AppSnapshot, String> {
     store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.add_custom_text(draft.title, draft.body)?;
+    commit(&app, &store)
+}
+
+#[tauri::command]
+fn add_image_to_service(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<AppSnapshot>, String> {
+    let Some(image) = choose_image_asset(&store.assets_dir)? else { return Ok(None); };
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .add_image_to_service(image.name, image.path)?;
+    commit(&app, &store).map(Some)
+}
+
+#[tauri::command]
+fn add_media_to_service(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<AppSnapshot>, String> {
+    let Some(media) = choose_media_asset(&store.assets_dir)? else { return Ok(None); };
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .add_media_to_service(media.name, media.path, media.kind)?;
+    commit(&app, &store).map(Some)
+}
+
+#[tauri::command]
+fn import_bible_module(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<AppSnapshot>, String> {
+    let Some(module) = choose_bible_module()? else { return Ok(None); };
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .add_bible_module(module)?;
+    commit(&app, &store).map(Some)
+}
+
+#[tauri::command]
+fn add_bible_passage(app: AppHandle, store: State<'_, AppStore>, module_id: EntityId, reference: String) -> Result<AppSnapshot, String> {
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .add_bible_passage(module_id, &reference)?;
+    commit(&app, &store)
+}
+
+#[tauri::command]
+fn set_service_background(app: AppHandle, store: State<'_, AppStore>, id: EntityId) -> Result<Option<AppSnapshot>, String> {
+    let Some(image) = choose_image_asset(&store.assets_dir)? else { return Ok(None); };
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .set_entry_background(id, Some(image.path))?;
+    commit(&app, &store).map(Some)
+}
+
+#[tauri::command]
+fn clear_service_background(app: AppHandle, store: State<'_, AppStore>, id: EntityId) -> Result<AppSnapshot, String> {
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .set_entry_background(id, None)?;
+    commit(&app, &store)
+}
+
+#[tauri::command]
+fn set_slide_background(app: AppHandle, store: State<'_, AppStore>, id: EntityId, slide_index: usize) -> Result<Option<AppSnapshot>, String> {
+    let Some(image) = choose_image_asset(&store.assets_dir)? else { return Ok(None); };
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .set_slide_image(id, slide_index, Some(image.path))?;
+    commit(&app, &store).map(Some)
+}
+
+#[tauri::command]
+fn clear_slide_background(app: AppHandle, store: State<'_, AppStore>, id: EntityId, slide_index: usize) -> Result<AppSnapshot, String> {
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .set_slide_image(id, slide_index, None)?;
+    commit(&app, &store)
+}
+
+#[tauri::command]
+fn update_service_metadata(app: AppHandle, store: State<'_, AppStore>, name: String, date: String) -> Result<AppSnapshot, String> {
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .update_service_metadata(name, date)?;
+    commit(&app, &store)
+}
+
+#[tauri::command]
+fn update_presentation_theme(app: AppHandle, store: State<'_, AppStore>, theme: PresentationTheme) -> Result<AppSnapshot, String> {
+    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+        .set_theme(theme)?;
     commit(&app, &store)
 }
 
@@ -231,7 +463,13 @@ fn clear_alert(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot
 fn save_service_as(store: State<'_, AppStore>) -> Result<Option<String>, String> {
     let Some(path) = rfd::FileDialog::new().add_filter("Servicio Proyecta", &["lumen"]).set_file_name("servicio.lumen").save_file() else { return Ok(None); };
     let snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
-    let file = ServiceFile { format_version: 1, service: snapshot.service.clone() };
+    let portable_service = make_service_portable(&snapshot.service)?;
+    let file = ServiceFile {
+        format_version: 3,
+        service_name: snapshot.service_name.clone(),
+        service_date: snapshot.service_date.clone(),
+        service: portable_service,
+    };
     let bytes = serde_json::to_vec_pretty(&file).map_err(|error| error.to_string())?;
     fs::write(&path, bytes).map_err(|error| error.to_string())?;
     Ok(Some(path.to_string_lossy().into_owned()))
@@ -241,10 +479,16 @@ fn save_service_as(store: State<'_, AppStore>) -> Result<Option<String>, String>
 fn open_service_dialog(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<AppSnapshot>, String> {
     let Some(path) = rfd::FileDialog::new().add_filter("Servicio Proyecta", &["lumen", "json"]).pick_file() else { return Ok(None); };
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let file: ServiceFile = serde_json::from_slice(&bytes).map_err(|error| format!("El archivo no es un servicio Proyecta válido: {error}"))?;
+    let mut file: ServiceFile = serde_json::from_slice(&bytes).map_err(|error| format!("El archivo no es un servicio Proyecta válido: {error}"))?;
+    materialize_service_assets(&store.assets_dir, &mut file.service)?;
+    for entry in &mut file.service {
+        entry.media_missing = entry.media_path.as_ref().is_some_and(|path| !Path::new(path).is_file());
+    }
     {
         let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
         snapshot.service = file.service;
+        snapshot.service_name = file.service_name;
+        snapshot.service_date = file.service_date;
         snapshot.preview = None;
         snapshot.live = None;
         snapshot.alert = None;
@@ -313,17 +557,27 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             fs::create_dir_all(&data_dir)?;
+            let assets_dir = data_dir.join("media");
+            fs::create_dir_all(&assets_dir)?;
             let data_file = data_dir.join("library.json");
-            let snapshot = fs::read(&data_file)
+            let mut snapshot = fs::read(&data_file)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<AppSnapshot>(&bytes).ok())
                 .unwrap_or_default();
-            app.manage(AppStore { snapshot: Mutex::new(snapshot), data_file, lan_server: Mutex::new(None) });
+            for entry in &mut snapshot.service {
+                entry.media_missing = entry.media_path.as_ref().is_some_and(|path| !Path::new(path).is_file());
+            }
+            app.manage(AppStore { snapshot: Mutex::new(snapshot), data_file, assets_dir, lan_server: Mutex::new(None) });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot, split_lyrics, save_song, add_demo_song, delete_song,
             create_service, add_song_to_service, add_custom_text,
+            add_image_to_service, set_service_background, clear_service_background,
+            add_media_to_service,
+            import_bible_module, add_bible_passage,
+            set_slide_background, clear_slide_background, update_service_metadata,
+            update_presentation_theme,
             move_service_entry, remove_service_entry, update_service_notes,
             select_preview, go_live, step_live, set_blank, send_alert, clear_alert,
             save_service_as, open_service_dialog, open_projector, close_projector, open_stage_window,
@@ -338,4 +592,42 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumenstage_core::{ItemKind, ServiceEntry, Slide};
+
+    #[test]
+    fn service_images_are_embedded_on_export_and_materialized_on_open() {
+        let root = std::env::temp_dir().join(format!("proyecta-assets-test-{}", Uuid::new_v4()));
+        let assets = root.join("source");
+        let imported = root.join("imported");
+        fs::create_dir_all(&assets).expect("source folder should be created");
+        let source = assets.join("test.png");
+        let image_bytes = b"\x89PNG\r\n\x1a\nimage fixture";
+        fs::write(&source, image_bytes).expect("fixture should be written");
+
+        let service = vec![ServiceEntry {
+            id: Uuid::new_v4(), source_id: None, kind: ItemKind::Image,
+            title: "test.png".into(),
+            slides: vec![Slide { id: Uuid::new_v4(), body: String::new(), image_path: Some(source.to_string_lossy().into_owned()) }],
+            chords: String::new(), notes: String::new(), background_image: None,
+            media_path: None, media_missing: false,
+        }];
+        let portable = make_service_portable(&service).expect("service should embed its image");
+        assert!(portable[0].slides[0].image_path.as_deref().unwrap().starts_with("data:image/png;base64,"));
+
+        let mut imported_service = portable;
+        materialize_service_assets(&imported, &mut imported_service).expect("service should materialize its image");
+        let restored = Path::new(imported_service[0].slides[0].image_path.as_deref().unwrap());
+        assert_eq!(fs::read(restored).expect("restored image should exist"), image_bytes);
+
+        fs::remove_file(restored).expect("restored file should be removed");
+        fs::remove_dir(&imported).expect("import folder should be empty");
+        fs::remove_file(&source).expect("source file should be removed");
+        fs::remove_dir(&assets).expect("source folder should be empty");
+        fs::remove_dir(&root).expect("test folder should be empty");
+    }
 }

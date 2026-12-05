@@ -126,6 +126,24 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .stage-next { white-space: pre-line; line-height: 1.5; }
 .stage-notes { color: #c4cbd7; white-space: pre-line; }
 .blackout { background: #000 !important; color: #000 !important; }
+.color-field { min-height: 46px; padding: 5px !important; }
+.slide-thumb { display: block; width: 100%; max-height: 90px; object-fit: cover; border-radius: 8px; margin-bottom: 5px; }
+.rail-image { max-width: 100%; max-height: 120px; object-fit: contain; }
+.projector-view { position: relative; overflow: hidden; background: var(--projection-background, #050609); color: var(--projection-color, #fff); }
+.projector-image-background { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: .46; }
+.projector-image { position: relative; z-index: 1; width: min(90vw, 1500px); height: min(82vh, 950px); object-fit: contain; }
+.projector-video { position: relative; z-index: 2; width: 100vw; height: 100vh; object-fit: contain; background: #000; }
+.projector-audio { position: relative; z-index: 2; width: min(720px, 85vw); display: grid; gap: 20px; text-align: center; color: var(--projection-color, #fff); font: 28px var(--projection-font, "Segoe UI"), sans-serif; }
+.projector-audio audio { width: 100%; }
+.media-missing { padding: 20px; color: #ffcf83; }
+.projector-content { position: relative; z-index: 2; color: var(--projection-color, #fff); font-family: var(--projection-font, "Segoe UI"), sans-serif; font-size: clamp(30px, 5vw, var(--projection-size, 64px)); text-align: var(--projection-align, center); text-shadow: 0 2px 8px #000b; }
+.projector-footer { z-index: 3; }
+.live-canvas { background-color: var(--projection-background, #14151a); color: var(--projection-color, #fff); font-family: var(--projection-font, "Segoe UI"), sans-serif; text-align: var(--projection-align, center); }
+.service-card .small-btn { flex: 0 0 auto; }
+.report-list { display: flex; flex-direction: column; gap: 8px; }
+.report-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 100px; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.report-row time { color: var(--muted); font-size: 12px; text-align: right; }
+.report-row > span:nth-last-child(2) { color: var(--muted); font-size: 13px; }
 
 @media (max-width: 1180px) {
   .topbar { gap: 16px; padding: 0 18px; }

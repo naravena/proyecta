@@ -1,89 +1,102 @@
-# Proyecta — hoja de ruta de funciones
+# Hoja de ruta de Proyecta
 
-Todas las funciones de esta lista forman parte del alcance acordado. Se implementarán por entregas pequeñas y verificables; no se marcará ninguna como terminada hasta que su comportamiento exista en Windows.
+El alcance acordado se implementará por bloques. «En el código» no significa que una función esté lista: cada bloque necesita pruebas automáticas donde tengan sentido y validación manual en Windows antes de darse por terminado.
 
 ## Principios
 
 - La biblioteca, los servicios y la proyección deben funcionar sin Internet.
-- Las funciones web sirven en la red local; no implican dependencia de nube.
-- Las notas y avisos privados de escenario nunca se publican en la salida del proyector.
-- Los textos bíblicos deben proceder de traducciones que el usuario pueda usar legalmente. Proyecta admitirá módulos locales para conservar el funcionamiento offline.
-- Las integraciones externas, como SongSelect, serán opcionales y no bloquearán el uso local.
-- Priorizar estabilidad y recuperación de la salida en vivo antes de sumar capas de producción complejas.
+- Las funciones web sirven dentro de la red local y no dependen de la nube.
+- Las notas e indicaciones privadas de escenario nunca se envían a la salida pública.
+- Las traducciones bíblicas deben ser legales para el usuario; Proyecta no descarga textos protegidos.
+- Las integraciones externas son opcionales y no bloquean el uso local.
+- La prioridad es conservar una salida en directo estable y recuperable.
 
-## Entregas
+## Estado por entregas
 
-### 1. Control LAN y escenario web — prioridad inmediata
+### 1. Control LAN y vista de escenario
 
-Estado: primera implementación en el código; pendiente de validación manual desde móvil/tablet en la red local de Windows.
+**Código implementado; falta validar el uso real en Windows y en un segundo dispositivo.** El usuario ya probó el control LAN y reportó que funciona parcialmente.
 
-- Arranque y parada explícitos del servidor local desde Proyecta.
-- Mostrar la dirección local y un método sencillo de emparejamiento para móvil/tablet.
-- Controlar vista previa, directo, avance/retroceso, pantalla negra y avisos desde navegador.
-- Mostrar letra actual, siguiente diapositiva/elemento, acordes y notas privadas en la vista de escenario web.
-- Separar los permisos y destinos para que el público nunca reciba notas o indicaciones privadas.
-- Seguir operando en el PC si no hay Wi-Fi ni red local.
+- Iniciar y detener el servidor desde Proyecta.
+- Compartir enlaces de control y escenario para la misma red local.
+- Controlar vista previa, directo, avance, retroceso, pantalla negra y avisos.
+- Mostrar letra actual, siguiente diapositiva, acordes y notas privadas.
+- Excluir notas privadas, biblioteca e imágenes de los estados transmitidos al mando.
+- Comprobar el flujo sin Internet y el comportamiento cuando no hay red.
 
 ### 2. Temas visuales
 
-- Editor de temas con fuente, tamaño, color, alineación y fondo.
-- Temas reutilizables para canciones, textos, pasajes bíblicos e imágenes.
-- Tema predeterminado legible y vista previa antes de aplicarlo.
+**Primera versión implementada; falta validación visual y ampliar la reutilización.**
+
+- Cambiar fondo, texto, fuente, tamaño y alineación de la proyección.
+- Mantener una vista legible en los distintos monitores.
+- Pendiente: guardar varios temas con nombre y asignarlos a canciones, textos, pasajes e imágenes.
 
 ### 3. Imágenes, audio y vídeo
 
-- Añadir imágenes a un servicio y como fondo de diapositiva.
-- Reproducir audio/vídeo local sin depender de páginas o recursos remotos.
-- Mantener controles de avance y salida accesibles durante la reproducción.
-- Conservar medios locales al guardar/abrir servicios o indicar claramente cuándo falta un archivo.
+**Importación local y reproducción básica implementadas; falta prueba visual y mejor portabilidad de medios.**
 
-### 4. Biblias offline
+- Añadir PNG, JPEG, WebP y GIF como elementos de servicio o fondos.
+- Guardar las imágenes dentro del archivo `.lumen` para que el servicio sea portable.
+- Añadir audio y vídeo locales con controles del reproductor.
+- Los archivos de audio/vídeo se guardan en la carpeta local de medios y el servicio conserva su ruta. Si se abre en otro equipo y falta el medio, Proyecta debe avisarlo; aún no los empaqueta dentro de `.lumen`.
+- Pendiente: probar códecs y controles durante una proyección real.
 
-- Buscar libros, capítulos, versículos y rangos de versículos.
-- Añadir pasajes al servicio y dividirlos en diapositivas con el tema seleccionado.
-- Importar módulos locales de traducciones autorizadas; no descargar textos protegidos automáticamente.
+### 4. Biblias sin conexión
+
+**Importación JSON y referencias de un capítulo implementadas; faltan formatos y validación manual.**
+
+- Importar módulos JSON locales de traducciones que el usuario puede utilizar legalmente.
+- Añadir referencias como `Juan 3:16-18`; cada versículo se convierte en una diapositiva.
+- Pendiente: importar formatos bíblicos comunes, elegir temas, referencias entre capítulos y pruebas con módulos completos.
+- No se distribuye ninguna traducción bíblica con la aplicación.
 
 ### 5. Varias salidas y diseños por pantalla
 
-- Elegir monitor para proyección, escenario y otras salidas.
-- Duplicar una salida o mostrar contenido distinto en cada pantalla.
-- Asignar capas/diseños a cada salida sin filtrar contenido privado al público.
-- Mantener primero fiable la salida principal; ampliar el número de salidas después.
+**Pendiente.**
+
+- Elegir monitor para proyección y escenario.
+- Duplicar contenido o mostrar contenido distinto en cada salida.
+- Mantener las notas privadas fuera de las salidas públicas.
 
 ### 6. Historial e informes
 
-- Registrar fecha, servicio, canción y veces que se proyectó.
-- Consultar y filtrar el historial local.
-- Informes de canciones más y menos utilizadas y exportación sencilla.
+**Conteo local básico implementado; faltan filtros y exportación.**
+
+- Registrar cuándo una canción pasa al directo.
+- Consultar las canciones más utilizadas.
+- Pendiente: filtrar por fechas/servicio y exportar informes.
 
 ### 7. Programación de equipos
 
+**Pendiente.**
+
 - Registrar miembros y funciones.
-- Asignar participantes a servicios y consultar el calendario.
-- Mantener los datos del equipo en el PC; sincronización remota queda fuera de esta entrega.
+- Asignar participantes a servicios y consultar un calendario local.
+- Mantener los datos en el PC; no incluir sincronización remota por ahora.
 
 ### 8. Automatización e integración de equipos
 
-- Macros para agrupar acciones repetitivas.
-- Control MIDI/OSC primero; valorar DMX y timecode después de estabilizar el modelo de acciones.
-- Mostrar y registrar qué acción se disparó y permitir detener automatizaciones.
+**Pendiente.**
+
+- Crear macros para agrupar acciones repetitivas.
+- Añadir control MIDI/OSC y, después, valorar DMX y timecode.
+- Mostrar qué acción se ejecutó y permitir detener automatizaciones.
 
 ### 9. Importación opcional de canciones
 
-- Adaptador opcional para SongSelect u otros catálogos con credenciales y permisos válidos.
-- Importar a la biblioteca local para que las canciones ya guardadas sigan disponibles sin Internet.
-- No automatizar el acceso ni la descarga desde sitios que no autoricen esa integración.
+**Pendiente.**
 
-## Orden de trabajo recomendado
+- Evaluar adaptadores de catálogos como SongSelect solo cuando el proveedor lo autorice y existan credenciales válidas.
+- Importar canciones a la biblioteca local para que sigan disponibles sin Internet.
 
-1. Control LAN y escenario web.
-2. Temas visuales.
-3. Imágenes y vídeo local.
-4. Biblias offline.
-5. Varias salidas.
-6. Historial e informes.
-7. Programación de equipos.
-8. Macros y control MIDI/OSC.
-9. Integraciones de catálogos.
+## Orden recomendado
 
-Las entregas 1–4 completan el uso de culto que ya definimos. Las siguientes amplían Proyecta hacia producción en vivo y administración del equipo.
+1. Terminar y validar LAN, escenario y proyección en Windows.
+2. Validar imágenes, temas, audio y vídeo.
+3. Completar módulos bíblicos y el manejo de medios de los archivos `.lumen`.
+4. Añadir varias salidas.
+5. Ampliar informes.
+6. Incorporar programación de equipos.
+7. Añadir macros y MIDI/OSC.
+8. Revisar integraciones autorizadas de catálogos.

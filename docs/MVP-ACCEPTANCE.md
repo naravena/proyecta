@@ -47,8 +47,10 @@ Offline rule: **core app and projection work without Internet; browser clients u
 - [ ] Network listening is explicit and limited to the intended local-network feature.
 - [ ] The user can distinguish whether a cue is public or stage-only before sending it.
 
-## Current implementation slice
+## Estado de implementación
 
-Implemented in the current prototype: Rust song/service model, local library persistence, song search and editing, paragraph-to-slide splitting, manual slide reorder, chords, service ordering/repetition, notes, preview/live selection, keyboard navigation, black screen, alert destinations, and separate projector/stage windows. The desktop projector window targets a second monitor when one is detected.
+Ya existe código para: biblioteca local y búsqueda; edición de canciones, acordes y diapositivas; creación y orden de servicios con metadatos; vista previa/directo y proyección; control LAN y vista de escenario; temas editables; imágenes locales como elementos y fondos; importación de módulos bíblicos JSON de un solo capítulo; historial básico de canciones; reproducción local de audio y vídeo.
 
-Still incomplete: manual validation of the LAN server and browser clients on a second device, image importing/rendering and slide backgrounds, editable service names/metadata, and polished packaging/installers. Do not mark the MVP complete until each checklist item is manually verified on Windows with two monitors and on a second device over a LAN without Internet.
+Aún no están validados manualmente todos esos flujos en el PC del usuario. La biblioteca, los temas, las imágenes, los módulos bíblicos y el historial tienen pruebas de núcleo; no hay una prueba E2E que sustituya a abrir Proyecta y comprobarlos en pantalla.
+
+Pendiente para cerrar el MVP: comprobar dos monitores y el cierre de la ventana de proyección; probar el control remoto y la vista de escenario en otro dispositivo sin Internet; confirmar que las notas privadas nunca llegan al proyector; y validar que los medios faltantes se anuncian al abrir un servicio. Las casillas de aceptación seguirán sin marcar hasta comprobar esos pasos en Windows.
