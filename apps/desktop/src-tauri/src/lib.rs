@@ -7,7 +7,7 @@ use lumenstage_core::{
     AlertDestination, AlertMessage, AppSnapshot, BibleModule, EntityId, PresentationTheme,
     ServiceFile, SongDraft,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     webview::WebviewWindowBuilder,
     AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WindowEvent,
@@ -39,6 +39,14 @@ struct MediaAsset {
     name: String,
     path: String,
     kind: lumenstage_core::ItemKind,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SongbookImportResult {
+    snapshot: AppSnapshot,
+    imported: usize,
+    skipped: usize,
 }
 
 fn image_mime(extension: &str, bytes: &[u8]) -> Option<&'static str> {
@@ -180,6 +188,21 @@ fn choose_bible_module() -> Result<Option<BibleModule>, String> {
     Ok(Some(module))
 }
 
+fn choose_songbook_file() -> Result<Option<Vec<u8>>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Cancionero JSON", &["json"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    const MAX_SONGBOOK_BYTES: u64 = 32 * 1024 * 1024;
+    let metadata = fs::metadata(&path).map_err(|error| error.to_string())?;
+    if metadata.len() > MAX_SONGBOOK_BYTES {
+        return Err("El cancionero supera el límite de 32 MB".into());
+    }
+    fs::read(path).map(Some).map_err(|error| format!("No se pudo leer el cancionero: {error}"))
+}
+
 fn persist_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
     let snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.clone();
     let data = serde_json::to_vec_pretty(&snapshot).map_err(|error| error.to_string())?;
@@ -270,6 +293,8 @@ Y en tu presencia aprendo a creer."#;
             author: "Proyecta Demo".to_owned(),
             slides: lumenstage_core::split_lyrics(lyrics),
             chords: "Intro: G - D - Em - C\n\nVersos: G - D - Em - C\nPreestribillo: Am - Em - C - D\nEstribillo: G - D - Em - C\nPuente: Em - C - G - D\nFinal: G - D - C - G".to_owned(),
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            notes: String::new(), source_id: None, source_format: None, source_metadata: None,
         })?;
     }
     drop(snapshot);
@@ -334,6 +359,16 @@ fn import_bible_module(app: AppHandle, store: State<'_, AppStore>) -> Result<Opt
     store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
         .add_bible_module(module)?;
     commit(&app, &store).map(Some)
+}
+
+#[tauri::command]
+fn import_songbook_json(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<SongbookImportResult>, String> {
+    let Some(bytes) = choose_songbook_file()? else { return Ok(None); };
+    let songs = lumenstage_core::parse_songbook_json(&bytes)?;
+    let summary = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .import_songbook(songs);
+    let snapshot = commit(&app, &store)?;
+    Ok(Some(SongbookImportResult { snapshot, imported: summary.imported, skipped: summary.skipped }))
 }
 
 #[tauri::command]
@@ -577,7 +612,7 @@ pub fn run() {
             create_service, add_song_to_service, add_custom_text,
             add_image_to_service, set_service_background, clear_service_background,
             add_media_to_service,
-            import_bible_module, add_bible_passage,
+            import_bible_module, import_songbook_json, add_bible_passage,
             set_slide_background, clear_slide_background, update_service_metadata,
             update_presentation_theme,
             move_service_entry, remove_service_entry, update_service_notes,
@@ -614,9 +649,10 @@ mod tests {
         let service = vec![ServiceEntry {
             id: Uuid::new_v4(), source_id: None, kind: ItemKind::Image,
             title: "test.png".into(),
-            slides: vec![Slide { id: Uuid::new_v4(), body: String::new(), image_path: Some(source.to_string_lossy().into_owned()) }],
+            slides: vec![Slide { id: Uuid::new_v4(), body: String::new(), image_path: Some(source.to_string_lossy().into_owned()), label: String::new(), chords_body: String::new() }],
             chords: String::new(), notes: String::new(), background_image: None,
             media_path: None, media_missing: false,
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
         }];
         let portable = make_service_portable(&service).expect("service should embed its image");
         assert!(portable[0].slides[0].image_path.as_deref().unwrap().starts_with("data:image/png;base64,"));

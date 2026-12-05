@@ -321,6 +321,8 @@ mod tests {
             author: "Test".to_owned(),
             slides: split_lyrics("Verso"),
             chords: "Do".to_owned(),
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            notes: String::new(), source_id: None, source_format: None, source_metadata: None,
         }).expect("song should be valid");
         snapshot.add_song(song_id).expect("song should be addable");
         snapshot.service[0].notes = "Indicación privada".to_owned();
@@ -362,7 +364,9 @@ mod tests {
         let mut snapshot = snapshot_with_private_note();
         snapshot.songs.push(lumenstage_core::Song {
             id: Uuid::new_v4(), title: "No se transmite".into(), author: String::new(),
-            slides: Vec::new(), chords: String::new(),
+            slides: Vec::new(), chords: String::new(), artist: String::new(), key: String::new(),
+            bpm: None, time_signature: String::new(), notes: String::new(), source_id: None,
+            source_format: None, source_metadata: None,
         });
         snapshot.service[0].background_image = Some("data:image/png;base64,private-image".into());
         snapshot.service[0].slides[0].image_path = Some("data:image/png;base64,slide-image".into());

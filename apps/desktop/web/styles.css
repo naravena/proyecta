@@ -131,7 +131,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .slide-editor { display: flex; flex-direction: column; gap: 8px; }
 .slide-editor-row { display: flex; gap: 8px; align-items: stretch; }
-.slide-editor-row textarea { min-height: 58px; flex: 1; }
+.slide-editor-content { min-width: 0; flex: 1; display: grid; gap: 8px; }
+.slide-editor-content textarea { min-height: 68px; resize: vertical; }
+.slide-editor-content input { min-height: 42px; }
 .slide-actions { display: flex; flex-direction: column; }
 .toast { position: fixed; bottom: 49px; left: 50%; transform: translateX(-50%); background: #282a32; color: white; border: 1px solid #464852; border-radius: 12px; padding: 11px 16px; z-index: 40; box-shadow: 0 8px 28px #0003; }
 .alert-banner { position: fixed; inset: 20px 9vw auto; padding: 20px; text-align: center; background: #f0bf50; color: #1b1810; font-size: 30px; font-weight: 800; border-radius: 14px; z-index: 50; }

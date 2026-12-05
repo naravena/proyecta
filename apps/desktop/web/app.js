@@ -30,6 +30,9 @@ const esc = (value = "") => String(value).replace(/[&<>"']/g, (c) => ({
 function entryById(id) { return state?.service?.find((entry) => entry.id === id); }
 function currentEntry(cursor) { return cursor ? entryById(cursor.entryId) : null; }
 function currentSlide(cursor) { return currentEntry(cursor)?.slides?.[cursor.slideIndex] || null; }
+function chordChart(slide, fallback = "") {
+  return String(slide?.chordsBody || fallback || "").split(/\r?\n/).map((line) => line.replace(/^\s*\/\/\s?/, "")).join("\n").trim();
+}
 function publicAlert() { return state?.alert && ["projector", "both"].includes(state.alert.destination) ? state.alert : null; }
 function privateAlert() { return state?.alert && ["stage", "both"].includes(state.alert.destination) ? state.alert : null; }
 function safeImageUrl(value) {
@@ -155,8 +158,9 @@ async function copyLanUrl(button) {
 async function call(name, args = {}) {
   try {
     const result = await invoke(name, args);
-    if (result && typeof result === "object" && "songs" in result) {
-      state = result;
+    const snapshot = result?.snapshot || result;
+    if (snapshot && typeof snapshot === "object" && "songs" in snapshot) {
+      state = snapshot;
       render();
     }
     return result;
@@ -218,10 +222,10 @@ function renderStage() {
   app.innerHTML = `<main class="stage-view">
     <div class="stage-grid">
       <section class="stage-panel stage-current">
-        <h2>En vivo · ${entry ? esc(entry.title) : "Sin elemento"}</h2>
+        <h2>En vivo · ${entry ? `${esc(entry.title)}${slide?.label ? ` · ${esc(slide.label)}` : ""}` : "Sin elemento"}</h2>
         <div class="stage-current-text">${slide ? `${imageMarkup(slide.imagePath, "rail-image")}${esc(slide.body)}` : "Esperando la proyección"}</div>
       </section>
-      <section class="stage-panel"><h2>Acordes</h2><div class="stage-chords">${entry?.chords ? esc(entry.chords) : "Aún no hay acordes en esta canción"}</div></section>
+      <section class="stage-panel"><h2>Acordes${entry?.key ? ` · ${esc(entry.key)}` : ""}${entry?.bpm ? ` · ${esc(entry.bpm)} BPM` : ""}${entry?.timeSignature ? ` · ${esc(entry.timeSignature)}` : ""}</h2><div class="stage-chords">${chordChart(slide, entry?.chords) ? esc(chordChart(slide, entry?.chords)) : "Aún no hay acordes en esta canción"}</div></section>
       <section class="stage-panel"><h2>Siguiente</h2><div class="stage-next">${next ? `<strong>${esc(next.title)}</strong><br>${esc(next.body)}` : "Fin del servicio"}</div></section>
       <section class="stage-panel"><h2>Notas privadas</h2><div class="stage-notes">${esc(note)}</div></section>
       ${alert ? `<div class="alert-banner">${esc(alert.text)}</div>` : ""}
@@ -235,7 +239,7 @@ function renderOperator() {
   const liveEntry = currentEntry(state.live);
   const liveSlide = currentSlide(state.live);
   const q = search.trim().toLocaleLowerCase("es");
-  const filtered = state.songs.filter((song) => !q || [song.title, song.author, ...song.slides.map((s) => s.body)].join(" ").toLocaleLowerCase("es").includes(q));
+  const filtered = state.songs.filter((song) => !q || [song.title, song.artist, song.author, song.key, ...song.slides.map((s) => s.body)].join(" ").toLocaleLowerCase("es").includes(q));
 
   app.innerHTML = `<div class="shell">
     <header class="topbar">
@@ -287,10 +291,10 @@ function renderReports() {
 
 function renderLibrary(songs) {
   const list = songs.length ? songs.map((song) => `<article class="song-card">
-    <div class="song-meta"><div class="song-title">${esc(song.title)}</div><div class="song-author">${esc(song.author || "Sin autor")} · ${song.slides.length} diapositivas</div><div class="song-snippet">${esc(song.slides[0]?.body || "Sin letra")}</div></div>
+    <div class="song-meta"><div class="song-title">${esc(song.title)}</div><div class="song-author">${song.artist ? `Artista: ${esc(song.artist)}` : "Artista sin indicar"}${song.author ? ` · Autor: ${esc(song.author)}` : ""}${song.key ? ` · ${esc(song.key)}` : ""}${song.bpm ? ` · ${esc(song.bpm)} BPM` : ""} · ${song.slides.length} diapositivas</div><div class="song-snippet">${esc(song.slides[0]?.body || "Sin letra")}</div></div>
     <div class="card-actions"><button class="small-btn" data-action="edit-song" data-id="${song.id}">Editar</button><button class="small-btn primary" data-action="add-song" data-id="${song.id}">＋ Servicio</button><button class="small-btn" data-action="delete-song" data-id="${song.id}">Eliminar</button></div>
   </article>`).join("") : `<div class="empty"><strong>${state.songs.length ? "No hay resultados" : "Tu biblioteca está vacía"}</strong>${state.songs.length ? "Prueba otra búsqueda." : "Crea una canción para empezar a preparar el servicio."}</div>`;
-  return `<div class="heading-row"><div><h1>Biblioteca</h1><div class="subheading">Crea canciones y busca por título, autor o letra.</div></div><button class="btn" data-action="add-demo-song">Cargar demo</button><button class="btn primary" data-action="new-song">＋ Nueva canción</button></div>
+  return `<div class="heading-row"><div><h1>Biblioteca</h1><div class="subheading">Crea canciones y busca por título, artista, autor o letra.</div></div><button class="btn" data-action="import-songbook">Importar cancionero JSON</button><button class="btn" data-action="add-demo-song">Cargar demo</button><button class="btn primary" data-action="new-song">＋ Nueva canción</button></div>
     <div class="search-row"><input id="song-search" class="field" placeholder="Buscar canciones…" value="${esc(search)}" /></div><section class="song-list">${list}</section>`;
 }
 
@@ -304,7 +308,7 @@ function renderService() {
     </article>`;
   }).join("");
   const selected = currentEntry(state.preview);
-  const slideStrip = selected ? `<div class="service-detail"><h3>Diapositivas · ${esc(selected.title)}</h3><div class="service-toolbar">${selected.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${selected.id}">Quitar fondo del elemento</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${selected.id}">Asignar fondo al elemento</button>`}</div><div class="slide-strip">${selected.slides.map((slide, i) => `<button class="slide-chip ${state.preview?.slideIndex === i ? "active" : ""}" data-action="select-slide" data-id="${selected.id}" data-index="${i}">${i + 1}. ${esc(slide.body.slice(0, 100))}</button>`).join("")}</div></div>` : "";
+  const slideStrip = selected ? `<div class="service-detail"><h3>Diapositivas · ${esc(selected.title)}</h3><div class="service-toolbar">${selected.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${selected.id}">Quitar fondo del elemento</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${selected.id}">Asignar fondo al elemento</button>`}</div><div class="slide-strip">${selected.slides.map((slide, i) => `<button class="slide-chip ${state.preview?.slideIndex === i ? "active" : ""}" data-action="select-slide" data-id="${selected.id}" data-index="${i}">${i + 1}. ${slide.label ? `<strong>${esc(slide.label)}</strong><br>` : ""}${esc(slide.body.slice(0, 100))}</button>`).join("")}</div></div>` : "";
   return `<div class="heading-row"><div><h1>${esc(state.serviceName || "Servicio")}</h1><div class="subheading">Ordena los elementos y prepara el próximo pase.</div></div><button class="btn" data-action="edit-service-metadata">Datos del servicio</button><button class="btn" data-action="create-service">Nuevo servicio</button></div>
     <div class="service-toolbar"><button class="btn" data-action="new-custom">＋ Diapositiva de texto</button><button class="btn" data-action="add-media">+ Audio/vídeo</button><button class="btn" data-action="add-image">+ Añadir imagen</button><button class="btn" data-action="tab-library">＋ Añadir canción</button></div>
     ${state.service.length ? `<section class="service-list">${entries}</section>` : `<div class="empty"><strong>El servicio está vacío</strong>Añade canciones desde la biblioteca o crea una diapositiva de texto.</div>`}
@@ -353,18 +357,28 @@ function showUiThemeEditor() {
 
 function showSongEditor(song = null) {
   const lyrics = song ? song.slides.map((slide) => slide.body).join("\n\n") : "";
-  const draft = { id: song?.id || null, title: song?.title || "", author: song?.author || "", chords: song?.chords || "", originalLyrics: lyrics, slides: song?.slides ? [...song.slides] : [] };
+  const draft = {
+    id: song?.id || null, title: song?.title || "", artist: song?.artist || "", author: song?.author || "",
+    key: song?.key || "", bpm: song?.bpm || "", timeSignature: song?.timeSignature || "", notes: song?.notes || "",
+    chords: song?.chords || "", sourceId: song?.sourceId || null, sourceFormat: song?.sourceFormat || null,
+    sourceMetadata: song?.sourceMetadata || null, originalLyrics: lyrics,
+    slides: song?.slides ? song.slides.map((slide) => ({ ...slide })) : [],
+  };
   overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>${song ? "Editar canción" : "Nueva canción"}</h2>
-    <div class="form-grid"><div class="form-row"><label for="song-title">Título</label><input id="song-title" class="field" value="${esc(draft.title)}" /></div><div class="form-row"><label for="song-author">Autor</label><input id="song-author" class="field" value="${esc(draft.author)}" /></div></div>
+    <div class="form-grid"><div class="form-row"><label for="song-title">Título</label><input id="song-title" class="field" value="${esc(draft.title)}" /></div><div class="form-row"><label for="song-artist">Artista o grupo</label><input id="song-artist" class="field" value="${esc(draft.artist)}" /></div><div class="form-row"><label for="song-author">Autor de la canción</label><input id="song-author" class="field" value="${esc(draft.author)}" /></div></div>
+    <div class="form-grid"><div class="form-row"><label for="song-key">Tonalidad</label><input id="song-key" class="field" value="${esc(draft.key)}" placeholder="Ej.: A#" /></div><div class="form-row"><label for="song-bpm">Tempo (BPM)</label><input id="song-bpm" class="field" type="number" min="1" max="300" step="0.1" value="${esc(draft.bpm)}" /></div><div class="form-row"><label for="song-time-signature">Compás</label><input id="song-time-signature" class="field" value="${esc(draft.timeSignature)}" placeholder="Ej.: 4/4" /></div></div>
+    <div class="form-row"><label for="song-notes">Notas de la canción</label><textarea id="song-notes" class="field chords">${esc(draft.notes)}</textarea></div>
     <div class="form-row"><label for="song-lyrics">Letra (párrafo en blanco = nueva diapositiva)</label><textarea id="song-lyrics" class="field">${esc(lyrics)}</textarea></div>
-    <div class="form-row"><label>Acordes (se mostrarán en la vista de escenario)</label><textarea id="song-chords" class="field chords">${esc(draft.chords)}</textarea></div>
-    <div class="form-row"><label>Orden manual de diapositivas</label><div id="slide-editor" class="slide-editor"></div><button class="small-btn" id="split-lyrics">Separar letra en diapositivas</button></div>
+    <div class="form-row"><label for="song-chords">Acordes generales (alternativa si no hay acordes por diapositiva)</label><textarea id="song-chords" class="field chords">${esc(draft.chords)}</textarea></div>
+    <div class="form-row"><label>Diapositivas y acordes por sección</label><div id="slide-editor" class="slide-editor"></div><button class="small-btn" id="split-lyrics">Separar letra en diapositivas</button></div>
     <div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-song">Guardar canción</button></div>
   </section></div>`;
   const drawSlides = () => {
     const host = overlay.querySelector("#slide-editor");
-    host.innerHTML = draft.slides.map((slide, index) => `<div class="slide-editor-row"><textarea class="field" data-slide-index="${index}">${esc(slide.body)}</textarea><span class="slide-actions"><button class="small-btn" data-slide-move="-1" data-index="${index}">↑</button><button class="small-btn" data-slide-move="1" data-index="${index}">↓</button></span></div>`).join("") || `<div class="subheading">Aún no hay diapositivas separadas.</div>`;
+    host.innerHTML = draft.slides.map((slide, index) => `<div class="slide-editor-row"><div class="slide-editor-content"><input class="field" data-slide-label="${index}" value="${esc(slide.label || "")}" placeholder="Etiqueta de sección (verso, coro...)" /><textarea class="field" data-slide-index="${index}" placeholder="Letra">${esc(slide.body)}</textarea><textarea class="field chords" data-slide-chords="${index}" placeholder="Acordes y anotaciones de esta sección">${esc(slide.chordsBody || "")}</textarea></div><span class="slide-actions"><button class="small-btn" data-slide-move="-1" data-index="${index}" aria-label="Mover diapositiva arriba">↑</button><button class="small-btn" data-slide-move="1" data-index="${index}" aria-label="Mover diapositiva abajo">↓</button></span></div>`).join("") || `<div class="subheading">Aún no hay diapositivas separadas.</div>`;
     host.querySelectorAll("textarea[data-slide-index]").forEach((input) => input.addEventListener("input", () => { draft.slides[Number(input.dataset.slideIndex)].body = input.value; }));
+    host.querySelectorAll("input[data-slide-label]").forEach((input) => input.addEventListener("input", () => { draft.slides[Number(input.dataset.slideLabel)].label = input.value; }));
+    host.querySelectorAll("textarea[data-slide-chords]").forEach((input) => input.addEventListener("input", () => { draft.slides[Number(input.dataset.slideChords)].chordsBody = input.value; }));
     host.querySelectorAll("button[data-slide-move]").forEach((button) => button.addEventListener("click", () => {
       const from = Number(button.dataset.index); const to = from + Number(button.dataset.slideMove);
       if (to < 0 || to >= draft.slides.length) return;
@@ -378,17 +392,20 @@ function showSongEditor(song = null) {
   });
   overlay.querySelector("#save-song").addEventListener("click", async () => {
     const text = overlay.querySelector("#song-lyrics").value;
-    // Re-parse changed source lyrics, while preserving manual slide edits/order
-    // when the source textarea itself has not changed.
     if (text !== draft.originalLyrics || (!draft.slides.length && text.trim())) {
       draft.slides = await call("split_lyrics", { text });
     }
     const clean = draft.slides.map((slide) => ({ ...slide, body: slide.body.trim() })).filter((slide) => slide.body);
-    await call("save_song", { draft: { ...draft, title: overlay.querySelector("#song-title").value, author: overlay.querySelector("#song-author").value, chords: overlay.querySelector("#song-chords").value, slides: clean } });
+    await call("save_song", { draft: {
+      ...draft, title: overlay.querySelector("#song-title").value, artist: overlay.querySelector("#song-artist").value,
+      author: overlay.querySelector("#song-author").value, key: overlay.querySelector("#song-key").value,
+      bpm: Number(overlay.querySelector("#song-bpm").value) || null,
+      timeSignature: overlay.querySelector("#song-time-signature").value, notes: overlay.querySelector("#song-notes").value,
+      chords: overlay.querySelector("#song-chords").value, slides: clean,
+    } });
     overlay.innerHTML = ""; notify("Canción guardada");
   });
 }
-
 function showCustomTextEditor() {
   overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Diapositiva de texto</h2><div class="form-row"><label>Título del elemento</label><input class="field" id="custom-title" /></div><div class="form-row"><label>Texto</label><textarea class="field" id="custom-body"></textarea></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-custom">Añadir al servicio</button></div></section></div>`;
   overlay.querySelector("#save-custom").addEventListener("click", async () => {
@@ -479,6 +496,7 @@ document.addEventListener("click", async (event) => {
       case "new-song": showSongEditor(); break;
       case "import-bible": workspace = "bible"; await call("import_bible_module"); render(); break;
       case "add-bible-passage": { const moduleId = document.querySelector("#bible-module")?.value; const reference = document.querySelector("#bible-reference")?.value || ""; await call("add_bible_passage", { moduleId, reference }); workspace = "service"; render(); break; }
+      case "import-songbook": { if (!confirm("Se añadirán las canciones del JSON a la biblioteca; no se borrará ni reemplazará ninguna. ¿Continuar?")) break; const result = await call("import_songbook_json"); if (result) notify("Importación terminada: " + result.imported + " nuevas; " + result.skipped + " duplicadas omitidas."); break; }
       case "add-demo-song": await call("add_demo_song"); notify("Demo song ready"); break;
       case "edit-song": showSongEditor(state.songs.find((song) => song.id === id)); break;
       case "delete-song": if (confirm("¿Eliminar esta canción de la biblioteca? Los servicios ya preparados conservarán su copia.")) await call("delete_song", { id }); break;

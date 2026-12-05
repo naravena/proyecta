@@ -21,11 +21,15 @@ pub struct Slide {
     pub id: EntityId,
     pub body: String,
     pub image_path: Option<String>,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub chords_body: String,
 }
 
 impl Slide {
     pub fn text(body: impl Into<String>) -> Self {
-        Self { id: Uuid::new_v4(), body: body.into(), image_path: None }
+        Self { id: Uuid::new_v4(), body: body.into(), image_path: None, label: String::new(), chords_body: String::new() }
     }
 }
 
@@ -37,6 +41,22 @@ pub struct Song {
     pub author: String,
     pub slides: Vec<Slide>,
     pub chords: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub bpm: Option<f64>,
+    #[serde(default)]
+    pub time_signature: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_format: Option<String>,
+    #[serde(default)]
+    pub source_metadata: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +103,14 @@ pub struct ServiceEntry {
     pub background_image: Option<String>,
     pub media_path: Option<String>,
     pub media_missing: bool,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub bpm: Option<f64>,
+    #[serde(default)]
+    pub time_signature: String,
 }
 
 impl Default for ServiceEntry {
@@ -91,6 +119,7 @@ impl Default for ServiceEntry {
             id: Uuid::new_v4(), source_id: None, kind: ItemKind::CustomText, title: String::new(),
             slides: Vec::new(), chords: String::new(), notes: String::new(), background_image: None,
             media_path: None, media_missing: false,
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
         }
     }
 }
@@ -211,6 +240,28 @@ pub struct SongDraft {
     pub author: String,
     pub slides: Vec<Slide>,
     pub chords: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub bpm: Option<f64>,
+    #[serde(default)]
+    pub time_signature: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_format: Option<String>,
+    #[serde(default)]
+    pub source_metadata: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SongbookImportSummary {
+    pub imported: usize,
+    pub skipped: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -251,7 +302,127 @@ pub fn split_lyrics(text: &str) -> Vec<Slide> {
     slides
 }
 
+/// Parses the JSON songbook export and converts it into Proyecta's song model.
+/// Source-specific, non-empty metadata is kept separately for future use.
+pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
+    let document: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|error| format!("El archivo no es un JSON válido: {error}"))?;
+    let records = document.as_array()
+        .or_else(|| document.get("songs").and_then(serde_json::Value::as_array))
+        .ok_or_else(|| "El JSON debe contener una lista de canciones".to_owned())?;
+    if records.is_empty() {
+        return Err("El cancionero no contiene canciones".into());
+    }
+
+    let mut songs = Vec::with_capacity(records.len());
+    for (record_index, record) in records.iter().enumerate() {
+        let record_number = record_index + 1;
+        let title = record.get("title").and_then(serde_json::Value::as_str).unwrap_or_default().trim();
+        if title.is_empty() {
+            return Err(format!("La canción {record_number} no tiene título"));
+        }
+
+        let lyrics = record.get("lyrics").and_then(serde_json::Value::as_object);
+        let mut slides = Vec::new();
+        if let Some(paragraphs) = lyrics.and_then(|lyrics| lyrics.get("paragraphs")).and_then(serde_json::Value::as_array) {
+            let mut ordered: Vec<_> = paragraphs.iter().enumerate().collect();
+            ordered.sort_by_key(|(index, paragraph)| paragraph.get("number")
+                .and_then(serde_json::Value::as_u64).unwrap_or(*index as u64 + 1));
+            for (_, paragraph) in ordered {
+                let body = paragraph.get("text").and_then(serde_json::Value::as_str).unwrap_or_default().trim_end();
+                if body.trim().is_empty() { continue; }
+                let mut slide = Slide::text(body);
+                slide.label = paragraph.get("description").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned();
+                let annotated = paragraph.get("text_with_comment").and_then(serde_json::Value::as_str).unwrap_or_default();
+                if !annotated.trim().is_empty() && annotated.trim() != body.trim() {
+                    slide.chords_body = annotated.trim().to_owned();
+                }
+                slides.push(slide);
+            }
+        }
+        if slides.is_empty() {
+            let full_text = lyrics.and_then(|lyrics| lyrics.get("full_text"))
+                .and_then(serde_json::Value::as_str).unwrap_or_default();
+            slides = split_lyrics(full_text);
+        }
+        if slides.is_empty() {
+            return Err(format!("La canción {record_number} («{title}») no contiene letra"));
+        }
+
+        let mut source_metadata = record.clone();
+        if let Some(fields) = source_metadata.as_object_mut() {
+            for field in ["id", "title", "artist", "author", "note", "key", "bpm", "time_sig", "lyrics"] {
+                fields.remove(field);
+            }
+            if let Some(full_text_with_comment) = lyrics.and_then(|lyrics| lyrics.get("full_text_with_comment"))
+                .and_then(serde_json::Value::as_str).filter(|text| !text.trim().is_empty()) {
+                fields.insert("fullTextWithComment".into(), serde_json::Value::String(full_text_with_comment.to_owned()));
+            }
+            fields.retain(|_, value| match value {
+                serde_json::Value::Null => false,
+                serde_json::Value::String(text) => !text.trim().is_empty(),
+                serde_json::Value::Array(items) => !items.is_empty(),
+                serde_json::Value::Object(items) => !items.is_empty(),
+                _ => true,
+            });
+        }
+        let source_metadata = if source_metadata.as_object().is_some_and(|fields| !fields.is_empty()) {
+            Some(source_metadata)
+        } else {
+            None
+        };
+        let source_id = record.get("id").and_then(|value| match value {
+            serde_json::Value::String(value) => Some(value.clone()),
+            serde_json::Value::Number(value) => Some(value.to_string()),
+            _ => None,
+        });
+        let bpm = record.get("bpm").and_then(serde_json::Value::as_f64).filter(|value| *value > 0.0);
+
+        songs.push(Song {
+            id: Uuid::new_v4(),
+            title: title.to_owned(),
+            author: record.get("author").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
+            slides,
+            chords: String::new(),
+            artist: record.get("artist").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
+            key: record.get("key").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
+            bpm,
+            time_signature: record.get("time_sig").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
+            notes: record.get("note").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
+            source_id,
+            source_format: Some("songbook-json".into()),
+            source_metadata,
+        });
+    }
+    Ok(songs)
+}
+
 impl AppSnapshot {
+    pub fn import_songbook(&mut self, songs: Vec<Song>) -> SongbookImportSummary {
+        let mut summary = SongbookImportSummary { imported: 0, skipped: 0 };
+        for song in songs {
+            let duplicate_source_id = song.source_id.as_ref().is_some_and(|source_id| self.songs.iter().any(|existing| {
+                existing.source_format == song.source_format && existing.source_id.as_ref() == Some(source_id)
+            }));
+            let normalized_title = song.title.trim().to_lowercase();
+            let normalized_artist = song.artist.trim().to_lowercase();
+            let duplicate_credit = self.songs.iter().any(|existing| {
+                existing.title.trim().to_lowercase() == normalized_title
+                    && existing.artist.trim().to_lowercase() == normalized_artist
+            });
+            if duplicate_source_id || duplicate_credit {
+                summary.skipped += 1;
+            } else {
+                self.songs.push(song);
+                summary.imported += 1;
+            }
+        }
+        if summary.imported > 0 {
+            self.bump_version();
+        }
+        summary
+    }
+
     pub fn upsert_song(&mut self, draft: SongDraft) -> Result<EntityId, String> {
         let title = draft.title.trim();
         if title.is_empty() {
@@ -268,6 +439,14 @@ impl AppSnapshot {
             author: draft.author.trim().to_owned(),
             slides: draft.slides,
             chords: draft.chords,
+            artist: draft.artist.trim().to_owned(),
+            key: draft.key.trim().to_owned(),
+            bpm: draft.bpm.filter(|value| value.is_finite() && *value > 0.0),
+            time_signature: draft.time_signature.trim().to_owned(),
+            notes: draft.notes.trim().to_owned(),
+            source_id: draft.source_id,
+            source_format: draft.source_format,
+            source_metadata: draft.source_metadata,
         };
         if let Some(existing) = self.songs.iter_mut().find(|item| item.id == id) {
             *existing = song;
@@ -288,10 +467,14 @@ impl AppSnapshot {
             title: song.title.clone(),
             slides: song.slides.clone(),
             chords: song.chords.clone(),
-            notes: String::new(),
+            notes: song.notes.clone(),
             background_image: None,
             media_path: None,
             media_missing: false,
+            artist: song.artist.clone(),
+            key: song.key.clone(),
+            bpm: song.bpm,
+            time_signature: song.time_signature.clone(),
         };
         let id = entry.id;
         self.service.push(entry);
@@ -318,6 +501,7 @@ impl AppSnapshot {
             background_image: None,
             media_path: None,
             media_missing: false,
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
         });
         self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
         self.bump_version();
@@ -335,12 +519,13 @@ impl AppSnapshot {
             source_id: None,
             kind: ItemKind::Image,
             title: title.to_owned(),
-            slides: vec![Slide { id: Uuid::new_v4(), body: String::new(), image_path: Some(data_uri) }],
+            slides: vec![Slide { id: Uuid::new_v4(), body: String::new(), image_path: Some(data_uri), label: String::new(), chords_body: String::new() }],
             chords: String::new(),
             notes: String::new(),
             background_image: None,
             media_path: None,
             media_missing: false,
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
         });
         self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
         self.bump_version();
@@ -356,6 +541,7 @@ impl AppSnapshot {
             id, source_id: None, kind, title: title.trim().to_owned(), slides: vec![Slide::text(title.trim())],
             chords: String::new(), notes: String::new(), background_image: None,
             media_path: Some(media_path), media_missing: false,
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
         });
         self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
         self.bump_version();
@@ -399,6 +585,7 @@ impl AppSnapshot {
             background_image: None,
             media_path: None,
             media_missing: false,
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
         });
         self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
         self.bump_version();
@@ -616,6 +803,8 @@ mod tests {
             author: "Prueba".to_owned(),
             slides: split_lyrics(lyrics),
             chords: String::new(),
+            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            notes: String::new(), source_id: None, source_format: None, source_metadata: None,
         }).expect("song should be valid")
     }
 
