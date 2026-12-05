@@ -15,6 +15,8 @@ Todas las funciones de esta lista forman parte del alcance acordado. Se implemen
 
 ### 1. Control LAN y escenario web — prioridad inmediata
 
+Estado: primera implementación en el código; pendiente de validación manual desde móvil/tablet en la red local de Windows.
+
 - Arranque y parada explícitos del servidor local desde Proyecta.
 - Mostrar la dirección local y un método sencillo de emparejamiento para móvil/tablet.
 - Controlar vista previa, directo, avance/retroceso, pantalla negra y avisos desde navegador.

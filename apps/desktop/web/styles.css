@@ -95,6 +95,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .modal-backdrop { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: #20232a55; backdrop-filter: blur(5px); z-index: 20; }
 .modal { width: min(660px, 95vw); max-height: 90vh; overflow: auto; padding: 25px; background: var(--surface); border: 1px solid #ffffff; border-radius: 22px; box-shadow: 0 24px 80px #11182735; }
 .modal h2 { margin: 0 0 18px; letter-spacing: -.03em; }
+.lan-link { display: grid; grid-template-columns: 1fr auto; gap: 7px; margin: 12px 0; color: var(--muted); font-size: 12px; font-weight: 650; }
+.lan-link span { grid-column: 1 / -1; }
+.lan-link input { min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: var(--surface-2); font: 12px ui-monospace, monospace; }
+.lan-link button { align-self: end; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-row { display: flex; flex-direction: column; gap: 7px; margin: 12px 0; }
 .form-row label { color: var(--muted); font-size: 12px; font-weight: 600; }

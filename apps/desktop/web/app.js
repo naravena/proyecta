@@ -7,6 +7,7 @@ let state = null;
 let workspace = "library";
 let search = "";
 let toastTimer = null;
+let lanInfo = { running: false, port: null, controlUrls: [], stageUrls: [] };
 
 const app = document.querySelector("#app");
 const overlay = document.createElement("div");
@@ -29,6 +30,26 @@ function notify(message) {
   node.textContent = message;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.remove(), 2800);
+}
+
+function showLanLinks() {
+  const control = lanInfo.controlUrls.map((url) => `<label class="lan-link"><span>Control remoto</span><input readonly value="${esc(url)}" /><button class="small-btn" data-copy-url="${esc(url)}">Copiar</button></label>`).join("");
+  const stage = lanInfo.stageUrls.map((url) => `<label class="lan-link"><span>Vista de escenario</span><input readonly value="${esc(url)}" /><button class="small-btn" data-copy-url="${esc(url)}">Copiar</button></label>`).join("");
+  const noAddress = !control && !stage ? `<p>No detecté una dirección IPv4 privada. Comprueba que el PC esté conectado a la red local y vuelve a iniciar el servidor.</p>` : "";
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Control local de Proyecta</h2><p>Conecta el móvil o la tablet a la misma red Wi-Fi. No hace falta Internet. Comparte cada enlace solo con quien deba tener ese acceso.</p><p>Si Windows pregunta por el Firewall, permite la conexión en redes privadas.</p>${control || ""}${stage || ""}${noAddress}<div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn danger" data-action="lan-stop">Detener servidor</button></div></section></div>`;
+}
+
+async function copyLanUrl(button) {
+  const url = button.dataset.copyUrl;
+  try {
+    await navigator.clipboard.writeText(url);
+    notify("Enlace copiado");
+  } catch {
+    const input = button.parentElement.querySelector("input");
+    input?.select();
+    document.execCommand("copy");
+    notify("Selecciona y copia el enlace");
+  }
 }
 
 async function call(name, args = {}) {
@@ -117,6 +138,7 @@ function renderOperator() {
       <div class="top-actions">
         <span class="pill">Sin Internet · local</span>
         <button class="btn" data-action="open-stage">Escenario</button>
+        <button class="btn" data-action="lan-toggle">${lanInfo.running ? "Control LAN activo" : "Control LAN"}</button>
         <button class="btn" data-action="close-projector">Cerrar proyección</button><button class="btn" data-action="open-projector">Proyección</button>
         <button class="btn" data-action="open-service">Abrir</button>
         <button class="btn primary" data-action="save-service">Guardar servicio</button>
@@ -236,6 +258,10 @@ function showNotesEditor(entry) {
 
 function closeModal(event) { if (event.target.closest("[data-modal-cancel]")) overlay.innerHTML = ""; }
 overlay.addEventListener("click", closeModal);
+overlay.addEventListener("click", (event) => {
+  const copyButton = event.target.closest("[data-copy-url]");
+  if (copyButton) copyLanUrl(copyButton);
+});
 
 async function openWindow(which) {
   await call(which === "projector" ? "open_projector" : "open_stage_window");
@@ -273,6 +299,17 @@ document.addEventListener("click", async (event) => {
       case "open-projector": await openWindow("projector"); break;
       case "close-projector": await call("close_projector"); break;
       case "open-stage": await openWindow("stage"); break;
+      case "lan-toggle":
+        lanInfo = await call(lanInfo.running ? "stop_lan" : "start_lan");
+        render();
+        if (lanInfo.running) showLanLinks(); else notify("Control LAN detenido");
+        break;
+      case "lan-stop":
+        lanInfo = await call("stop_lan");
+        overlay.innerHTML = "";
+        render();
+        notify("Control LAN detenido");
+        break;
       case "save-service": { const path = await call("save_service_as"); if (path) notify(`Servicio guardado: ${path}`); break; }
       case "open-service": { const loaded = await call("open_service_dialog"); if (loaded) workspace = "service"; render(); break; }
       case "send-alert": showAlertEditor(); break;
@@ -293,6 +330,7 @@ window.addEventListener("keydown", async (event) => {
 async function start() {
   try {
     state = await call("get_snapshot");
+    try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
     await listen("engine-state", (event) => { state = event.payload; render(); });
     render();
   } catch (error) {

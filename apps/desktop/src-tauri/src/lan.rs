@@ -1,0 +1,349 @@
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader, Read, Write},
+    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    process::Command,
+    sync::{atomic::{AtomicBool, Ordering}, Arc},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use lumenstage_core::{AlertDestination, AlertMessage, AppSnapshot};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+use uuid::Uuid;
+
+use super::{commit, AppStore};
+
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+const MAX_BODY_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanInfo {
+    pub running: bool,
+    pub port: Option<u16>,
+    pub control_urls: Vec<String>,
+    pub stage_urls: Vec<String>,
+}
+
+pub struct LanServer {
+    info: LanInfo,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl LanServer {
+    fn shutdown(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for LanServer {
+    fn drop(&mut self) { self.shutdown(); }
+}
+
+#[derive(Debug)]
+struct Request {
+    method: String,
+    target: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum RemoteAction {
+    GoLive,
+    StepLive { delta: isize },
+    SelectPreview { entry_id: Uuid, slide_index: usize },
+    SetBlank { blank: bool },
+    SendAlert { text: String, destination: AlertDestination },
+    ClearAlert,
+}
+
+pub fn start(app: AppHandle, store: &AppStore) -> Result<LanInfo, String> {
+    let mut slot = store.lan_server.lock().map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
+    if let Some(server) = slot.as_ref() {
+        return Ok(server.info.clone());
+    }
+
+    let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], 0)))
+        .map_err(|error| format!("No se pudo iniciar el control LAN: {error}"))?;
+    listener.set_nonblocking(true).map_err(|error| error.to_string())?;
+    let port = listener.local_addr().map_err(|error| error.to_string())?.port();
+    let control_key = Uuid::new_v4().simple().to_string();
+    let stage_key = Uuid::new_v4().simple().to_string();
+    let control_urls = local_ipv4_addresses().into_iter()
+        .map(|ip| format!("http://{ip}:{port}/?role=remote&key={control_key}"))
+        .collect();
+    let stage_urls = local_ipv4_addresses().into_iter()
+        .map(|ip| format!("http://{ip}:{port}/?role=stage&key={stage_key}"))
+        .collect();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_stop = Arc::clone(&stop);
+    let worker = thread::Builder::new().name("proyecta-lan".to_owned()).spawn(move || {
+        while !thread_stop.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((stream, _peer)) => handle_connection(stream, &app, &control_key, &stage_key),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(40)),
+                Err(error) => {
+                    eprintln!("Proyecta LAN server stopped accepting requests: {error}");
+                    break;
+                }
+            }
+        }
+    }).map_err(|error| format!("No se pudo crear el servidor LAN: {error}"))?;
+
+    let info = LanInfo { running: true, port: Some(port), control_urls, stage_urls };
+    *slot = Some(LanServer { info: info.clone(), stop, worker: Some(worker) });
+    Ok(info)
+}
+
+pub fn stop(store: &AppStore) -> Result<LanInfo, String> {
+    let mut slot = store.lan_server.lock().map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
+    if let Some(mut server) = slot.take() {
+        let port = server.info.port;
+        server.shutdown();
+        return Ok(LanInfo { port, ..LanInfo::default() });
+    }
+    Ok(LanInfo::default())
+}
+
+pub fn status(store: &AppStore) -> Result<LanInfo, String> {
+    let slot = store.lan_server.lock().map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
+    Ok(slot.as_ref().map(|server| server.info.clone()).unwrap_or_default())
+}
+
+fn local_ipv4_addresses() -> Vec<Ipv4Addr> {
+    let Ok(output) = Command::new("ipconfig").output() else { return Vec::new(); };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut addresses = Vec::new();
+    for token in text.split(|character: char| !(character.is_ascii_digit() || character == '.')) {
+        let Ok(address) = token.parse::<Ipv4Addr>() else { continue; };
+        let octets = address.octets();
+        let private = octets[0] == 10
+            || (octets[0] == 172 && (16..=31).contains(&octets[1]))
+            || (octets[0] == 192 && octets[1] == 168);
+        if private && !addresses.contains(&address) {
+            addresses.push(address);
+        }
+    }
+    addresses
+}
+
+fn handle_connection(mut stream: TcpStream, app: &AppHandle, control_key: &str, stage_key: &str) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let request = match read_request(&mut stream) {
+        Ok(request) => request,
+        Err(message) => {
+            write_response(&mut stream, 400, "text/plain; charset=utf-8", message.as_bytes());
+            return;
+        }
+    };
+    let response = route(request, app, control_key, stage_key);
+    write_response(&mut stream, response.0, response.1, &response.2);
+}
+
+fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
+    let mut reader = BufReader::new(stream);
+    let mut first_line = String::new();
+    reader.read_line(&mut first_line).map_err(|error| error.to_string())?;
+    if first_line.len() > MAX_HEADER_BYTES { return Err("HTTP request line too long".to_owned()); }
+    let mut fields = first_line.split_whitespace();
+    let method = fields.next().ok_or_else(|| "Missing HTTP method".to_owned())?.to_owned();
+    let target = fields.next().ok_or_else(|| "Missing HTTP path".to_owned())?.to_owned();
+    let mut headers = HashMap::new();
+    let mut header_bytes = first_line.len();
+    loop {
+        let mut line = String::new();
+        let read = reader.read_line(&mut line).map_err(|error| error.to_string())?;
+        header_bytes += read;
+        if header_bytes > MAX_HEADER_BYTES { return Err("HTTP headers too large".to_owned()); }
+        if read == 0 || line == "\r\n" || line == "\n" { break; }
+        if let Some((name, value)) = line.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
+        }
+    }
+    let content_length = headers.get("content-length").map(|length| length.parse::<usize>())
+        .transpose().map_err(|_| "Invalid Content-Length".to_owned())?.unwrap_or(0);
+    if content_length > MAX_BODY_BYTES { return Err("HTTP body too large".to_owned()); }
+    let mut body = vec![0; content_length];
+    reader.read_exact(&mut body).map_err(|error| error.to_string())?;
+    Ok(Request { method, target, headers, body })
+}
+
+fn route(request: Request, app: &AppHandle, control_key: &str, stage_key: &str) -> (u16, &'static str, Vec<u8>) {
+    if !origin_matches_host(&request) {
+        return text_response(403, "Origin is not allowed");
+    }
+    let path = request.target.split('?').next().unwrap_or("/");
+    let role = query_value(&request.target, "role").unwrap_or_default();
+    let key = query_value(&request.target, "key").unwrap_or_default();
+    let is_control = role == "remote" && key == control_key;
+    let is_stage = role == "stage" && key == stage_key;
+
+    match (request.method.as_str(), path) {
+        ("GET", "/") if is_control => html_response(include_str!("../../web/remote.html")),
+        ("GET", "/") if is_stage => html_response(include_str!("../../web/stage-remote.html")),
+        ("GET", "/api/state") if is_control || is_stage => match current_state(app, is_stage) {
+            Ok(snapshot) => json_response(200, &snapshot),
+            Err(error) => text_response(500, &error),
+        },
+        ("POST", "/api/action") if is_control => {
+            let content_type = request.headers.get("content-type").map(String::as_str).unwrap_or("");
+            if !content_type.starts_with("application/json") {
+                return text_response(415, "Content-Type must be application/json");
+            }
+            match serde_json::from_slice::<RemoteAction>(&request.body) {
+                Ok(action) => match apply_action(app, action) {
+                    Ok(snapshot) => json_response(200, &snapshot),
+                    Err(error) => text_response(400, &error),
+                },
+                Err(error) => text_response(400, &format!("Invalid action: {error}")),
+            }
+        }
+        ("GET", "/") | ("GET", "/api/state") | ("POST", "/api/action") => text_response(403, "Invalid access key or role"),
+        _ => text_response(404, "Not found"),
+    }
+}
+
+fn origin_matches_host(request: &Request) -> bool {
+    let Some(origin) = request.headers.get("origin") else { return true; };
+    let Some(host) = request.headers.get("host") else { return false; };
+    origin == &format!("http://{host}")
+}
+
+fn query_value(target: &str, name: &str) -> Option<String> {
+    target.split_once('?')?.1.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=')?;
+        (key == name).then(|| value.to_owned())
+    })
+}
+
+fn current_state(app: &AppHandle, stage: bool) -> Result<AppSnapshot, String> {
+    let store = app.state::<AppStore>();
+    let snapshot = store.snapshot.lock().map_err(|_| "App state lock poisoned".to_owned())?.clone();
+    Ok(state_for_role(snapshot, stage))
+}
+
+fn state_for_role(mut snapshot: AppSnapshot, stage: bool) -> AppSnapshot {
+    if stage {
+        if snapshot.alert.as_ref().is_some_and(|alert| alert.destination == AlertDestination::Projector) {
+            snapshot.alert = None;
+        }
+    } else {
+        for entry in &mut snapshot.service { entry.notes.clear(); }
+        if snapshot.alert.as_ref().is_some_and(|alert| alert.destination == AlertDestination::Stage) {
+            snapshot.alert = None;
+        }
+    }
+    snapshot
+}
+
+fn apply_action(app: &AppHandle, action: RemoteAction) -> Result<AppSnapshot, String> {
+    let store = app.state::<AppStore>();
+    {
+        let mut snapshot = store.snapshot.lock().map_err(|_| "App state lock poisoned".to_owned())?;
+        match action {
+            RemoteAction::GoLive => snapshot.go_live()?,
+            RemoteAction::StepLive { delta } if delta == -1 || delta == 1 => snapshot.step_live(delta),
+            RemoteAction::StepLive { .. } => return Err("Step delta must be -1 or 1".to_owned()),
+            RemoteAction::SelectPreview { entry_id, slide_index } => snapshot.select_preview(entry_id, slide_index)?,
+            RemoteAction::SetBlank { blank } => snapshot.set_blank_mode(blank),
+            RemoteAction::SendAlert { text, destination } => {
+                let text = text.trim();
+                if text.is_empty() { return Err("Alert text cannot be empty".to_owned()); }
+                snapshot.alert = Some(AlertMessage { id: Uuid::new_v4(), text: text.to_owned(), destination });
+                snapshot.version = snapshot.version.saturating_add(1);
+            }
+            RemoteAction::ClearAlert => {
+                snapshot.alert = None;
+                snapshot.version = snapshot.version.saturating_add(1);
+            }
+        }
+    }
+    commit(app, &store).map_err(|error| error.to_string())
+}
+
+fn json_response<T: Serialize>(status: u16, body: &T) -> (u16, &'static str, Vec<u8>) {
+    match serde_json::to_vec(body) {
+        Ok(bytes) => (status, "application/json; charset=utf-8", bytes),
+        Err(error) => text_response(500, &error.to_string()),
+    }
+}
+
+fn html_response(body: &'static str) -> (u16, &'static str, Vec<u8>) {
+    (200, "text/html; charset=utf-8", body.as_bytes().to_vec())
+}
+
+fn text_response(status: u16, body: &str) -> (u16, &'static str, Vec<u8>) {
+    (status, "text/plain; charset=utf-8", body.as_bytes().to_vec())
+}
+
+fn write_response(stream: &mut TcpStream, status: u16, content_type: &'static str, body: &[u8]) {
+    let reason = match status {
+        200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found",
+        415 => "Unsupported Media Type", _ => "Internal Server Error",
+    };
+    let headers = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(headers.as_bytes());
+    let _ = stream.write_all(body);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumenstage_core::{split_lyrics, SongDraft};
+
+    fn snapshot_with_private_note() -> AppSnapshot {
+        let mut snapshot = AppSnapshot::default();
+        let song_id = snapshot.upsert_song(SongDraft {
+            id: None,
+            title: "Prueba LAN".to_owned(),
+            author: "Test".to_owned(),
+            slides: split_lyrics("Verso"),
+            chords: "Do".to_owned(),
+        }).expect("song should be valid");
+        snapshot.add_song(song_id).expect("song should be addable");
+        snapshot.service[0].notes = "Indicación privada".to_owned();
+        snapshot
+    }
+
+    #[test]
+    fn remote_state_does_not_contain_stage_notes_or_stage_only_alerts() {
+        let mut snapshot = snapshot_with_private_note();
+        snapshot.alert = Some(AlertMessage {
+            id: Uuid::new_v4(),
+            text: "Solo escenario".to_owned(),
+            destination: AlertDestination::Stage,
+        });
+
+        let remote = state_for_role(snapshot, false);
+
+        assert!(remote.service[0].notes.is_empty());
+        assert!(remote.alert.is_none());
+    }
+
+    #[test]
+    fn stage_state_keeps_private_notes_but_drops_projector_only_alerts() {
+        let mut snapshot = snapshot_with_private_note();
+        snapshot.alert = Some(AlertMessage {
+            id: Uuid::new_v4(),
+            text: "Solo proyector".to_owned(),
+            destination: AlertDestination::Projector,
+        });
+
+        let stage = state_for_role(snapshot, true);
+
+        assert_eq!(stage.service[0].notes, "Indicación privada");
+        assert!(stage.alert.is_none());
+    }
+}

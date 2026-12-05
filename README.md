@@ -11,7 +11,7 @@ Windows-first, offline church presentation software written in Rust. This is an 
 - Separate projector and stage windows; projector targets a second detected monitor.
 - App state stored locally in the Windows app-data folder. No cloud service or internet-hosted assets are used.
 
-LAN browser control/stage, image handling, service metadata, and installer packaging are not implemented yet. See [docs/MVP-ACCEPTANCE.md](docs/MVP-ACCEPTANCE.md).
+The LAN browser control and private stage-view code is now present, but still needs a manual check from a second device on Windows. Image handling, service metadata, and installer packaging are not implemented yet. See [docs/MVP-ACCEPTANCE.md](docs/MVP-ACCEPTANCE.md).
 
 The agreed feature roadmap, including offline Bible modules, media, additional outputs, reporting, scheduling, and automation, is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -38,10 +38,10 @@ The executable will be under `target\release`. An installer/bundle is not config
 
 ## Basic tests
 
-Run the core behavior tests with:
+Run the workspace regression tests with:
 
 ```powershell
-cargo test -p lumenstage-core
+cargo test --workspace
 ```
 
-The current tests cover paragraph splitting, repeated songs in a service, preview/live separation, live navigation boundaries, blackout position preservation, and service serialization. The desktop WebView E2E harness is a separate next step; see [docs/MINIMUM-TESTS.md](docs/MINIMUM-TESTS.md).
+The current tests cover paragraph splitting, repeated songs in a service, preview/live separation, live navigation boundaries, blackout position preservation, service serialization, and LAN privacy filtering. The desktop WebView E2E harness is a separate next step; see [docs/MINIMUM-TESTS.md](docs/MINIMUM-TESTS.md).

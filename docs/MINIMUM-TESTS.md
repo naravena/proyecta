@@ -2,7 +2,7 @@
 
 ## Automatizadas ahora
 
-Comando: `cargo test -p lumenstage-core`
+Comando: `cargo test --workspace`
 
 El workflow `.github/workflows/core-tests.yml` ejecuta la misma suite en cada push y pull request.
 
@@ -12,6 +12,8 @@ El workflow `.github/workflows/core-tests.yml` ejecuta la misma suite en cada pu
 4. El avance y retroceso cruzan diapositivas y elementos, y se detienen en los extremos del servicio.
 5. Pantalla negra/restaurar conserva la diapositiva que estaba en directo.
 6. El servicio se serializa y recupera con sus notas privadas.
+7. El estado que recibe el mando LAN no contiene notas privadas ni avisos solo de escenario.
+8. La vista de escenario recibe sus notas privadas y descarta avisos solo de proyección.
 
 ## E2E de escritorio mínimos pendientes
 

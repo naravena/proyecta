@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <title>Proyecta · Control remoto</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f4f5f8;color:#20232a;font:16px system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:680px;margin:auto;padding:20px 16px 40px}.top{position:sticky;top:8px;display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border:1px solid #ffffffd9;border-radius:20px;background:#ffffffc9;backdrop-filter:blur(22px) saturate(1.4);box-shadow:0 7px 25px #31364b18}.brand{font-weight:750}.state{font-size:12px;color:#777}.card{margin-top:16px;padding:18px;border:1px solid #e4e6ec;border-radius:20px;background:#fff;box-shadow:0 5px 20px #202a3a0a}.eyebrow{font-size:11px;font-weight:800;letter-spacing:.11em;color:#737987}.live{min-height:180px;display:grid;place-items:center;margin-top:12px;padding:18px;border-radius:16px;background:#111319;color:#fff;text-align:center;white-space:pre-line;font-size:clamp(22px,6vw,34px);font-weight:700;line-height:1.35}.title{margin-top:11px;color:#777;font-size:13px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}.controls button,.entry button{min-height:48px;border:1px solid #e1e3e9;border-radius:14px;background:#fff;color:#252832;font:inherit;font-weight:650}.controls button.primary{grid-column:1/-1;background:#6b63d9;border-color:#6b63d9;color:white}.controls button.warn{background:#24252c;color:white;border-color:#24252c}.entry{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #eef0f3}.entry:last-child{border:0}.entry-label{flex:1;min-width:0}.entry-title{font-weight:700}.entry-sub{font-size:12px;color:#777}.entry button{min-height:38px;padding:0 12px;color:#5b54c5;background:#f0efff;border-color:#e0defb}.hint{font-size:12px;color:#777;line-height:1.5}.alert{display:flex;gap:8px;flex-wrap:wrap}.alert input{min-width:100px;flex:1;border:1px solid #e1e3e9;border-radius:12px;padding:11px;font:inherit}.alert select{border:1px solid #e1e3e9;border-radius:12px;padding:10px;background:white;color:#252832}.alert button{min-height:42px;border:0;border-radius:12px;padding:0 15px;background:#6b63d9;color:#fff;font-weight:700}
+  </style>
+</head>
+<body><main>
+  <header class="top"><span class="brand">Proyecta · Mando</span><span id="connection" class="state">Conectando…</span></header>
+  <section class="card"><div class="eyebrow">EN PROYECCIÓN</div><div id="live" class="live">Esperando datos</div><div id="live-title" class="title"></div>
+    <div class="controls"><button id="previous">← Anterior</button><button id="next">Siguiente →</button><button id="go-live" class="primary">Enviar vista previa</button><button id="black" class="warn">Pantalla negra</button><button id="restore">Restaurar imagen</button></div>
+  </section>
+  <section class="card"><div class="eyebrow">ELEMENTOS DEL SERVICIO</div><div id="service"></div><p class="hint">Al elegir un elemento se envía su primera diapositiva al directo.</p></section>
+  <section class="card"><div class="eyebrow">AVISO</div><div class="alert"><input id="alert-text" maxlength="180" placeholder="Mensaje" /><select id="alert-destination" aria-label="Destino del aviso"><option value="projector">Proyección</option><option value="stage">Solo escenario</option><option value="both">Ambos</option></select><button id="send-alert">Enviar</button></div></section>
+</main>
+<script>
+const query=new URLSearchParams(location.search);const key=query.get("key");
+const qs=(selector)=>document.querySelector(selector);const esc=(value="")=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(path,body){const url=`${path}?role=remote&key=${encodeURIComponent(key||"")}`;const response=await fetch(url,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});if(!response.ok)throw new Error(await response.text());return response.json()}
+async function action(type,fields={}){try{await api("/api/action",{type,...fields});await refresh()}catch(error){qs("#connection").textContent=error.message}}
+function render(state){const cursor=state.live;const entry=cursor&&state.service.find(item=>item.id===cursor.entryId);const slide=entry?.slides?.[cursor.slideIndex];qs("#live").textContent=state.blankMode==="black"?"Pantalla negra":(slide?.body||"Sin diapositiva en directo");qs("#live-title").textContent=entry?.title||"";qs("#connection").textContent="Conectado · solo red local";qs("#service").innerHTML=state.service.map(item=>`<div class="entry"><div class="entry-label"><div class="entry-title">${esc(item.title)}</div><div class="entry-sub">${item.slides.length} diapositivas</div></div><button data-entry="${item.id}">Enviar</button></div>`).join("")||"<p class=hint>El servicio está vacío.</p>";qs("#service").querySelectorAll("button[data-entry]").forEach(button=>button.onclick=()=>action("select_preview",{entry_id:button.dataset.entry,slide_index:0}).then(()=>action("go_live")))}
+async function refresh(){try{render(await api("/api/state"))}catch(error){qs("#connection").textContent="Sin conexión · "+error.message}}
+qs("#previous").onclick=()=>action("step_live",{delta:-1});qs("#next").onclick=()=>action("step_live",{delta:1});qs("#go-live").onclick=()=>action("go_live");qs("#black").onclick=()=>action("set_blank",{blank:true});qs("#restore").onclick=()=>action("set_blank",{blank:false});qs("#send-alert").onclick=()=>{const text=qs("#alert-text").value.trim();const destination=qs("#alert-destination").value;if(text)action("send_alert",{text,destination})};
+refresh();setInterval(refresh,500);
+</script></body></html>

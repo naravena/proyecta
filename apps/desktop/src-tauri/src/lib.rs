@@ -1,18 +1,21 @@
 use std::{fs, path::PathBuf, sync::Mutex};
 
+mod lan;
+
 use lumenstage_core::{
     AlertDestination, AlertMessage, AppSnapshot, EntityId, ServiceFile, SongDraft,
 };
 use serde::Deserialize;
 use tauri::{
     webview::WebviewWindowBuilder,
-    AppHandle, Emitter, Manager, State, WebviewUrl,
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl,
 };
 use uuid::Uuid;
 
 struct AppStore {
     snapshot: Mutex<AppSnapshot>,
     data_file: PathBuf,
+    lan_server: Mutex<Option<lan::LanServer>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -290,6 +293,21 @@ async fn open_stage_window(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn start_lan(app: AppHandle, store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
+    lan::start(app, &store)
+}
+
+#[tauri::command]
+fn stop_lan(store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
+    lan::stop(&store)
+}
+
+#[tauri::command]
+fn get_lan_status(store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
+    lan::status(&store)
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -300,7 +318,7 @@ pub fn run() {
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<AppSnapshot>(&bytes).ok())
                 .unwrap_or_default();
-            app.manage(AppStore { snapshot: Mutex::new(snapshot), data_file });
+            app.manage(AppStore { snapshot: Mutex::new(snapshot), data_file, lan_server: Mutex::new(None) });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -308,9 +326,16 @@ pub fn run() {
             create_service, add_song_to_service, add_custom_text,
             move_service_entry, remove_service_entry, update_service_notes,
             select_preview, go_live, step_live, set_blank, send_alert, clear_alert,
-            save_service_as, open_service_dialog, open_projector, close_projector, open_stage_window
+            save_service_as, open_service_dialog, open_projector, close_projector, open_stage_window,
+            start_lan, stop_lan, get_lan_status
         ])
         .build(tauri::generate_context!())
         .expect("No se pudo iniciar Proyecta");
-    app.run(|_handle, _event| {});
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(store) = handle.try_state::<AppStore>() {
+                let _ = lan::stop(&store);
+            }
+        }
+    });
 }
