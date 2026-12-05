@@ -9,6 +9,8 @@ let workspace = "library";
 let search = "";
 let toastTimer = null;
 let lanInfo = { running: false, port: null, controlUrls: [], stageUrls: [] };
+const defaultUiTheme = { accent: "#6b63d9", background: "#f5f6f8" };
+let uiTheme = loadUiTheme();
 
 const app = document.querySelector("#app");
 const overlay = document.createElement("div");
@@ -41,6 +43,50 @@ function applyPresentationTheme() {
   root.setProperty("--projection-font", theme.fontFamily || "Segoe UI");
   root.setProperty("--projection-size", `${Math.max(24, Math.min(120, Number(theme.fontSizePx) || 64))}px`);
   root.setProperty("--projection-align", ["left", "center", "right"].includes(theme.alignment) ? theme.alignment : "center");
+}
+
+function loadUiTheme() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("proyecta-ui-theme") || "{}");
+    return Object.fromEntries(Object.entries(defaultUiTheme).map(([key, fallback]) => [
+      key, /^#[0-9a-f]{6}$/i.test(saved[key] || "") ? saved[key] : fallback,
+    ]));
+  } catch { return { ...defaultUiTheme }; }
+}
+
+function colorLuminance(hex) {
+  const channels = hex.slice(1).match(/.{2}/g).map((part) => parseInt(part, 16) / 255)
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+}
+
+function mixColors(first, second, amount) {
+  const a = first.slice(1).match(/.{2}/g).map((part) => parseInt(part, 16));
+  const b = second.slice(1).match(/.{2}/g).map((part) => parseInt(part, 16));
+  return `#${a.map((value, index) => Math.round(value * (1 - amount) + b[index] * amount).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function applyUiTheme() {
+  if (view !== "operator") return;
+  const root = document.documentElement.style;
+  const dark = colorLuminance(uiTheme.background) < 0.42;
+  const surface = mixColors(uiTheme.background, dark ? "#ffffff" : "#000000", dark ? 0.1 : 0.025);
+  const text = dark ? "#f3f4f8" : "#20232a";
+  const muted = dark ? "#adb3c0" : "#747b88";
+  root.setProperty("--bg", uiTheme.background);
+  root.setProperty("--surface", surface);
+  root.setProperty("--surface-2", mixColors(surface, text, dark ? 0.12 : 0.055));
+  root.setProperty("--surface-3", mixColors(surface, text, dark ? 0.2 : 0.1));
+  root.setProperty("--text", text);
+  root.setProperty("--muted", muted);
+  root.setProperty("--line", mixColors(surface, text, dark ? 0.28 : 0.12));
+  root.setProperty("--accent", uiTheme.accent);
+  root.setProperty("--accent-strong", mixColors(uiTheme.accent, dark ? "#ffffff" : "#000000", 0.18));
+  root.setProperty("--accent-soft", mixColors(uiTheme.accent, surface, 0.88));
+  root.setProperty("--accent-ink", colorLuminance(uiTheme.accent) > 0.48 ? "#20232a" : "#ffffff");
+  root.setProperty("--glow-one", mixColors(uiTheme.accent, uiTheme.background, dark ? 0.82 : 0.9));
+  root.setProperty("--glow-two", mixColors(uiTheme.background, dark ? "#ffffff" : "#5c9d93", dark ? 0.92 : 0.9));
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
 }
 
 function notify(message) {
@@ -101,6 +147,7 @@ function nextContent(cursor) {
 function render() {
   if (!state) return;
   applyPresentationTheme();
+  applyUiTheme();
   if (view === "projector") renderProjector();
   else if (view === "stage") renderStage();
   else renderOperator();
@@ -165,7 +212,8 @@ function renderOperator() {
       <div class="top-actions">
         <span class="pill">Sin Internet · local</span>
         <button class="btn" data-action="open-stage">Escenario</button>
-        <button class="btn" data-action="edit-theme">Tema</button>
+        <button class="btn" data-action="edit-theme">Tema proyección</button>
+        <button class="btn" data-action="edit-ui-theme">Apariencia</button>
         <button class="btn" data-action="lan-toggle">${lanInfo.running ? "Control LAN activo" : "Control LAN"}</button>
         <button class="btn" data-action="close-projector">Cerrar proyección</button><button class="btn" data-action="open-projector">Proyección</button>
         <button class="btn" data-action="open-service">Abrir</button>
@@ -259,6 +307,28 @@ function showThemeEditor() {
   overlay.querySelector("#save-theme").addEventListener("click", async () => {
     await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: overlay.querySelector("#theme-font").value, fontSizePx: Number(overlay.querySelector("#theme-size").value), alignment: overlay.querySelector("#theme-align").value } });
     overlay.innerHTML = "";
+  });
+}
+
+function showUiThemeEditor() {
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Apariencia de Proyecta</h2><p class="subheading">Elige el color de acento y el fondo. Los paneles y el texto se ajustan para conservar el contraste. Esto no cambia la proyección ni el escenario.</p><div class="form-grid"><div class="form-row"><label for="ui-accent">Color de acento</label><input id="ui-accent" type="color" class="field color-field" value="${esc(uiTheme.accent)}" /></div><div class="form-row"><label for="ui-background">Fondo de la aplicación</label><input id="ui-background" type="color" class="field color-field" value="${esc(uiTheme.background)}" /></div></div><div class="modal-footer"><button class="btn" id="reset-ui-theme">Restablecer</button><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-ui-theme">Aplicar apariencia</button></div></section></div>`;
+  overlay.querySelector("#reset-ui-theme").addEventListener("click", () => {
+    uiTheme = { ...defaultUiTheme };
+    localStorage.setItem("proyecta-ui-theme", JSON.stringify(uiTheme));
+    applyUiTheme();
+    overlay.innerHTML = "";
+    render();
+  });
+  overlay.querySelector("#save-ui-theme").addEventListener("click", () => {
+    uiTheme = {
+      accent: overlay.querySelector("#ui-accent").value,
+      background: overlay.querySelector("#ui-background").value,
+    };
+    localStorage.setItem("proyecta-ui-theme", JSON.stringify(uiTheme));
+    overlay.innerHTML = "";
+    applyUiTheme();
+    render();
+    notify("Apariencia guardada en este equipo");
   });
 }
 
@@ -361,6 +431,7 @@ document.addEventListener("click", async (event) => {
       case "new-custom": showCustomTextEditor(); break;
       case "edit-service-metadata": showServiceMetadataEditor(); break;
       case "edit-theme": showThemeEditor(); break;
+      case "edit-ui-theme": showUiThemeEditor(); break;
       case "add-image": await call("add_image_to_service"); workspace = "service"; render(); break;
       case "add-media": await call("add_media_to_service"); workspace = "service"; render(); break;
       case "set-entry-background": await call("set_service_background", { id }); break;

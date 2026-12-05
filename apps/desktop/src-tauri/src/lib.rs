@@ -10,7 +10,7 @@ use lumenstage_core::{
 use serde::Deserialize;
 use tauri::{
     webview::WebviewWindowBuilder,
-    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl,
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WindowEvent,
 };
 use uuid::Uuid;
 
@@ -569,6 +569,11 @@ pub fn run() {
             }
             app.manage(AppStore { snapshot: Mutex::new(snapshot), data_file, assets_dir, lan_server: Mutex::new(None) });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, WindowEvent::CloseRequested { .. }) {
+                window.app_handle().exit(0);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot, split_lyrics, save_song, add_demo_song, delete_song,
