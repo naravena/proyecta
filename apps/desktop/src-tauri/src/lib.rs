@@ -498,8 +498,12 @@ fn open_service_dialog(app: AppHandle, store: State<'_, AppStore>) -> Result<Opt
 }
 
 #[tauri::command]
-async fn open_projector(app: AppHandle) -> Result<(), String> {
-    if app.get_webview_window("projector").is_some() { return Ok(()); }
+async fn toggle_projector(app: AppHandle) -> Result<bool, String> {
+    if let Some(window) = app.get_webview_window("projector") {
+        window.close().map_err(|error| error.to_string())?;
+        let _ = app.emit("projector-state", false);
+        return Ok(false);
+    }
     let monitors = app.available_monitors().map_err(|error| error.to_string())?;
     let primary = app.primary_monitor().map_err(|error| error.to_string())?;
     let monitor = monitors.iter().find(|candidate| primary.as_ref().is_some_and(|p| p.position() != candidate.position()))
@@ -515,15 +519,8 @@ async fn open_projector(app: AppHandle) -> Result<(), String> {
         .inner_size(size.width as f64 / scale, size.height as f64 / scale)
         .fullscreen(has_second);
     builder.build().map_err(|error| error.to_string())?;
-    Ok(())
-}
-
-#[tauri::command]
-fn close_projector(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("projector") {
-        window.close().map_err(|error| error.to_string())?;
-    }
-    Ok(())
+    let _ = app.emit("projector-state", true);
+    Ok(true)
 }
 
 #[tauri::command]
@@ -585,7 +582,7 @@ pub fn run() {
             update_presentation_theme,
             move_service_entry, remove_service_entry, update_service_notes,
             select_preview, go_live, step_live, set_blank, send_alert, clear_alert,
-            save_service_as, open_service_dialog, open_projector, close_projector, open_stage_window,
+            save_service_as, open_service_dialog, toggle_projector, open_stage_window,
             start_lan, stop_lan, get_lan_status
         ])
         .build(tauri::generate_context!())

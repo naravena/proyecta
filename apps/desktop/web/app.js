@@ -9,6 +9,12 @@ let workspace = "library";
 let search = "";
 let toastTimer = null;
 let lanInfo = { running: false, port: null, controlUrls: [], stageUrls: [] };
+const defaultPanelOrder = ["live", "controls", "preview", "alerts"];
+let projectorOpen = false;
+let layoutEditing = false;
+let panelOrder = loadPanelOrder();
+let panelOrderDraft = [...panelOrder];
+let draggedPanel = null;
 const defaultUiTheme = { accent: "#6b63d9", background: "#f5f6f8" };
 let uiTheme = loadUiTheme();
 
@@ -87,6 +93,34 @@ function applyUiTheme() {
   root.setProperty("--glow-one", mixColors(uiTheme.accent, uiTheme.background, dark ? 0.82 : 0.9));
   root.setProperty("--glow-two", mixColors(uiTheme.background, dark ? "#ffffff" : "#5c9d93", dark ? 0.92 : 0.9));
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
+}
+
+function loadPanelOrder() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("proyecta-panel-order") || "null");
+    if (!Array.isArray(saved)) return [...defaultPanelOrder];
+    return [...new Set([...saved.filter((id) => defaultPanelOrder.includes(id)), ...defaultPanelOrder])];
+  } catch { return [...defaultPanelOrder]; }
+}
+
+function panelEditTools() {
+  if (!layoutEditing) return `<div class="rail-layout-toolbar"><span>Panel de control</span><button class="small-btn" data-action="edit-panel-layout">Personalizar</button></div>`;
+  return `<div class="rail-layout-toolbar is-editing"><span>Arrastra los bloques para ordenarlos</span><div><button class="small-btn" data-action="save-panel-layout">Guardar</button><button class="small-btn" data-action="cancel-panel-layout">Cancelar</button><button class="small-btn" data-action="reset-panel-layout">Restablecer</button></div></div>`;
+}
+
+function panelBlock(id, content) {
+  return `<section class="panel-block ${layoutEditing ? "is-draggable" : ""}" data-panel="${id}" ${layoutEditing ? 'draggable="true"' : ""}>${layoutEditing ? `<div class="panel-drag-handle" aria-hidden="true">Mover · arrastra este bloque</div>` : ""}${content}</section>`;
+}
+
+function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
+  const blocks = {
+    live: panelBlock("live", `<div class="live-head"><span class="eyebrow">VISTA EN VIVO</span><button class="small-btn" data-action="blank">${state.blankMode === "black" ? "Restaurar" : "Pantalla negra"}</button></div><div class="live-canvas ${state.blankMode === "black" ? "blackout" : ""}">${state.blankMode === "black" ? "" : (liveSlide ? `${imageMarkup(liveSlide.imagePath, "rail-image")}${esc(liveSlide.body)}` : "Sin diapositiva en vivo")}</div><div class="live-title">${liveEntry ? esc(liveEntry.title) : "La proyección está en espera"}</div>`),
+    controls: panelBlock("controls", `<div class="live-controls"><button class="btn" data-action="prev-live">← Anterior</button><button class="btn" data-action="next-live">Siguiente →</button><button class="btn primary" data-action="go-live">Enviar vista previa a proyección</button></div>`),
+    preview: panelBlock("preview", `<div class="service-detail"><h3>Vista previa</h3><div class="live-canvas">${previewSlide ? `${imageMarkup(previewSlide.imagePath, "rail-image")}${esc(previewSlide.body)}` : "Selecciona una diapositiva"}</div><div class="live-title">${previewEntry ? esc(previewEntry.title) : ""}</div>${previewEntry ? `<button class="small-btn" data-action="${previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background"}" data-id="${previewEntry.id}" data-index="${state.preview.slideIndex}">${previewSlide?.imagePath ? "Quitar fondo de diapositiva" : "Fondo de diapositiva"}</button><button class="small-btn" data-action="stage-cue">Enviar indicación privada al escenario</button>` : ""}</div>`),
+    alerts: panelBlock("alerts", `<div class="service-detail"><h3>Avisos</h3><button class="btn" data-action="send-alert">+ Nuevo aviso</button>${state.alert ? `<button class="small-btn" data-action="clear-alert">Quitar aviso activo</button>` : ""}</div>`),
+  };
+  const order = layoutEditing ? panelOrderDraft : panelOrder;
+  return `<aside class="right-rail">${panelEditTools()}${order.map((id) => blocks[id]).join("")}</aside>`;
 }
 
 function notify(message) {
@@ -215,30 +249,14 @@ function renderOperator() {
         <button class="btn" data-action="edit-theme">Tema proyección</button>
         <button class="btn" data-action="edit-ui-theme">Apariencia</button>
         <button class="btn" data-action="lan-toggle">${lanInfo.running ? "Control LAN activo" : "Control LAN"}</button>
-        <button class="btn" data-action="close-projector">Cerrar proyección</button><button class="btn" data-action="open-projector">Proyección</button>
+        <button class="btn ${projectorOpen ? "projection-open" : ""}" data-action="toggle-projector">${projectorOpen ? "Cerrar proyección" : "Abrir proyección"}</button>
         <button class="btn" data-action="open-service">Abrir</button>
         <button class="btn primary" data-action="save-service">Guardar servicio</button>
       </div>
     </header>
     <div class="workspace">
       <main class="main-area">${workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService()}</main>
-      <aside class="right-rail">
-        <div class="live-head"><span class="eyebrow">VISTA EN VIVO</span><button class="small-btn" data-action="blank">${state.blankMode === "black" ? "Restaurar" : "Pantalla negra"}</button></div>
-        <div class="live-canvas ${state.blankMode === "black" ? "blackout" : ""}">${state.blankMode === "black" ? "" : (liveSlide ? `${imageMarkup(liveSlide.imagePath, "rail-image")}${esc(liveSlide.body)}` : "Sin diapositiva en vivo")}</div>
-        <div class="live-title">${liveEntry ? esc(liveEntry.title) : "La proyección está en espera"}</div>
-        <div class="live-controls">
-          <button class="btn" data-action="prev-live">← Anterior</button>
-          <button class="btn" data-action="next-live">Siguiente →</button>
-          <button class="btn primary" data-action="go-live">Enviar vista previa a proyección</button>
-        </div>
-        <div class="service-detail">
-          <h3>Vista previa</h3>
-          <div class="live-canvas">${previewSlide ? `${imageMarkup(previewSlide.imagePath, "rail-image")}${esc(previewSlide.body)}` : "Selecciona una diapositiva"}</div>
-          <div class="live-title">${previewEntry ? esc(previewEntry.title) : ""}</div>
-          ${previewEntry ? `<button class="small-btn" data-action="${previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background"}" data-id="${previewEntry.id}" data-index="${state.preview.slideIndex}">${previewSlide?.imagePath ? "Quitar fondo de diapositiva" : "Fondo de diapositiva"}</button><button class="small-btn" data-action="stage-cue">Enviar indicación privada al escenario</button>` : ""}
-        </div>
-        <div class="service-detail"><h3>Avisos</h3><button class="btn" data-action="send-alert">＋ Nuevo aviso</button>${state.alert ? `<button class="small-btn" data-action="clear-alert">Quitar aviso activo</button>` : ""}</div>
-      </aside>
+      ${renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide)}
     </div>
     <footer class="statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin conexión a Internet</span><span>${state.songs.length} canciones · ${state.service.length} elementos</span></footer>
   </div>`;
@@ -401,15 +419,52 @@ overlay.addEventListener("click", (event) => {
   if (copyButton) copyLanUrl(copyButton);
 });
 
-async function openWindow(which) {
-  await call(which === "projector" ? "open_projector" : "open_stage_window");
+async function openStageWindow() {
+  await call("open_stage_window");
 }
 
 document.addEventListener("input", (event) => {
   if (event.target.id === "song-search") { search = event.target.value; render(); const field = document.querySelector("#song-search"); field?.focus(); field?.setSelectionRange(search.length, search.length); }
 });
 
+document.addEventListener("dragstart", (event) => {
+  const panel = event.target.closest("[data-panel]");
+  if (!layoutEditing || !panel || event.target.closest("button, input, textarea, select")) { event.preventDefault(); return; }
+  draggedPanel = panel.dataset.panel;
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", draggedPanel);
+  panel.classList.add("is-dragging");
+});
+
+document.addEventListener("dragover", (event) => {
+  const target = event.target.closest("[data-panel]");
+  if (!layoutEditing || !draggedPanel || !target || target.dataset.panel === draggedPanel) return;
+  event.preventDefault();
+  document.querySelectorAll("[data-panel].is-drop-target").forEach((node) => node.classList.remove("is-drop-target"));
+  target.classList.add("is-drop-target");
+});
+
+document.addEventListener("drop", (event) => {
+  const target = event.target.closest("[data-panel]");
+  if (!layoutEditing || !draggedPanel || !target || target.dataset.panel === draggedPanel) return;
+  event.preventDefault();
+  const from = panelOrderDraft.indexOf(draggedPanel);
+  let to = panelOrderDraft.indexOf(target.dataset.panel);
+  if (event.clientY > target.getBoundingClientRect().top + target.offsetHeight / 2) to += 1;
+  const [moved] = panelOrderDraft.splice(from, 1);
+  if (from < to) to -= 1;
+  panelOrderDraft.splice(to, 0, moved);
+  draggedPanel = null;
+  render();
+});
+
+document.addEventListener("dragend", () => {
+  draggedPanel = null;
+  document.querySelectorAll("[data-panel].is-dragging, [data-panel].is-drop-target").forEach((node) => node.classList.remove("is-dragging", "is-drop-target"));
+});
+
 document.addEventListener("click", async (event) => {
+  if (layoutEditing && event.target.closest("[data-panel]")) return;
   const button = event.target.closest("[data-action]");
   if (!button) return;
   const action = button.dataset.action;
@@ -432,6 +487,10 @@ document.addEventListener("click", async (event) => {
       case "edit-service-metadata": showServiceMetadataEditor(); break;
       case "edit-theme": showThemeEditor(); break;
       case "edit-ui-theme": showUiThemeEditor(); break;
+      case "edit-panel-layout": layoutEditing = true; panelOrderDraft = [...panelOrder]; render(); break;
+      case "save-panel-layout": panelOrder = [...panelOrderDraft]; localStorage.setItem("proyecta-panel-order", JSON.stringify(panelOrder)); layoutEditing = false; render(); notify("Diseño del panel guardado"); break;
+      case "cancel-panel-layout": layoutEditing = false; panelOrderDraft = [...panelOrder]; render(); break;
+      case "reset-panel-layout": panelOrderDraft = [...defaultPanelOrder]; render(); break;
       case "add-image": await call("add_image_to_service"); workspace = "service"; render(); break;
       case "add-media": await call("add_media_to_service"); workspace = "service"; render(); break;
       case "set-entry-background": await call("set_service_background", { id }); break;
@@ -447,9 +506,8 @@ document.addEventListener("click", async (event) => {
       case "next-live": await call("step_live", { delta: 1 }); break;
       case "prev-live": await call("step_live", { delta: -1 }); break;
       case "blank": await call("set_blank", { blank: state.blankMode !== "black" }); break;
-      case "open-projector": await openWindow("projector"); break;
-      case "close-projector": await call("close_projector"); break;
-      case "open-stage": await openWindow("stage"); break;
+      case "toggle-projector": projectorOpen = await call("toggle_projector"); render(); break;
+      case "open-stage": await openStageWindow(); break;
       case "lan-toggle":
         lanInfo = await call(lanInfo.running ? "stop_lan" : "start_lan");
         render();
@@ -472,8 +530,9 @@ document.addEventListener("click", async (event) => {
 
 window.addEventListener("keydown", async (event) => {
   if (!["operator", "projector"].includes(view) || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (view === "operator" && layoutEditing) return;
   if (view === "operator" && (overlay.firstElementChild || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName))) return;
-  if (view === "projector" && event.key === "Escape") { event.preventDefault(); await call("close_projector"); return; }
+  if (view === "projector" && event.key === "Escape") { event.preventDefault(); await call("toggle_projector"); return; }
   if (["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: 1 }); }
   if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: -1 }); }
 });
@@ -482,6 +541,7 @@ async function start() {
   try {
     state = await call("get_snapshot");
     try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
+    await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); if (view === "operator") render(); });
     await listen("engine-state", (event) => { state = event.payload; render(); });
     render();
   } catch (error) {

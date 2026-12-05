@@ -8,6 +8,7 @@ Software de proyección para reuniones e iglesias, desarrollado en Rust y pensad
 - División automática de letras en diapositivas por párrafo en blanco y edición/reordenación manual.
 - Servicios con nombre y fecha; añadir, repetir, ordenar y quitar canciones o textos; guardar y abrir archivos `.lumen`.
 - Proyección independiente de la vista previa, navegación con teclado, pantalla negra y ventanas para proyección y escenario.
+- Panel lateral personalizable: reordena vista en vivo, controles, vista previa y avisos; el diseño queda guardado en este PC. Un solo botón abre o cierra la proyección.
 - Temas editables para color de fondo/texto, tipografía, tamaño y alineación.
 - Importación de imágenes PNG, JPEG, WebP y GIF de hasta 8 MB, como elemento o fondo. Los archivos `.lumen` incluyen las imágenes del servicio para poder trasladarlo a otro equipo.
 - Importación de módulos bíblicos JSON locales y selección de versículos. Consulta [docs/BIBLE-MODULE.md](docs/BIBLE-MODULE.md) para el formato.
