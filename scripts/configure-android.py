@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Apply reproducible Proyecta settings after `npm run android:init` (CLI pinned)."""
 from pathlib import Path
+import re
 
 root = Path(__file__).resolve().parents[1]
 android = root / 'apps/mobile/src-tauri/gen/android'
@@ -18,6 +19,9 @@ text = text.replace('manifestPlaceholders["usesCleartextTraffic"] = "false"', 'm
 gradle.write_text(text)
 hook = android / 'buildSrc/src/main/java/es/proyecta/ensayo/kotlin/BuildTask.kt'
 text = hook.read_text()
+# Tauri init records the invoking package manager (npm, node, cargo...).
+# This hook always passes a JS entry point, so its executable must be Node.
+text = re.sub(r'val executable = [^\n]+', 'val executable = """node""";', text, count=1)
 start = text.index('        val args = listOf(')
 end = text.index('\n', start)
 text = text[:start] + '        val args = listOf("../node_modules/@tauri-apps/cli/tauri.js", "android", "android-studio-script");' + text[end:]
@@ -50,7 +54,8 @@ res = android / 'app/src/main/res'
 </vector>''')
 manifest = android / 'app/src/main/AndroidManifest.xml'
 text = manifest.read_text().replace('@mipmap/ic_launcher', '@drawable/proyecta_icon')
-text = text.replace('android:exported="true">', 'android:exported="true"\n            android:windowSoftInputMode="adjustResize">')
+if 'android:windowSoftInputMode=' not in text:
+    text = text.replace('android:exported="true">', 'android:exported="true"\n            android:windowSoftInputMode="adjustResize">')
 manifest.write_text(text)
 # Do not leave an unused generated raster icon in the preview package.
 print('Android configurado: API 36, APK de pruebas, red local y áreas seguras.')
