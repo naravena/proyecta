@@ -14,10 +14,11 @@ const bridge=spawn(resolve(repo,'target/debug/examples/browser_bridge'),[resolve
 const pending=[];
 createInterface({input:bridge.stdout}).on('line',line=>{
   const request=pending.shift();const result=JSON.parse(line);
+  if(result.error) console.error(`Rust command ${request.command}: ${result.error}`);
   if(result.error) request.reject(result.error); else request.resolve(result.result);
 });
 bridge.on('exit',code=>{for(const request of pending.splice(0))request.reject(`Rust bridge exited: ${code}`);});
-function invoke(command,args={}) {return new Promise((resolve,reject)=>{pending.push({resolve,reject});bridge.stdin.write(JSON.stringify({command,args})+'\n');});}
+function invoke(command,args={}) {return new Promise((resolve,reject)=>{pending.push({resolve,reject,command});bridge.stdin.write(JSON.stringify({command,args})+'\n');});}
 const server=createServer(async(request,response)=>{
   const name=request.url==='/'?'index.html':request.url.slice(1);
   if(!['index.html','app.js','styles.css'].includes(name)){response.writeHead(404).end();return;}

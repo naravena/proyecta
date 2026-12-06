@@ -37,7 +37,7 @@ function render() {
   readerRequest++;
   if (reader) { renderReader(); return; }
   if (tab === 'library') {
-    root.innerHTML = shell(`<div class="page-heading"><div><p class="eyebrow">CANCIONERO LOCAL</p><h1>Tus canciones</h1><p class="muted">${library.songs.length} canciones · disponibles sin conexión</p></div><button class="icon-button accent" data-action="new-song" aria-label="Nueva canción">${icon('plus')}</button></div><label class="search">${icon('search')}<input id="search" type="search" value="${esc(query)}" placeholder="Busca título, artista o letra" aria-label="Buscar canciones" autocomplete="off" /></label><div id="song-list">${songList()}</div>${library.songs.length ? `<div class="page-actions">${button('import','Importar','down')}${button('export','Exportar canciones')}</div>` : ''}`);
+    root.innerHTML = shell(`<div class="page-heading"><div><p class="eyebrow">CANCIONERO LOCAL</p><h1>Tus canciones</h1><p class="muted">${library.songs.length} ${library.songs.length === 1 ? 'canción' : 'canciones'} · sin conexión</p></div><button class="icon-button accent" data-action="new-song" aria-label="Nueva canción">${icon('plus')}</button></div><label class="search">${icon('search')}<input id="search" type="search" value="${esc(query)}" placeholder="Busca título, artista o letra" aria-label="Buscar canciones" autocomplete="off" /></label><div id="song-list">${songList()}</div>${library.songs.length ? `<div class="page-actions">${button('import','Importar','down')}${button('export','Exportar canciones')}</div>` : ''}`);
   } else if (tab === 'setlists') {
     root.innerHTML = shell(`<div class="page-heading"><div><p class="eyebrow">PREPARA LA PRÓXIMA REUNIÓN</p><h1>Repertorios</h1><p class="muted">Cada interpretación, con su tonalidad.</p></div><button class="icon-button accent" data-action="new-setlist" aria-label="Nuevo repertorio">${icon('plus')}</button></div>${library.setlists.length ? `<div class="cards">${library.setlists.map(setlist => `<button class="set-card" data-setlist="${esc(setlist.id)}"><span class="set-icon">${icon('list')}</span><strong>${esc(setlist.name)}</strong><span>${esc(setlist.date || 'Sin fecha')} · ${setlist.entries.length} canciones</span></button>`).join('')}</div>` : empty('Un ensayo empieza aquí', 'Reúne las canciones, ordénalas y guarda la tonalidad que vais a usar.', button('new-setlist','Crear repertorio','plus','primary'))}`);
   } else {
@@ -145,12 +145,13 @@ document.addEventListener('click', async event => {
 document.addEventListener('input',event=>{ if(event.target.id==='search') { query=event.target.value; document.querySelector('#song-list').innerHTML=songList(); } });
 document.addEventListener('change',event=>{ if(event.target.id==='add-to-set' && event.target.value) { captureSetlist(); editingSetlist.entries.push({id:crypto.randomUUID(),songId:event.target.value,semitones:0}); drawSetlistEditor(); } });
 document.addEventListener('submit',async event=>{
-  if (!['song-form','setlist-form'].includes(event.target.id)) return;
+  const formId = event.target.getAttribute('id');
+  if (!['song-form','setlist-form'].includes(formId)) return;
   event.preventDefault(); if(busy) return;
   const submit=event.target.querySelector('[type=submit]'); submit.disabled=true;
   try {
     let result;
-    if(event.target.id==='song-form') { const data=Object.fromEntries(new FormData(event.target)); data.id=data.id||null; data.bpm=data.bpm ? Number(data.bpm) : null; result=await mutate('save_mobile_song',{draft:data}); }
+    if(formId==='song-form') { const data=Object.fromEntries(new FormData(event.target)); data.id=data.id||null; data.bpm=data.bpm ? Number(data.bpm) : null; result=await mutate('save_mobile_song',{draft:data}); }
     else { captureSetlist(); result=await mutate('save_mobile_setlist',{setlist:editingSetlist}); }
     if(result) { closeDialog(); render(); notify('Guardado en este dispositivo.'); }
   } catch(error) { const alert=event.target.querySelector('#form-error'); if(alert) alert.textContent=String(error); }
