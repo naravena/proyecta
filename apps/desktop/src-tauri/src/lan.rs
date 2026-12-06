@@ -211,6 +211,15 @@ fn route(request: Request, app: &AppHandle, control_key: &str, stage_key: &str) 
             Ok(snapshot) => json_response(200, &snapshot),
             Err(error) => text_response(500, &error),
         },
+        ("GET", "/api/songbook") if is_stage => {
+            let store = app.state::<AppStore>();
+            let response = match store.snapshot.lock() {
+                Ok(snapshot) => json_response(200, &portable_songbook(&snapshot.songs)),
+                Err(_) => text_response(500, "No se pudo acceder al cancionero"),
+            };
+            response
+        }
+        ("GET", "/api/songbook") => text_response(403, "Stage access key required"),
         ("POST", "/api/action") if is_control => {
             let content_type = request.headers.get("content-type").map(String::as_str).unwrap_or("");
             if !content_type.starts_with("application/json") {
@@ -240,6 +249,17 @@ fn query_value(target: &str, name: &str) -> Option<String> {
         let (key, value) = pair.split_once('=')?;
         (key == name).then(|| value.to_owned())
     })
+}
+
+/// Only shared intentionally through the stage token or a local export.
+/// No projection state, desktop image paths, or unknown source metadata is included.
+pub(super) fn portable_songbook(songs: &[lumenstage_core::Song]) -> serde_json::Value {
+    let mut songs = songs.to_vec();
+    for song in &mut songs {
+        song.source_metadata = None;
+        for slide in &mut song.slides { slide.image_path = None; }
+    }
+    serde_json::json!({"formatVersion": 1, "songs": songs})
 }
 
 fn current_state(app: &AppHandle, stage: bool) -> Result<AppSnapshot, String> {
@@ -344,6 +364,23 @@ mod tests {
         snapshot.add_song(song_id).expect("song should be addable");
         snapshot.service[0].notes = "Indicación privada".to_owned();
         snapshot
+    }
+
+    #[test]
+    fn portable_songbook_excludes_desktop_paths_and_projection_state() {
+        let mut snapshot = snapshot_with_private_note();
+        snapshot.songs[0].slides[0].image_path = Some("C:\\private.png".into());
+        snapshot.songs[0].source_metadata = Some(serde_json::json!({"privatePath":"C:\\private"}));
+        snapshot.songs[0].notes = "Nota del músico".into();
+        let document = portable_songbook(&snapshot.songs);
+        assert_eq!(document["songs"][0]["notes"], "Nota del músico");
+        assert!(document["songs"][0]["slides"][0]["imagePath"].is_null());
+        assert!(document["songs"][0]["sourceMetadata"].is_null());
+        assert!(document.get("service").is_none());
+        assert!(document.get("live").is_none());
+        let restored = lumenstage_core::parse_songbook_json(&serde_json::to_vec(&document).unwrap()).unwrap();
+        assert_eq!(restored[0].id, snapshot.songs[0].id);
+        assert!(snapshot.songs[0].slides[0].image_path.is_some());
     }
 
     #[test]

@@ -11,3 +11,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+*.keystore
+*.jks
+
+__pycache__/

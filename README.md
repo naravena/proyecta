@@ -22,6 +22,12 @@ El control LAN ya está incluido, pero su comportamiento debe validarse manualme
 
 Aún faltan la validación manual en el PC de las nuevas funciones, formatos bíblicos adicionales, selección de varias salidas/monitores, informes con filtros y exportación, programación del equipo, macros, MIDI/OSC e integraciones autorizadas de catálogos. La [hoja de ruta](docs/ROADMAP.md) contiene el alcance completo acordado.
 
+## Android: Proyecta Ensayo
+
+La aplicación Android se desarrolla en un repositorio independiente: [Proyecta Ensayo](https://github.com/naravena/Proyecta-Ensayo). Allí están sus fuentes, las instrucciones de instalación y la compilación de APK en GitHub Actions.
+
+El núcleo de canciones, acordes y transposición permanece en `crates/core-engine` de Proyecta. La app móvil lo consume como dependencia Cargo de GitHub fijada a un commit; no mantiene una copia del dominio. La integración de escritorio permite exportar canciones por JSON y descargarlas por LAN con el enlace Escenario. Consulta [la integración Android](docs/ANDROID.md).
+
 ## Descargar para Windows
 
 Las versiones publicadas estarán en [Releases](https://github.com/naravena/proyecta/releases). Al subir una etiqueta `v*` (por ejemplo, `v0.1.0`), GitHub Actions compilará Proyecta y publicará un instalador `.exe` recomendado y uno `.msi` alternativo. El `.exe` es el instalador de Windows, no una versión portable.
