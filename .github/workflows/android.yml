@@ -1,0 +1,106 @@
+name: Proyecta Ensayo · APK Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/android-songbook]
+    paths:
+      - apps/mobile/**
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/configure-android.py
+      - .github/workflows/android.yml
+  pull_request:
+    paths:
+      - apps/mobile/**
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/configure-android.py
+      - .github/workflows/android.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  domain:
+    name: Comprobar canciones y almacenamiento
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p lumenstage-core -p proyecta-songbook-store --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check apps/mobile/web/app.js
+      - run: cargo build -p proyecta-songbook-store --example browser_bridge --locked
+      - run: npm ci
+        working-directory: apps/mobile
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/mobile
+      - run: node tests/smoke.mjs
+        working-directory: apps/mobile
+
+  apk:
+    name: Compilar APK de pruebas · ARM64
+    needs: domain
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Instalar SDK y NDK
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Conservar firma entre APKs de pruebas
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: proyecta-android-preview-signing-v1-${{ runner.os }}
+      - name: Preparar proyecto Android
+        working-directory: apps/mobile
+        run: |
+          npm ci
+          npm run android:init
+          python ../../scripts/configure-android.py
+      - name: Compilar APK optimizada y firmada para pruebas
+        working-directory: apps/mobile
+        run: npm run android:apk
+      - name: Preparar descarga
+        run: |
+          mkdir -p apk
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          candidates = [p for p in Path('apps/mobile/src-tauri/gen/android/app/build/outputs/apk').rglob('*.apk') if 'unsigned' not in p.name]
+          if len(candidates) != 1:
+              raise SystemExit(f'Se esperaba una APK firmada, encontradas: {candidates}')
+          shutil.copyfile(candidates[0], 'apk/Proyecta-Ensayo-Android-arm64-preview.apk')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Proyecta-Ensayo-Android-arm64-preview
+          path: apk/*.apk
+          if-no-files-found: error
+          retention-days: 30

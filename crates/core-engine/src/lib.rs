@@ -1,3 +1,5 @@
+pub mod rehearsal;
+
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -312,6 +314,18 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
         .ok_or_else(|| "El JSON debe contener una lista de canciones".to_owned())?;
     if records.is_empty() {
         return Err("El cancionero no contiene canciones".into());
+    }
+
+    if records.iter().all(|record| record.get("slides").is_some()) {
+        let mut songs: Vec<Song> = serde_json::from_value(serde_json::Value::Array(records.clone()))
+            .map_err(|error| format!("Cancionero Proyecta no válido: {error}"))?;
+        for song in &mut songs {
+            if song.title.trim().is_empty() || song.slides.iter().all(|slide| slide.body.trim().is_empty()) {
+                return Err("Cada canción debe tener título y letra".into());
+            }
+            for slide in &mut song.slides { slide.image_path = None; }
+        }
+        return Ok(songs);
     }
 
     let mut songs = Vec::with_capacity(records.len());

@@ -11,3 +11,10 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+/apps/mobile/node_modules
+/apps/mobile/src-tauri/gen/android
+/apps/mobile/src-tauri/gen/schemas
+*.keystore
+*.jks
+
+__pycache__/

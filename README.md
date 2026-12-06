@@ -22,6 +22,12 @@ El control LAN ya está incluido, pero su comportamiento debe validarse manualme
 
 Aún faltan la validación manual en el PC de las nuevas funciones, formatos bíblicos adicionales, selección de varias salidas/monitores, informes con filtros y exportación, programación del equipo, macros, MIDI/OSC e integraciones autorizadas de catálogos. La [hoja de ruta](docs/ROADMAP.md) contiene el alcance completo acordado.
 
+## Android: Proyecta Ensayo
+
+La primera aplicación de ensayo Android está en `apps/mobile`. Incluye cancionero local SQLite, edición de canciones, lectura de acordes, transposición personal y repertorios con tonos independientes. Puede importar canciones por archivo y descargar canciones nuevas desde Proyecta por LAN; todavía no sincroniza ediciones en ambos sentidos ni controla la proyección desde la APK.
+
+El workflow **Proyecta Ensayo · APK Android** compila una APK ARM64 de pruebas descargable desde sus artifacts. Consulta [instalación, compilación y limitaciones Android](docs/ANDROID.md).
+
 ## Descargar para Windows
 
 Las versiones publicadas estarán en [Releases](https://github.com/naravena/proyecta/releases). Al subir una etiqueta `v*` (por ejemplo, `v0.1.0`), GitHub Actions compilará Proyecta y publicará un instalador `.exe` recomendado y uno `.msi` alternativo. El `.exe` es el instalador de Windows, no una versión portable.

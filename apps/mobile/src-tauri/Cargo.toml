@@ -1,0 +1,23 @@
+[package]
+name = "proyecta-mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "proyecta_mobile"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+lumenstage-core = { path = "../../../crates/core-engine" }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tauri = { version = "2", features = [] }
+proyecta-songbook-store = { path = "../../../crates/songbook-store" }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+reqwest = { version = "0.12", default-features = false }

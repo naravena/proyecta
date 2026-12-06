@@ -1,0 +1,13 @@
+[package]
+name = "proyecta-songbook-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lumenstage-core = { path = "../core-engine" }
+serde_json.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+uuid.workspace = true

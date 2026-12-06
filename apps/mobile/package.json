@@ -1,0 +1,14 @@
+{
+  "name": "proyecta-ensayo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "android:init": "tauri android init --ci",
+    "android:apk": "tauri android build --apk --target aarch64"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "playwright": "1.65.2"
+  }
+}

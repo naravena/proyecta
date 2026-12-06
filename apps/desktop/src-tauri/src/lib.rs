@@ -542,6 +542,17 @@ fn clear_alert(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot
 }
 
 #[tauri::command]
+fn export_songbook_json(store: State<'_, AppStore>) -> Result<Option<String>, String> {
+    let Some(path) = rfd::FileDialog::new().add_filter("Cancionero Proyecta", &["json"])
+        .set_file_name("cancionero-proyecta.json").save_file() else { return Ok(None); };
+    let snapshot = store.snapshot.lock().map_err(|_| "No se pudo acceder al cancionero")?;
+    let document = lan::portable_songbook(&snapshot.songs);
+    let bytes = serde_json::to_vec_pretty(&document).map_err(|error| error.to_string())?;
+    fs::write(&path, bytes).map_err(|error| format!("No se pudo exportar el cancionero: {error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
 fn save_service_as(store: State<'_, AppStore>) -> Result<Option<String>, String> {
     let Some(path) = rfd::FileDialog::new().add_filter("Servicio Proyecta", &["lumen"]).set_file_name("servicio.lumen").save_file() else { return Ok(None); };
     let snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
@@ -659,7 +670,7 @@ pub fn run() {
             create_service, add_song_to_service, add_custom_text,
             add_image_to_service, set_service_background, clear_service_background,
             add_media_to_service,
-            import_bible_module, import_songbook_json, add_bible_passage,
+            import_bible_module, import_songbook_json, export_songbook_json, add_bible_passage,
             set_slide_background, clear_slide_background, update_service_metadata,
             update_presentation_theme,
             move_service_entry, remove_service_entry, update_service_notes,
