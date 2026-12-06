@@ -20,7 +20,21 @@ El control LAN ya está incluido, pero su comportamiento debe validarse manualme
 
 ## Funciones pendientes
 
-Aún faltan la validación manual en el PC de las nuevas funciones, formatos bíblicos adicionales, selección de varias salidas/monitores, informes con filtros y exportación, programación del equipo, macros, MIDI/OSC, integraciones autorizadas de catálogos y un instalador de Windows. La [hoja de ruta](docs/ROADMAP.md) contiene el alcance completo acordado.
+Aún faltan la validación manual en el PC de las nuevas funciones, formatos bíblicos adicionales, selección de varias salidas/monitores, informes con filtros y exportación, programación del equipo, macros, MIDI/OSC e integraciones autorizadas de catálogos. La [hoja de ruta](docs/ROADMAP.md) contiene el alcance completo acordado.
+
+## Descargar para Windows
+
+Las versiones publicadas estarán en [Releases](https://github.com/naravena/proyecta/releases). Al subir una etiqueta `v*` (por ejemplo, `v0.1.0`), GitHub Actions compilará Proyecta y publicará un instalador `.exe` recomendado y uno `.msi` alternativo. El `.exe` es el instalador de Windows, no una versión portable.
+
+Para publicar una versión, primero sube los cambios a `main` y luego ejecuta:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+La etiqueta debe coincidir con la versión de `apps/desktop/src-tauri/tauri.conf.json`. Cuando termine el workflow, los instaladores aparecerán en **Releases**.
+
 ## Compilar en Windows
 
 Instala Rust mediante `rustup` (incluye Cargo) y la carga de trabajo **Desarrollo para el escritorio con C++** de Visual Studio Build Tools. Tauri también necesita el entorno de ejecución de WebView2, que ya está instalado en la mayoría de los Windows actuales.
@@ -40,7 +54,7 @@ Para generar una compilación optimizada:
 cargo build --release -p proyecta-desktop
 ```
 
-El ejecutable se genera en `target\release`. Por ahora no está configurada la generación de un instalador como artefacto de publicación.
+El ejecutable de desarrollo se genera en `target\release`. Para distribuir Proyecta, descarga el instalador publicado en [Releases](https://github.com/naravena/proyecta/releases).
 
 ## Pruebas básicas
 

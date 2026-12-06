@@ -1,0 +1,45 @@
+name: Publicar Proyecta para Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Compilar instaladores de Windows
+    runs-on: windows-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar Rust estable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restaurar caché de compilación
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - name: Compilar y publicar la Release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop/src-tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: Proyecta ${{ github.ref_name }}
+          releaseBody: |
+            Instaladores de Proyecta para Windows.
+
+            - `Proyecta-*-setup.exe`: instalador recomendado.
+            - `.msi`: instalador alternativo.
+
+            Las funciones principales de la aplicación no requieren Internet.
+          releaseDraft: false
+          prerelease: false
+          releaseAssetNamePattern: Proyecta-[version]-[arch][setup].[ext]
+          args: --bundles nsis,msi
