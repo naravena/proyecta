@@ -323,6 +323,12 @@ pub fn transpose_chart(chart: &str, semitones: i8, flats: bool) -> String {
     chart
         .split('\n')
         .map(|line| {
+            // Legacy songbooks mark chord rows with //; transpose their content
+            // using the same parser, retaining the marker and all lyric rows.
+            if let Some(content) = line.trim_start().strip_prefix("//") {
+                let prefix_len = line.len() - content.len();
+                return format!("{}{}", &line[..prefix_len], transpose_chart(content, semitones, flats));
+            }
             if line.contains('[') {
                 let mut output = String::new();
                 let mut rest = line;
@@ -531,6 +537,15 @@ mod tests {
             "[Verso]\n[D]Luz [Bm7]al caminar\nA   E/G#\nA Dios cantamos"
         );
         assert_eq!(transpose_chart("C♯m7 F♯", -2, false), "Bm7 E");
+    }
+
+    #[test]
+    fn transposes_legacy_comment_chord_rows_without_touching_lyrics() {
+        let chart = "//      B \n Al mirarte a Ti\n//        E        G#m           F# \n Quiero verte, conocer Tu voluntad\n// A Dios cantamos";
+        let raised = transpose_chart(chart, 1, false);
+        assert_eq!(raised, "//      C \n Al mirarte a Ti\n//        F        Am           G \n Quiero verte, conocer Tu voluntad\n// A Dios cantamos");
+        assert_eq!(transpose_chart(&raised, -1, false), chart);
+        assert_eq!(transpose_chart(chart, 0, false), chart);
     }
 
     #[test]
