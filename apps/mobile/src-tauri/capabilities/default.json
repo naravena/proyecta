@@ -1,7 +1,0 @@
-{
-  "$schema": "../gen/schemas/mobile-schema.json",
-  "identifier": "mobile",
-  "description": "Interfaz local del cancionero de ensayo",
-  "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-save", "fs:allow-write-text-file"]
-}

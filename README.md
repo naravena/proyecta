@@ -24,9 +24,9 @@ Aún faltan la validación manual en el PC de las nuevas funciones, formatos bí
 
 ## Android: Proyecta Ensayo
 
-La primera aplicación de ensayo Android está en `apps/mobile`. Incluye cancionero local SQLite, edición de canciones, lectura de acordes, transposición personal y repertorios con tonos independientes. Puede importar canciones por archivo y descargar canciones nuevas desde Proyecta por LAN; todavía no sincroniza ediciones en ambos sentidos ni controla la proyección desde la APK.
+La aplicación Android se desarrolla en un repositorio independiente: [Proyecta Ensayo](https://github.com/naravena/Proyecta-Ensayo). Allí están sus fuentes, las instrucciones de instalación y la compilación de APK en GitHub Actions.
 
-El workflow **Proyecta Ensayo · APK Android** compila una APK ARM64 de pruebas descargable desde sus artifacts. Consulta [instalación, compilación y limitaciones Android](docs/ANDROID.md).
+El núcleo de canciones, acordes y transposición permanece en `crates/core-engine` de Proyecta. La app móvil lo consume como dependencia Cargo de GitHub fijada a un commit; no mantiene una copia del dominio. La integración de escritorio permite exportar canciones por JSON y descargarlas por LAN con el enlace Escenario. Consulta [la integración Android](docs/ANDROID.md).
 
 ## Descargar para Windows
 

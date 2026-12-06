@@ -2,9 +2,7 @@
 resolver = "2"
 members = [
   "crates/core-engine",
-  "crates/songbook-store",
   "apps/desktop/src-tauri",
-  "apps/mobile/src-tauri",
 ]
 
 [workspace.package]
