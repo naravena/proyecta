@@ -1,7 +1,8 @@
 const tauri = window.__TAURI__;
-const invoke = tauri?.core?.invoke;
+const invoke = tauri ? tauri.core?.invoke : window.proyectaMockInvoke;
 const convertFileSrc = tauri?.core?.convertFileSrc;
 const listen = tauri?.event?.listen;
+const demoMode = !tauri;
 const windowLabel = tauri?.window?.getCurrentWindow?.().label;
 const view = ["projector", "stage"].includes(windowLabel) ? windowLabel : (document.body.dataset.view || "operator");
 let state = null;
@@ -18,7 +19,7 @@ let draggedPanel = null;
 const defaultPanelVisibility = { preview: true, alerts: true };
 let panelVisibility = loadPanelVisibility();
 let panelVisibilityDraft = { ...panelVisibility };
-const defaultUiTheme = { accent: "#6b63d9", background: "#f5f6f8", fontFamily: "Segoe UI", fontScale: 100, density: "comfortable" };
+const defaultUiTheme = { accent: "#24634e", background: "#f2f4f2", fontFamily: "Segoe UI", fontScale: 100, density: "comfortable" };
 let uiTheme = loadUiTheme();
 let installedFonts = ["Segoe UI", "Arial", "Aptos", "Verdana", "Tahoma", "Trebuchet MS", "Georgia"];
 let installedFontsLoaded = false;
@@ -28,7 +29,59 @@ let compactLibrary = localStorage.getItem("proyecta-library-compact") === "true"
 const app = document.querySelector("#app");
 const overlay = document.createElement("div");
 overlay.id = "overlay";
-document.body.append(overlay);
+  document.body.append(overlay);
+  let activeDialog = null;
+  let dialogReturnFocus = null;
+  let pendingDialogTrigger = null;
+  document.addEventListener("click", (event) => {
+    if (overlay.contains(event.target)) return;
+    const trigger = event.target.closest("button, a, summary");
+    if (trigger) {
+      pendingDialogTrigger = {
+        element: trigger,
+        action: trigger.dataset.action,
+        id: trigger.dataset.id,
+        detailsClass: trigger.closest("details")?.classList[0],
+      };
+    }
+  }, true);
+  const resolveDialogReturnTarget = (descriptor) => {
+    if (descriptor?.detailsClass) {
+      const details = [...document.querySelectorAll("details")].find((item) => item.classList.contains(descriptor.detailsClass));
+      return details?.querySelector("summary") || null;
+    }
+    if (descriptor?.element?.isConnected && descriptor.element.getClientRects().length) return descriptor.element;
+    if (descriptor?.action) {
+      return [...document.querySelectorAll("[data-action]")].find((element) =>
+        element.dataset.action === descriptor.action && (!descriptor.id || element.dataset.id === descriptor.id)
+      ) || null;
+    }
+    return descriptor?.element?.isConnected ? descriptor.element : null;
+  };
+  const dialogObserver = new MutationObserver(() => {
+    const dialog = overlay.querySelector(".modal");
+    if (dialog && dialog !== activeDialog) {
+      if (!activeDialog) {
+        dialogReturnFocus = pendingDialogTrigger || { element: document.activeElement };
+        pendingDialogTrigger = null;
+      }
+      activeDialog = dialog;
+      const title = dialog.querySelector("h2");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      if (title) {
+        title.id ||= "active-dialog-title";
+        dialog.setAttribute("aria-labelledby", title.id);
+      }
+      queueMicrotask(() => dialog.querySelector('input:not([type="hidden"]), textarea, select, button, [tabindex]:not([tabindex="-1"])')?.focus());
+    } else if (!dialog && activeDialog) {
+      activeDialog = null;
+      const returnTarget = dialogReturnFocus;
+      dialogReturnFocus = null;
+      queueMicrotask(() => resolveDialogReturnTarget(returnTarget)?.focus());
+    }
+  });
+dialogObserver.observe(overlay, { childList: true, subtree: true });
 
 const esc = (value = "") => String(value).replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -298,20 +351,20 @@ function renderOperator() {
   const q = search.trim().toLocaleLowerCase("es");
   const filtered = state.songs.filter((song) => {
     if (!q) return true;
-    const fields = { title: song.title, artist: song.artist, author: song.author, lyrics: song.slides.map((slide) => slide.body).join(" ") };
-    const haystack = searchScope === "all" ? [fields.title, fields.artist, fields.author, song.key, ...song.slides.map((slide) => slide.body)].join(" ") : fields[searchScope] || "";
+    const fields = { title: song.title, artist: song.artist, author: song.author, key: song.key, lyrics: song.slides.map((slide) => slide.body).join(" ") };
+    const haystack = searchScope === "all" ? [fields.title, fields.artist, fields.author, fields.key, fields.lyrics].join(" ") : fields[searchScope] || "";
     return haystack.toLocaleLowerCase("es").includes(q);
   });
 
   app.innerHTML = `<div class="shell">
     <header class="topbar">
-      <div class="brand"><div class="brand-mark">P</div><div class="brand-name">Proyecta<span class="brand-caption">PRESENTACIONES</span></div></div>
+      <a class="brand" href="#inicio" aria-label="Proyecta, inicio"><div class="brand-mark" aria-hidden="true">P</div><div class="brand-name">Proyecta<span class="brand-caption">PRESENTACIONES</span></div></a>
       <nav class="top-nav" aria-label="Secciones principales">
         <button data-action="tab-library" class="${workspace === "library" ? "active" : ""}">Biblioteca</button>
         <button data-action="tab-bible" class="${workspace === "bible" ? "active" : ""}">Biblia</button><button data-action="tab-reports" class="${workspace === "reports" ? "active" : ""}">Informes</button><button data-action="tab-service" class="${workspace === "service" ? "active" : ""}">Servicio <span class="service-kind">${state.service.length}</span></button>
       </nav>
       <div class="top-actions" aria-label="Acciones principales">
-        <span class="pill local-status">Local · sin Internet</span>
+        ${demoMode ? `<span class="pill demo-status" role="status">DEMO · guardado en este navegador</span>` : `<span class="pill local-status">Local · sin Internet</span>`}
         <button class="btn ${projectorOpen ? "projection-open" : ""}" data-action="toggle-projector" aria-pressed="${projectorOpen}" title="Abrir o cerrar la ventana de proyección">${projectorOpen ? "Cerrar proyección" : "Abrir proyección"}</button>
         <button class="btn" data-action="open-service">Abrir servicio</button>
         <button class="btn primary" data-action="save-service">Guardar servicio</button>
@@ -327,7 +380,7 @@ function renderOperator() {
       <main class="main-area ${workspace === "service" ? "service-main" : ""}">${workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService()}</main>
       ${renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide)}
     </div>
-    <footer class="statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin conexión a Internet</span><span>${state.songs.length} canciones · ${state.service.length} elementos</span></footer>
+    <footer class="statusbar"><span><i class="status-dot"></i>${demoMode ? "Demo sin conexión · Guardado en este navegador" : "Guardado local en este PC · Sin conexión a Internet"}</span><span>${state.songs.length} canciones · ${state.service.length} elementos</span></footer>
   </div>`;
 }
 
@@ -358,8 +411,8 @@ function renderLibrary(songs) {
     <div class="song-meta"><div class="song-title">${esc(song.title)}</div><div class="song-author">${song.artist ? `Artista: ${esc(song.artist)}` : "Artista sin indicar"}${song.author ? ` · Autor: ${esc(song.author)}` : ""}${song.key ? ` · ${esc(song.key)}` : ""}${song.bpm ? ` · ${esc(song.bpm)} BPM` : ""} · ${song.slides.length} diapositivas</div><div class="song-snippet">${esc(song.slides[0]?.body || "Sin letra")}</div></div>
     <div class="card-actions"><button class="small-btn" data-action="edit-song" data-id="${song.id}">Editar</button><button class="small-btn primary" data-action="add-song" data-id="${song.id}">+ Servicio</button><button class="small-btn" data-action="delete-song" data-id="${song.id}">Eliminar</button></div>
   </article>`).join("") : `<div class="empty"><strong>${state.songs.length ? "No hay resultados" : "Tu biblioteca está vacía"}</strong>${state.songs.length ? "Prueba otra búsqueda." : "Crea una canción para empezar a preparar el servicio."}</div>`;
-  return `<div class="heading-row"><div><h1>Biblioteca</h1><div class="subheading">Busca por título, artista, autor o letra y añade canciones al servicio.</div></div><button class="btn primary" data-action="new-song">+ Nueva canción</button><details class="library-tools"><summary class="btn">Importar</summary><div><button class="btn" data-action="import-songbook">Importar cancionero JSON</button><button class="btn" data-action="add-demo-song">Cargar demo</button></div></details></div>
-    <div class="library-toolbar"><div class="search-row"><label class="visually-hidden" for="song-search">Buscar canciones</label><input id="song-search" class="field" aria-label="Buscar canciones por título, artista, autor o letra" placeholder="Buscar por título, artista, autor o letra" value="${esc(search)}" /><button class="small-btn" data-action="clear-search" ${search ? "" : "disabled"}>Borrar</button><select id="search-scope" class="field" aria-label="Buscar dentro de"><option value="all" ${searchScope === "all" ? "selected" : ""}>Todos los campos</option><option value="title" ${searchScope === "title" ? "selected" : ""}>Título</option><option value="artist" ${searchScope === "artist" ? "selected" : ""}>Artista</option><option value="author" ${searchScope === "author" ? "selected" : ""}>Autor</option><option value="lyrics" ${searchScope === "lyrics" ? "selected" : ""}>Letra</option></select></div><div class="library-list-tools"><span class="result-count" aria-live="polite">${songs.length} de ${state.songs.length} canciones</span><button class="small-btn" data-action="toggle-library-density" aria-pressed="${compactLibrary}" title="Cambiar densidad de la lista">${compactLibrary ? "Vista cómoda" : "Vista compacta"}</button></div></div><section class="song-list ${compactLibrary ? "is-compact" : ""}" aria-label="Canciones de la biblioteca">${list}</section>`;
+  return `<div class="heading-row"><div><h1>Biblioteca</h1><div class="subheading">Busca por título, artista, autor, tonalidad o letra y añade canciones al servicio.</div></div><button class="btn primary" data-action="new-song">+ Nueva canción</button><details class="library-tools"><summary class="btn">Importar</summary><div><button class="btn" data-action="import-songbook">Importar cancionero JSON</button><button class="btn" data-action="add-demo-song">Cargar demo</button></div></details></div>
+    <div class="library-toolbar"><div class="search-row"><label class="visually-hidden" for="song-search">Buscar canciones</label><input id="song-search" class="field" aria-label="Buscar canciones por título, artista, autor, tonalidad o letra" placeholder="Buscar por título, artista, autor, tonalidad o letra" value="${esc(search)}" /><button class="small-btn" data-action="clear-search" ${search ? "" : "disabled"}>Borrar</button><select id="search-scope" class="field" aria-label="Buscar dentro de"><option value="all" ${searchScope === "all" ? "selected" : ""}>Todos los campos</option><option value="title" ${searchScope === "title" ? "selected" : ""}>Título</option><option value="artist" ${searchScope === "artist" ? "selected" : ""}>Artista</option><option value="author" ${searchScope === "author" ? "selected" : ""}>Autor</option><option value="key" ${searchScope === "key" ? "selected" : ""}>Tonalidad</option><option value="lyrics" ${searchScope === "lyrics" ? "selected" : ""}>Letra</option></select></div><div class="library-list-tools"><span class="result-count" aria-live="polite">${songs.length} de ${state.songs.length} canciones</span><button class="small-btn" data-action="toggle-library-density" aria-pressed="${compactLibrary}" title="Cambiar densidad de la lista">${compactLibrary ? "Vista cómoda" : "Vista compacta"}</button></div></div><section class="song-list ${compactLibrary ? "is-compact" : ""}" aria-label="Canciones de la biblioteca">${list}</section>`;
 }
 function renderService() {
   const entries = state.service.map((entry, index) => {
@@ -391,8 +444,24 @@ function showServiceMetadataEditor() {
 async function showThemeEditor() {
   const fonts = await loadInstalledFonts();
   const theme = state.theme || { backgroundColor: "#050609", textColor: "#ffffff", fontFamily: "Segoe UI", fontSizePx: 64, alignment: "center" };
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
-  overlay.querySelector("#theme-size").addEventListener("input", (event) => { overlay.querySelector("#theme-size-label").textContent = `${event.target.value}px`; });
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="form-row"><label>Vista previa en el proyector</label><div class="projection-preview" id="projection-preview" aria-label="Vista previa de la tipografía y colores del proyector">Tu palabra guía cada paso</div></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
+  const previewTheme = () => {
+    const sample = overlay.querySelector("#projection-preview");
+    sample.style.backgroundColor = overlay.querySelector("#theme-background").value;
+    sample.style.color = overlay.querySelector("#theme-text").value;
+    sample.style.fontFamily = `${JSON.stringify(overlay.querySelector("#theme-font").value)}, system-ui, sans-serif`;
+    sample.style.fontSize = `${Number(overlay.querySelector("#theme-size").value)}px`;
+    sample.style.textAlign = overlay.querySelector("#theme-align").value;
+  };
+  overlay.querySelectorAll("#theme-background, #theme-text, #theme-font, #theme-align").forEach((field) => {
+    field.addEventListener("input", previewTheme);
+    field.addEventListener("change", previewTheme);
+  });
+  overlay.querySelector("#theme-size").addEventListener("input", (event) => {
+    overlay.querySelector("#theme-size-label").textContent = `${event.target.value}px`;
+    previewTheme();
+  });
+  previewTheme();
   overlay.querySelector("#save-theme").addEventListener("click", async () => {
     await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: overlay.querySelector("#theme-font").value, fontSizePx: Number(overlay.querySelector("#theme-size").value), alignment: overlay.querySelector("#theme-align").value } });
     overlay.innerHTML = "";
@@ -524,8 +593,28 @@ function showNotesEditor(entry) {
   });
 }
 
-function closeModal(event) { if (event.target.closest("[data-modal-cancel]")) overlay.innerHTML = ""; }
+function closeModal(event) {
+  if (event.target.closest("[data-modal-cancel]")) overlay.innerHTML = "";
+}
 overlay.addEventListener("click", closeModal);
+overlay.addEventListener("keydown", (event) => {
+  if (!activeDialog) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    const cancel = activeDialog.querySelector("[data-modal-cancel], #cancel-ui-theme");
+    if (cancel) cancel.click();
+    else overlay.innerHTML = "";
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const focusable = [...activeDialog.querySelectorAll('input:not([type="hidden"]), textarea, select, button, [tabindex]:not([tabindex="-1"])')]
+    .filter((element) => !element.disabled && element.getClientRects().length);
+  if (!focusable.length) { event.preventDefault(); return; }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+});
 overlay.addEventListener("click", (event) => {
   const copyButton = event.target.closest("[data-copy-url]");
   if (copyButton) copyLanUrl(copyButton);
@@ -597,10 +686,10 @@ document.addEventListener("click", async (event) => {
       case "tab-reports": workspace = "reports"; render(); break;
       case "tab-bible": workspace = "bible"; render(); break;
       case "new-song": showSongEditor(); break;
-      case "import-bible": workspace = "bible"; await call("import_bible_module"); render(); break;
-      case "add-bible-passage": { const moduleId = document.querySelector("#bible-module")?.value; const reference = document.querySelector("#bible-reference")?.value || ""; await call("add_bible_passage", { moduleId, reference }); workspace = "service"; render(); break; }
-      case "import-songbook": { if (!confirm("Se añadirán las canciones del JSON a la biblioteca; no se borrará ni reemplazará ninguna. ¿Continuar?")) break; const result = await call("import_songbook_json"); if (result) notify("Importación terminada: " + result.imported + " nuevas; " + result.skipped + " duplicadas omitidas."); break; }
-      case "add-demo-song": await call("add_demo_song"); notify("Demo song ready"); break;
+      case "import-bible": workspace = "bible"; render(); if (demoMode) notify("Importa un módulo bíblico JSON desde la app de escritorio."); else await call("import_bible_module"); break;
+      case "add-bible-passage": { if (demoMode) { notify("Las lecturas offline requieren un módulo bíblico importado en escritorio."); break; } const moduleId = document.querySelector("#bible-module")?.value; const reference = document.querySelector("#bible-reference")?.value || ""; await call("add_bible_passage", { moduleId, reference }); workspace = "service"; render(); break; }
+      case "import-songbook": { if (demoMode) { notify("La importación de cancioneros JSON requiere la app de escritorio."); break; } if (!confirm("Se añadirán las canciones del JSON a la biblioteca; no se borrará ni reemplazará ninguna. ¿Continuar?")) break; const result = await call("import_songbook_json"); if (result) notify("Importación terminada: " + result.imported + " nuevas; " + result.skipped + " duplicadas omitidas."); break; }
+      case "add-demo-song": await call("add_demo_song"); notify("Canción de ejemplo añadida a la biblioteca"); break;
       case "edit-song": showSongEditor(state.songs.find((song) => song.id === id)); break;
       case "delete-song": if (confirm("¿Eliminar esta canción de la biblioteca? Los servicios ya preparados conservarán su copia.")) await call("delete_song", { id }); break;
       case "add-song": await call("add_song_to_service", { id }); workspace = "service"; render(); break;
@@ -625,8 +714,8 @@ document.addEventListener("click", async (event) => {
         }
         break;
       }
-      case "add-image": await call("add_image_to_service"); workspace = "service"; render(); break;
-      case "add-media": await call("add_media_to_service"); workspace = "service"; render(); break;
+      case "add-image": if (demoMode) { notify("La selección de imágenes del disco requiere la app de escritorio."); break; } await call("add_image_to_service"); workspace = "service"; render(); break;
+      case "add-media": if (demoMode) { notify("La selección de audio y vídeo del disco requiere la app de escritorio."); break; } await call("add_media_to_service"); workspace = "service"; render(); break;
       case "set-entry-background": await call("set_service_background", { id }); break;
       case "clear-entry-background": await call("clear_service_background", { id }); break;
       case "set-slide-background": await call("set_slide_background", { id, slideIndex: Number(button.dataset.index) }); break;
@@ -643,6 +732,7 @@ document.addEventListener("click", async (event) => {
       case "toggle-projector": projectorOpen = await call("toggle_projector"); render(); break;
       case "open-stage": await openStageWindow(); break;
       case "lan-toggle":
+        if (demoMode) { notify("El servidor LAN y los QR requieren la app de escritorio."); break; }
         if (lanInfo.running) { showLanLinks(); break; }
         lanInfo = await call("start_lan");
         render();
@@ -654,8 +744,8 @@ document.addEventListener("click", async (event) => {
         render();
         notify("Control LAN detenido");
         break;
-      case "save-service": { const path = await call("save_service_as"); if (path) notify(`Servicio guardado: ${path}`); break; }
-      case "open-service": { const loaded = await call("open_service_dialog"); if (loaded) workspace = "service"; render(); break; }
+      case "save-service": { if (demoMode) { notify("Los cambios se guardan en este navegador; exportar .lumen requiere escritorio."); break; } const path = await call("save_service_as"); if (path) notify(`Servicio guardado: ${path}`); break; }
+      case "open-service": { if (demoMode) { notify("Abrir un archivo .lumen requiere la app de escritorio."); break; } const loaded = await call("open_service_dialog"); if (loaded) workspace = "service"; render(); break; }
       case "send-alert": showAlertEditor(); break;
       case "stage-cue": showAlertEditor("stage"); break;
       case "clear-alert": await call("clear_alert"); break;
@@ -676,8 +766,10 @@ async function start() {
   try {
     state = await call("get_snapshot");
     try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
-    await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); if (view === "operator") render(); });
-    await listen("engine-state", (event) => { state = event.payload; render(); });
+    if (listen) {
+      await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); if (view === "operator") render(); });
+      await listen("engine-state", (event) => { state = event.payload; render(); });
+    }
     render();
   } catch (error) {
     console.error("Proyecta startup failed", error);
