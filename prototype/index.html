@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#eef1f4" />
+  <meta name="description" content="Prototipo interactivo de Proyecta, control local de proyección para reuniones." />
+  <title>Proyecta · Control de servicio</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./app.js" defer></script>
+</head>
+<body class="theme-windows">
+  <div class="app-frame">
+    <header class="titlebar">
+      <div class="brand-mark" aria-hidden="true">P</div><strong>Proyecta</strong><span class="title-separator">/</span><span class="document-name">Servicio · Reunión del domingo</span>
+      <div class="title-actions"><span class="offline"><i></i> Sin conexión</span><button class="icon-button" aria-label="Minimizar" title="Minimizar">—</button><button class="icon-button" aria-label="Maximizar" title="Maximizar">□</button><button class="icon-button close-window" aria-label="Cerrar">×</button></div>
+    </header>
+    <div class="workspace">
+      <nav class="sidebar" aria-label="Navegación principal">
+        <div class="nav-group"><p class="nav-caption">OPERACIÓN</p>
+          <button class="nav-item active" data-nav="service"><span class="nav-symbol">▤</span>Servicio</button>
+          <button class="nav-item" data-modal="library"><span class="nav-symbol">⌕</span>Biblioteca <kbd>Ctrl K</kbd></button>
+        </div>
+        <div class="nav-group secondary-nav"><p class="nav-caption">HERRAMIENTAS</p>
+          <button class="nav-item" data-modal="bible"><span class="nav-symbol">◫</span>Biblia <span class="soon-tag">secundaria</span></button>
+          <button class="nav-item" data-modal="reports"><span class="nav-symbol">▥</span>Informes</button>
+        </div>
+        <div class="sidebar-spacer"></div>
+        <button class="nav-item lan-nav" data-modal="lan"><span class="nav-symbol">⌁</span><span>Control LAN</span><span class="status-dot"></span></button>
+        <div class="sidebar-foot"><div class="avatar">MR</div><div><strong>María R.</strong><span>Operadora local</span></div><button class="more-button" aria-label="Más opciones">···</button></div>
+      </nav>
+      <main class="main-content">
+        <div class="page-heading"><div><div class="eyebrow">PROTOTIPO INTERACTIVO · 6 DIC 2026 <span class="local-pill">DATOS DE DEMOSTRACIÓN</span></div><h1>Servicio de reunión</h1><p class="subheading">Prepara el orden y controla lo que se muestra en pantalla.</p></div><div class="heading-actions"><button class="button quiet" data-action="open-settings">Apariencia</button><button class="button quiet" data-action="send-alert">Aviso</button><button class="button outline" data-action="open-service">Abrir servicio</button><button class="button primary" data-action="add-item">＋ Añadir</button></div></div>
+        <div class="design-switcher" role="group" aria-label="Comparar conceptos visuales">
+          <span class="switch-label">Explorar dirección</span><button class="design-option selected" data-theme="windows"><span class="option-letter">A</span><span><strong>Windows moderno</strong><small>Familiar · claro</small></span></button>
+          <button class="design-option" data-theme="console"><span class="option-letter">B</span><span><strong>Consola de directo</strong><small>Densa · inmediata</small></span></button>
+          <button class="design-option" data-theme="minimal"><span class="option-letter">C</span><span><strong>Minimalista</strong><small>Esencial · espaciosa</small></span></button>
+          <span class="recommendation"><b>Recomendación</b> A · equilibrio para el uso diario</span>
+        </div>
+        <section class="alert-strip" id="alertStrip" hidden><span class="alert-glyph">!</span><div><strong id="alertText">Aviso de demostración</strong><small id="alertDestination">Se mostrará en directo</small></div><button class="alert-close" data-action="clear-alert" aria-label="Cerrar aviso">×</button></section>
+        <div class="work-area">
+          <section class="service-panel panel" aria-labelledby="serviceTitle">
+            <div class="panel-heading"><div><div class="section-overline">ORDEN DEL SERVICIO</div><h2 id="serviceTitle">Esta reunión <span class="count-badge" id="serviceCount">5</span></h2></div><button class="icon-button light" data-action="service-menu" aria-label="Opciones del servicio">···</button></div>
+            <div class="service-meta"><span class="meta-icon">◷</span><span>Domingo, 6 de diciembre de 2026</span><span class="meta-dot">·</span><span>10:30 a. m.</span><button class="text-button" data-action="rename-service">Editar</button></div>
+            <div class="item-toolbar"><button class="tool-button" data-action="add-item">＋ Añadir elemento</button><button class="tool-button" data-action="duplicate-item">▣ Repetir</button><span class="toolbar-spacer"></span><button class="icon-button light" data-action="move-up" title="Mover arriba" aria-label="Mover arriba">↑</button><button class="icon-button light" data-action="move-down" title="Mover abajo" aria-label="Mover abajo">↓</button></div>
+            <div class="service-list" id="serviceList" role="listbox" aria-label="Elementos ordenados del servicio"></div>
+            <div class="service-foot"><span id="runtimeLabel">Duración estimada · 24 min</span><button class="text-button" data-action="service-menu">Opciones del servicio</button></div>
+          </section>
+          <section class="slides-panel panel" aria-labelledby="slidesTitle">
+            <div class="panel-heading slide-heading"><div><div class="section-overline" id="slideKicker">ELEMENTO 1 DE 5 · CANCIÓN</div><h2 id="slidesTitle">Diapositivas <span class="count-badge" id="slideCount">4</span></h2></div><div class="slide-actions"><button class="icon-button light" data-action="edit-slide" title="Editar diapositiva" aria-label="Editar diapositiva">✎</button><button class="icon-button light" data-action="slide-menu" title="Opciones de diapositiva" aria-label="Opciones de diapositiva">···</button></div></div>
+            <div class="slide-instruction"><span>Selecciona para previsualizar</span><span class="keyboard-tip"><kbd>↑</kbd><kbd>↓</kbd> recorrer · <kbd>Enter</kbd> proyectar</span></div>
+            <div class="slides-grid" id="slidesGrid" role="listbox" aria-label="Diapositivas del elemento"></div>
+            <div class="slides-footer"><button class="text-button" data-action="add-slide">＋ Añadir diapositiva de texto</button><span>Arrastra para reordenar · <kbd>Enter</kbd> envía a directo</span></div>
+          </section>
+          <aside class="live-panel" aria-label="Vista previa y estado en directo">
+            <div class="live-card panel"><div class="live-head"><div><span class="live-label"><i></i> EN DIRECTO</span><strong id="liveTitle">Todavía no hay contenido</strong></div><button class="expand-button" data-action="toggle-projector" aria-label="Abrir proyección" title="Abrir proyección">⛶</button></div><div class="projector-surface" id="liveSurface"><div class="surface-empty"><span class="screen-symbol">▭</span><span>La salida está en espera</span><small>Selecciona una diapositiva y pulsa Proyectar</small></div></div><div class="live-foot"><span id="livePosition">Sin diapositiva en directo</span><button class="text-button" data-modal="stage">Vista de escenario ↗</button></div></div>
+            <div class="preview-card panel"><div class="preview-head"><div><span class="preview-label"><i></i> VISTA PREVIA</span><strong id="previewTitle">Abre un elemento para previsualizar</strong></div><span class="preview-lock">NO ESTÁ EN DIRECTO</span></div><div class="preview-surface" id="previewSurface"><span>Sin selección</span></div><div class="preview-foot"><span id="previewPosition">—</span><button class="button mini primary" data-action="go-live">Proyectar selección <kbd>Enter</kbd></button></div></div>
+            <div class="stage-peek panel"><div class="stage-peek-title"><span>VISTA DE ESCENARIO</span><button class="text-button" data-modal="stage">Abrir ↗</button></div><div class="stage-peek-content"><span class="stage-now">AHORA</span><strong id="stageNow">Esperando proyección</strong><span class="stage-next-label">SIGUIENTE</span><span id="stageNext">Selecciona una diapositiva</span></div></div>
+          </aside>
+        </div>
+        <footer class="control-dock" aria-label="Controles persistentes de proyección">
+          <div class="dock-state"><span class="projector-state" id="projectorState"><i></i><span>Proyección cerrada</span></span><button class="text-button" data-action="toggle-projector" id="projectorToggle">Abrir proyección</button></div>
+          <div class="dock-controls"><button class="button dock-button" data-action="prev-live" title="Diapositiva anterior (←)">← <span>Anterior</span></button><button class="button primary project-button" data-action="go-live">Proyectar</button><button class="button dock-button" data-action="next-live" title="Siguiente diapositiva (→)"><span>Siguiente</span> →</button><span class="dock-divider"></span><button class="button blackout-button" data-action="blank"><span class="blackout-icon">◐</span><span id="blackoutLabel">Pantalla negra</span></button></div>
+          <div class="dock-shortcuts"><button class="lan-shortcut" data-modal="lan"><span class="lan-glyph">⌁</span><span><strong>Control LAN</strong><small>Listo en red local</small></span><span class="shortcut-arrow">↗</span></button></div>
+        </footer>
+      </main>
+    </div>
+  </div>
+  <div id="overlay" class="overlay" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
