@@ -5,7 +5,7 @@ const listen = tauri?.event?.listen;
 const windowLabel = tauri?.window?.getCurrentWindow?.().label;
 const view = ["projector", "stage"].includes(windowLabel) ? windowLabel : (document.body.dataset.view || "operator");
 let state = null;
-let workspace = "library";
+let workspace = "service";
 let search = "";
 let toastTimer = null;
 let lanInfo = { running: false, port: null, controlUrls: [], stageUrls: [] };
@@ -37,6 +37,13 @@ const esc = (value = "") => String(value).replace(/[&<>"']/g, (c) => ({
 function entryById(id) { return state?.service?.find((entry) => entry.id === id); }
 function currentEntry(cursor) { return cursor ? entryById(cursor.entryId) : null; }
 function currentSlide(cursor) { return currentEntry(cursor)?.slides?.[cursor.slideIndex] || null; }
+function projectionStatus(entry, slide) {
+  if (!projectorOpen) return { label: "PROYECCIÓN CERRADA", state: "is-closed" };
+  if (state?.blankMode === "black") return { label: "PANTALLA NEGRA", state: "is-black" };
+  const mediaIsLive = entry && ["audio", "video"].includes(entry.kind);
+  if (!entry || (!slide && !mediaIsLive)) return { label: "EN ESPERA", state: "is-idle" };
+  return { label: "EN DIRECTO", state: "is-live" };
+}
 function chordChart(slide, fallback = "") {
   return String(slide?.chordsBody || fallback || "").split(/\r?\n/).map((line) => line.replace(/^\s*\/\/\s?/, "")).join("\n").trim();
 }
@@ -155,31 +162,28 @@ function panelBlock(id, content) {
   return `<section class="panel-block ${layoutEditing ? "is-draggable" : ""}" data-panel="${id}" ${layoutEditing ? 'draggable="true"' : ""}>${moveTools}${content}</section>`;
 }
 function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
+  const next = nextContent(state.live);
+  const status = projectionStatus(liveEntry, liveSlide);
   const blocks = {
-    preview: panelBlock("preview", `<div class="service-detail"><h3>Vista previa</h3><div class="live-canvas">${previewSlide ? `${imageMarkup(previewSlide.imagePath, "rail-image")}${esc(previewSlide.body)}` : "Selecciona una diapositiva"}</div><div class="live-title">${previewEntry ? esc(previewEntry.title) : ""}</div>${previewEntry ? `<button class="small-btn" data-action="${previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background"}" data-id="${previewEntry.id}" data-index="${state.preview.slideIndex}">${previewSlide?.imagePath ? "Quitar fondo de diapositiva" : "Fondo de diapositiva"}</button><button class="small-btn" data-action="stage-cue">Enviar indicación privada al escenario</button>` : ""}</div>`),
-    alerts: panelBlock("alerts", `<div class="service-detail"><h3>Avisos</h3><button class="btn" data-action="send-alert">+ Nuevo aviso</button>${state.alert ? `<button class="small-btn" data-action="clear-alert">Quitar aviso activo</button>` : ""}</div>`),
+    preview: panelBlock("preview", '<section class="v0-card preview-card"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA PREVIA</span><strong>' + (previewEntry ? esc(previewEntry.title) : "Sin selección") + '</strong></div><span class="v0-state">NO ESTÁ EN DIRECTO</span></div><div class="v0-canvas">' + (previewSlide ? imageMarkup(previewSlide.imagePath, "rail-image") + esc(previewSlide.body) : "Selecciona una diapositiva") + '</div><div class="v0-card-foot"><span>' + (previewSlide ? esc(previewSlide.label || ("Diapositiva " + (state.preview.slideIndex + 1))) : "") + '</span>' + (previewSlide ? '<button class="small-btn" data-action="go-live">Proyectar</button>' : "") + '</div>' + (previewEntry ? '<div class="v0-card-tools"><button class="small-btn" data-action="' + (previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background") + '" data-id="' + previewEntry.id + '" data-index="' + state.preview.slideIndex + '">' + (previewSlide?.imagePath ? "Quitar fondo" : "Fondo") + '</button><button class="small-btn" data-action="stage-cue">Indicación privada</button></div>' : "") + '</section>'),
+    alerts: panelBlock("alerts", '<section class="v0-card alerts-card"><div class="v0-card-head"><div><span class="v0-eyebrow">AVISOS</span><strong>' + (state.alert ? "Aviso activo" : "Sin avisos") + '</strong></div><button class="small-btn" data-action="send-alert">+ Nuevo</button></div>' + (state.alert ? '<div class="v0-alert-line"><span>' + esc(state.alert.text) + '</span><button class="small-btn alert-dismiss" data-action="clear-alert" aria-label="Quitar aviso activo">Quitar</button></div><small>Destino: ' + esc(state.alert.destination) + '</small>' : '<small>Los avisos aparecerán aquí y en el destino elegido.</small>') + '</section>')
   };
   const order = (layoutEditing ? panelOrderDraft : panelOrder).filter((id) => (layoutEditing ? panelVisibilityDraft : panelVisibility)[id]);
-  const liveLabel = liveSlide?.label ? ` · ${liveSlide.label}` : "";
-  const selectionLabel = previewSlide?.label ? ` · ${previewSlide.label}` : "";
-  return `<aside class="right-rail">
-    <section class="control-dock" aria-label="Controles de proyección">
-      <div class="dock-status"><span class="live-indicator ${liveSlide ? "" : "is-idle"}"><i></i> ${liveSlide ? "EN VIVO" : "EN ESPERA"}</span><strong aria-live="polite">${liveEntry ? `${esc(liveEntry.title)}${esc(liveLabel)}` : "Proyección en espera"}</strong><span class="dock-selection">Selección: ${previewEntry ? `${esc(previewEntry.title)}${esc(selectionLabel)}` : "ninguna"}</span></div>
-      <div class="dock-actions">
-        <button class="btn" data-action="prev-live" title="Diapositiva anterior (←)">← Anterior</button>
-        <button class="btn primary" data-action="go-live" ${previewSlide ? "" : "disabled"}>Proyectar selección</button>
-        <button class="btn" data-action="next-live" title="Siguiente diapositiva (→)">Siguiente →</button>
-        <button class="small-btn" data-action="blank">${state.blankMode === "black" ? "Restaurar pantalla" : "Pantalla negra"}</button>
-        <button class="small-btn ${projectorOpen ? "projection-open" : ""}" data-action="toggle-projector">${projectorOpen ? "Cerrar proyección" : "Abrir proyección"}</button>
-        <button class="small-btn" data-action="send-alert">Aviso</button>
-        ${state.alert ? `<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>` : ""}
-      </div>
-      <div class="shortcut-hint" aria-label="Atajos de teclado">Teclado: ← / → o Espacio para cambiar de diapositiva</div>
-    </section>
-    <details class="dock-more"><summary>Vista previa y opciones del panel</summary><div class="dock-extra">${panelEditTools()}${order.map((id) => blocks[id]).join("")}</div></details>
-  </aside>`;
+  const liveBody = state.blankMode === "black" ? "Pantalla negra" : liveSlide ? imageMarkup(liveSlide.imagePath, "rail-image") + esc(liveSlide.body) : "La salida está en espera";
+  return '<aside class="right-rail v0-live-rail" aria-label="Estado y vistas de proyección">' +
+    '<section class="v0-card live-card"><div class="v0-card-head"><div><span class="v0-eyebrow"><i class="v0-live-dot ' + status.state + '"></i> ' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Proyección en espera") + '</strong></div><button class="small-btn" data-action="toggle-projector" aria-label="' + (projectorOpen ? "Cerrar" : "Abrir") + ' proyección">' + (projectorOpen ? "Cerrar" : "Abrir") + '</button></div><div class="v0-canvas is-live-canvas ' + (state.blankMode === "black" ? "is-black" : "") + '">' + liveBody + '</div><div class="v0-card-foot"><span>' + (liveEntry ? esc(liveEntry.title) : "Sin diapositiva en directo") + '</span><button class="text-button" data-action="open-stage">Vista de escenario</button></div></section>' +
+    order.map((id) => blocks[id]).join("") +
+    '<section class="v0-card stage-peek"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA DE ESCENARIO</span><strong>' + (liveEntry ? "AHORA · " + esc(liveEntry.title) : "Esperando proyección") + '</strong></div><button class="text-button" data-action="open-stage">Abrir</button></div><div class="v0-stage-next"><span>SIGUIENTE</span><strong>' + (next ? esc(next.title) : "Fin del servicio") + '</strong><small>' + (next ? esc(next.body) : "") + '</small></div></section>' +
+    '<div class="v0-panel-tools">' + panelEditTools() + '</div></aside>';
 }
-
+function renderControlDock(previewEntry, previewSlide, liveEntry) {
+  const liveSlide = currentSlide(state.live);
+  const status = projectionStatus(liveEntry, liveSlide);
+  return '<footer class="v0-control-dock" aria-label="Controles persistentes de proyección">' +
+    '<div class="v0-dock-status"><span class="live-indicator ' + status.state + '"><i></i>' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Sin proyección") + '</strong><span>' + (previewEntry ? "Selección: " + esc(previewEntry.title) + (previewSlide?.label ? " · " + esc(previewSlide.label) : "") : "Selecciona una diapositiva") + '</span></div>' +
+    '<div class="v0-dock-controls"><button class="btn" data-action="prev-live" title="Anterior (flecha izquierda)">← Anterior</button><button class="btn primary" data-action="go-live" ' + (previewSlide ? "" : "disabled") + '>Proyectar selección <kbd>Enter</kbd></button><button class="btn" data-action="next-live" title="Siguiente (flecha derecha)">Siguiente →</button><span class="v0-dock-divider"></span><button class="btn ' + (state.blankMode === "black" ? "is-selected" : "") + '" data-action="blank">' + (state.blankMode === "black" ? "Mostrar pantalla" : "Pantalla negra") + '</button><button class="btn ' + (projectorOpen ? "is-projector-open" : "") + '" data-action="toggle-projector">' + (projectorOpen ? "Cerrar proyección" : "Abrir proyección") + '</button></div>' +
+    '<div class="v0-dock-tools"><button class="small-btn" data-action="send-alert">Aviso</button>' + (state.alert ? '<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>' : "") + '<button class="small-btn" data-action="lan-toggle">' + (lanInfo.running ? "LAN · QR" : "Control LAN") + '</button><span class="v0-shortcut-hint">← / → · Espacio</span></div></footer>';
+}
 function notify(message) {
   let node = document.querySelector(".toast");
   if (!node) { node = document.createElement("div"); node.className = "toast"; node.setAttribute("role", "status"); node.setAttribute("aria-live", "polite"); document.body.append(node); }
@@ -302,33 +306,15 @@ function renderOperator() {
     const haystack = searchScope === "all" ? [fields.title, fields.artist, fields.author, song.key, ...song.slides.map((slide) => slide.body)].join(" ") : fields[searchScope] || "";
     return haystack.toLocaleLowerCase("es").includes(q);
   });
-
-  app.innerHTML = `<div class="shell">
-    <header class="topbar">
-      <div class="brand"><div class="brand-mark">P</div><div class="brand-name">Proyecta<span class="brand-caption">PRESENTACIONES</span></div></div>
-      <nav class="top-nav" aria-label="Secciones principales">
-        <button data-action="tab-library" class="${workspace === "library" ? "active" : ""}">Biblioteca</button>
-        <button data-action="tab-bible" class="${workspace === "bible" ? "active" : ""}">Biblia</button><button data-action="tab-reports" class="${workspace === "reports" ? "active" : ""}">Informes</button><button data-action="tab-service" class="${workspace === "service" ? "active" : ""}">Servicio <span class="service-kind">${state.service.length}</span></button>
-      </nav>
-      <div class="top-actions" aria-label="Acciones principales">
-        <span class="pill local-status">Local · sin Internet</span>
-        <button class="btn ${projectorOpen ? "projection-open" : ""}" data-action="toggle-projector" aria-pressed="${projectorOpen}" title="Abrir o cerrar la ventana de proyección">${projectorOpen ? "Cerrar proyección" : "Abrir proyección"}</button>
-        <button class="btn" data-action="open-service">Abrir servicio</button>
-        <button class="btn primary" data-action="save-service">Guardar servicio</button>
-        <button class="btn lan-access-button" data-action="lan-toggle">${lanInfo.running ? "LAN activa · Ver QR" : "Conectar por LAN"}</button>
-        <details class="top-tools"><summary class="btn">Más opciones</summary><div class="top-tools-menu">
-          <button class="btn" data-action="open-stage">Vista de escenario</button>
-          <button class="btn" data-action="edit-theme">Tema de proyección</button>
-          <button class="btn" data-action="edit-ui-theme">Apariencia</button>
-        </div></details>
-      </div>
-    </header>
-    <div class="workspace">
-      <main class="main-area ${workspace === "service" ? "service-main" : ""}">${workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService()}</main>
-      ${renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide)}
-    </div>
-    <footer class="statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin conexión a Internet</span><span>${state.songs.length} canciones · ${state.service.length} elementos</span></footer>
-  </div>`;
+  const page = workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService();
+  const active = (name) => workspace === name ? " active" : "";
+  app.innerHTML = '<div class="shell v0-shell">' +
+    '<header class="v0-titlebar"><div class="v0-brand"><div class="brand-mark">P</div><strong>Proyecta</strong><span class="v0-title-separator">/</span><span class="v0-document-name">' + esc(state.serviceName || "Servicio") + '</span></div><div class="v0-title-actions"><span class="v0-offline"><i></i> Sin conexión</span><button class="btn" data-action="open-service">Abrir</button><button class="btn primary" data-action="save-service">Guardar</button></div></header>' +
+    '<div class="v0-workspace"><nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service"><span>▤</span>Servicio</button><button class="v0-nav-item' + active("library") + '" data-action="tab-library"><span>♫</span>Biblioteca <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible"><span>▧</span>Biblia</button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports"><span>▥</span>Informes</button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item" data-action="lan-toggle"><span>⌁</span>Control LAN <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span>Vista de escenario</button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
+    '<main class="v0-main"><div class="v0-page ' + (workspace === "service" ? "v0-service-page" : "v0-content-page") + '">' + page + '</div></main>' +
+    renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) +
+    '</div>' + renderControlDock(previewEntry, previewSlide, liveEntry) +
+    '<footer class="v0-statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin Internet</span><span>' + state.songs.length + ' canciones · ' + state.service.length + ' elementos</span></footer></div>';
 }
 
 function renderBible() {
@@ -664,7 +650,15 @@ document.addEventListener("click", async (event) => {
 });
 
 window.addEventListener("keydown", async (event) => {
-  if (!["operator", "projector"].includes(view) || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (!["operator", "projector"].includes(view) || event.altKey) return;
+  if (view === "operator" && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    workspace = "library";
+    render();
+    document.querySelector("#song-search")?.focus();
+    return;
+  }
+  if (event.ctrlKey || event.metaKey) return;
   if (view === "operator" && layoutEditing) return;
   if (view === "operator" && (overlay.firstElementChild || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName))) return;
   if (view === "projector" && event.key === "Escape") { event.preventDefault(); await call("toggle_projector"); return; }
