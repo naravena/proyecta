@@ -9,7 +9,7 @@
 - `apps/api/tests/{runtime.test,hrana,authenticator,run}.mjs`, `tests/entry.ts`: nueve escenarios en workerd con libSQL sintético y autenticador ES256; wrapper/sonda exclusivamente de pruebas.
 - `database/migrations/0003_passkey_metadata.sql`: backup metadata passkeys y vínculo de dispositivo a identidad existente. Migrador anterior reutilizado.
 - `docs/API_SECURITY.md`: controles, ejecución, límites medidos y pendientes de despliegue. OpenAPI actualizado login/link; sync F4 reservado.
-- `.github/workflows/api.yml`: datos/contratos y Worker Linux/Windows independientes, frozen y dry-run; sin secretos/deploy. F2 CI PASS, F3 CI pendiente del push (véase STATUS).
+- `.github/workflows/api.yml`: datos/contratos y Worker Linux/Windows independientes, frozen y dry-run; sin secretos/deploy. F2/F3 CI PASS, incluida regresión Core Windows y Ensayo/UI/Android unsigned en `288b450` (enlaces en STATUS).
 
 ## F2 — Datos y contratos (arquitectura 1.1)
 
