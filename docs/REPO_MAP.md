@@ -1,13 +1,13 @@
 # Mapa de repositorio
 
-## F1 — Núcleo/persistencia actuales
+## F1 — Núcleo/persistencia actuales (CI validada en cb9e8f4)
 
 - `crates/core-engine/src/rehearsal.rs`: transposición, ChordPro, biblioteca y repertorios recuperados de `77ca5dd`; reglas de canción reutilizadas por Desktop/Ensayo sin agregado de proyección en música.
 - `Cargo.toml`/`Cargo.lock`: core único local para todos los consumidores; sin dependencia Git del core.
 - `crates/songbook-store/src/legacy.rs`: migración local Desktop, backup inmutable y marcador transaccional; `src/lib.rs` reutiliza lectura SQLite común. Formatos Ensayo preservados.
 - `apps/desktop/src-tauri/src/persistence.rs`: puente SQLite musical/JSON producción; rutas existentes conservadas, pendientes recuperables, sin aplicar ediciones de biblioteca al servicio activo.
 - `docs/SQLITE_MIGRATION.md`: invariantes, pruebas, recuperación/rollback y evaluación WASM bloqueada por target ausente.
-- F0 verificada con CI en `aa3c6f6`. Los apartados siguientes son registros de fases anteriores: el core Git temporal ya fue sustituido.
+- F0 verificada con CI en `aa3c6f6`; F1 con CI Windows/UI/Android sin firma en `cb9e8f4`. Solo firma de distribución y validación WASM pendientes. Los apartados siguientes son registros de fases anteriores: el core Git temporal ya fue sustituido.
 
 
 ## Estructura integrada F0

@@ -1,11 +1,11 @@
 # Estado de integración
 
-F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 implementada y en validación final; F2+ fuera de alcance. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
+F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 validada en consumidores nativos, con evaluación WASM bloqueada documentada; F2+ no ejecutadas. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
 
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
 Hallazgos: falta rehearsal.rs en main Desktop; Desktop JSON, Ensayo SQLite; sync solo canciones, token Turso local y actor dispositivo, repertorios solo locales aunque tablas existen; web depende de Tauri; LAN HTTP y QR existentes.
 Bloqueos/validaciones: esquema real Turso, firma APK, compatibilidad WASM, límites Workers, Safari físico, reglas de autoaprobación/arreglos y purga histórica. No secretos en documentación.
-Siguiente acción: verificar CI de F1 y cerrar el hilo sin avanzar a F2. Los registros anteriores se conservan como históricos.
+Siguiente acción: recuperar la clave original antes de distribuir APK y validar WASM cuando se disponga del target/entorno browser. Hilo cerrado sin avanzar a F2; registros anteriores históricos.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
 ## 2026-12-09 — F0 iniciada, bloqueada antes de importar
@@ -84,3 +84,12 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Pruebas locales: core 15 PASS; workspace 39 PASS, libSQL local separado 2 PASS, fmt y Clippy all-targets estricto PASS. Tests nuevos: migración/rollback/reintento/corrupción/backup/conflicto/instalación nueva y regresión de directo/preview/blank/servicio completo; fallo de confirmación con pendiente y retry; otra conexión no es sobrescrita al navegar y una edición obsoleta falla sin perder cambios guardados. Ambos productos compilan en Windows; warning PDB preexistente documentado en F0. CI final al cierre.
 - WASM: prueba real bloqueada por target ausente (E0463), sin instalar componentes nuevos. Core Android `cargo check` PASS. No se declara paridad/ejecución WASM; falta validar target y bindings UUID/entorno browser en la fase correspondiente. No se duplica lógica JS.
 - Firma APK original sigue pendiente solo para distribución; Turso sin consultar/modificar. F2 no ejecutada. Commit previsto: `refactor(core): unify music domain and local persistence`.
+
+## F1 — Cierre verificado
+
+- Código: `cb9e8f4` (`refactor(core): unify music domain and local persistence`). CI: [Windows 48338122740](https://github.com/naravena/proyecta/actions/runs/48338122740) PASS; [Ensayo 48338122784](https://github.com/naravena/proyecta/actions/runs/48338122784) PASS, dominio/UI/SQL/Bun frozen y Android ARM64 unsigned. Sin publicación de APK.
+- Resultado final local: 39 tests workspace PASS, 2 tests libSQL local separados PASS, fmt/Clippy estrictos PASS, build Desktop/Ensayo Windows PASS y core Android check PASS. Historia Ensayo sigue siendo ancestro; árbol de dominio sin Tauri/SQLite/Turso y un único core local.
+- No se declara WASM compilado ni ejecutado: E0463 por target ausente. No se instaló un nuevo target ni se creó alternativa JS. Firma original pendiente solo para distribución. Warning PDB mobile preexistente no bloquea compilación; no se cambiaron nombres/identidad para ocultarlo.
+- Validación del editor no devolvió resultados en este ejecutor; Cargo/fmt/Clippy y CI son la evidencia registrada. No se rebajaron pruebas ni controles.
+- Documentación de cierre: `docs/STATUS.md`, `docs/REPO_MAP.md`, `docs/SQLITE_MIGRATION.md`. No cambios de código tras el CI de `cb9e8f4`; el commit de cierre es solo documental y los filtros de CI no requieren repetir compilaciones por ese cambio.
+- Pendientes de distribución/web: clave APK y validación WASM. No se consultó/modificó Turso, no se archivó Ensayo, no se hizo force push ni merge a main. F2 no ejecutada.
