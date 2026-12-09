@@ -1,6 +1,13 @@
 # Mapa de repositorio
 
-## H3 — F4.1 en curso, base F2/F3 integrada en 9814c25
+## H3 — motor F4.1 opt-in
+
+- `apps/api/src/sync/{operations,read}.ts`: acciones transaccionales/replay y feed/snapshot con autorización vigente, cursores MAC y límites.
+- `crates/turso-sync/src/api.rs`: HTTPS WebPKI/timeout/bounds sin redirects; validación y fixtures compartidas. `crates/songbook-store/src/api.rs`: borradores/cola/caches/cursor/staging atómicos y lifecycle Open/Save/Reconnect/ForegroundTick. UI y activación de perfiles quedan para F5.
+- `contracts/fixtures/songs.json`, esquema sync y `tools/turso/generate-sync-contract.mjs`: paridad Rust/workerd y OpenAPI 3.0 generado reproduciblemente.
+- `.github/scripts/{scope,retry_maven,test_validation}.py`: selección por dependencias y retries Maven restringidos.
+
+## Histórico — comienzo F4.1, base F2/F3 integrada en 9814c25
 
 - `crates/turso-sync/src/reconciliation.rs`: merge de tres versiones conservador, gate single-flight y cálculo de jitter; pruebas nativas. No contiene lógica musical duplicada ni transporte HTTPS todavía.
 - `crates/songbook-store/src/cloud.rs`: rebase compatible atómico con biblioteca/base/versión/cola; prueba rollback/replay. El transporte heredado permanece.

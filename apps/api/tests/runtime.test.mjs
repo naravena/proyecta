@@ -49,7 +49,7 @@ test('workerd: one-time bootstrap, explicit step-up, profile, secret-free errors
     const denied=await s.request('/profile','GET',secret());assert.equal(denied.status,401);assert.deepEqual(Object.keys(denied.body).sort(),['code','requestId']);assert.equal(denied.headers.get('cache-control'),'no-store');
     assert.equal((await s.request('/profile','GET',a.session,undefined,{'X-Proyecta-Test-Origin':'https://evil.test'})).status,403);
     assert.equal((await s.request('/profile','GET',a.session,undefined,{Cookie:'session='+a.session})).status,400);
-    assert.equal((await s.request('/sync/changes','GET',a.session)).status,404);
+    assert.equal((await s.request('/sync/changes','GET',a.session)).status,409);
     assert.equal((await s.request('/sessions/current','DELETE',a.session)).status,200);
     assert.equal((await s.request('/profile','GET',a.session)).status,401);
     const login=await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password,deviceLabel:'New device'});assert.equal(login.status,200,JSON.stringify(login.body));
@@ -273,4 +273,66 @@ test('workerd: API writes reuse operation registry; lost-response retry binds ac
     assert.equal((await s.request('/sessions/current','DELETE',a.session)).status,200);
     assert.equal((await s.request('/bands','POST',a.session,{name:'Idempotent'},headers)).status,401);
   }finally{await s.close();}
+});
+
+function proposal(songId=crypto.randomUUID()){
+  return {id:crypto.randomUUID(),action:'song.propose',entityId:crypto.randomUUID(),baseVersion:0,document:{baseRevision:null,song:{id:songId,title:'Synthetic',author:'Test',slides:[{id:crypto.randomUUID(),body:'Text',imagePath:null,label:'',chordsBody:''}],chords:''}}};
+}
+async function operations(s,a,ops){return s.request('/sync/operations','POST',a.session,{operations:ops});}
+
+test('workerd sync: transactional batches, concurrent replay, lost responses and authorization before replay',async()=>{
+  const s=await setup();try{
+    const a=await s.owner(),op=proposal();
+    const results=await Promise.all([operations(s,a,[op]),operations(s,a,[op])]);
+    assert(results.every(r=>r.status===200),JSON.stringify(results));assert.deepEqual(results[0].body,results[1].body);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_proposals')).rows[0].n,1);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM sync_changes')).rows[0].n,1);
+    assert.equal((await operations(s,a,[{...op,document:{...op.document,song:{...op.document.song,title:'Different'}}}])).status,409);
+    const one=proposal(),invalid={...proposal(),action:'song.upsert'};
+    assert.equal((await operations(s,a,[one,invalid])).status,400);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_proposals')).rows[0].n,1);
+    s.g.failAudit(true);assert.equal((await operations(s,a,[one])).status,500);s.g.failAudit(false);
+    assert.equal((await operations(s,a,[one])).status,200);
+    const member=(await accept(s,await invite(s,a))).body,own=proposal();
+    assert.equal((await operations(s,member,[own])).status,200);
+    await s.g.db.execute({sql:'UPDATE workspace_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=?',args:[new Date().toISOString(),a.workspaceId,member.userId]});
+    assert.equal((await operations(s,member,[own])).status,401);
+  }finally{await s.close();}
+});
+
+test('workerd sync: consistent snapshot, cursor scope isolation, tampering and newly granted visibility',async()=>{
+  const s=await setup();try{
+    const a=await s.owner(),b=await band(s,a),member=(await accept(s,await invite(s,a))).body;
+    const initial=await s.request('/sync/snapshot','GET',a.session);assert.equal(initial.status,200);assert(initial.body.complete);
+    const op=proposal();assert.equal((await operations(s,a,[op])).status,200);
+    const delta=await s.request('/sync/changes?cursor='+encodeURIComponent(initial.body.cursor),'GET',a.session);assert.equal(delta.status,200);assert.equal(delta.body.documents.length,1);
+    assert.equal(delta.body.documents[0].entityType,'proposal');
+    assert.equal((await s.request('/sync/changes?cursor='+encodeURIComponent(delta.body.cursor)+'x','GET',a.session)).status,409);
+    assert.equal((await s.request('/sync/changes?cursor='+encodeURIComponent(delta.body.cursor),'GET',member.session)).status,409);
+    assert.equal((await s.request('/sync/snapshot?bandId='+b,'GET',member.session)).status,403);
+    const old=(await s.request('/sync/snapshot','GET',member.session)).body.cursor;
+    assert.equal((await s.request(`/bands/${b}/members`,'POST',a.session,{userId:member.userId})).status,200);
+    assert.equal((await s.request('/sync/changes?cursor='+encodeURIComponent(old),'GET',member.session)).body.code,'CURSOR_RESET');
+    assert.equal((await s.request('/sync/snapshot?bandId='+b,'GET',member.session)).status,200);
+    const second=await setup();try{const other=await second.owner();assert.equal((await second.request('/sync/changes?cursor='+encodeURIComponent(delta.body.cursor),'GET',other.session)).status,409);}finally{await second.close();}
+  }finally{await s.close();}
+});
+
+test('workerd: shared Rust/TS song boundary fixtures',async()=>{
+ const s=await setup();try{
+  const fixtures=JSON.parse(await readFile(new URL('../../../contracts/fixtures/songs.json',import.meta.url),'utf8'));
+  for(const f of fixtures){const r=await(await s.mf.getWorker()).fetch('https://local.test/__validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f.song)});assert.equal((await r.json()).valid,f.valid,f.name);}
+ }finally{await s.close();}
+});
+
+test('workerd sync: page watermark rejects mixed snapshots, no proposal data crosses bands',async()=>{
+ const s=await setup();try{
+  const a=await s.owner();
+  for(let n=0;n<6;n++){const batch=Array.from({length:20},()=>proposal());assert.equal((await operations(s,a,batch)).status,200);}
+  const first=await s.request('/sync/snapshot','GET',a.session);assert.equal(first.body.complete,false);assert.equal(first.body.documents.length,100);
+  assert.equal((await operations(s,a,[proposal()])).status,200);
+  assert.equal((await s.request('/sync/snapshot?cursor='+encodeURIComponent(first.body.cursor),'GET',a.session)).body.code,'CURSOR_RESET');
+  const restart=await s.request('/sync/snapshot','GET',a.session);
+  const last=await s.request('/sync/snapshot?cursor='+encodeURIComponent(restart.body.cursor),'GET',a.session);assert.equal(last.status,200);assert.equal(last.body.complete,true);assert.equal(last.body.documents.length,21);
+ }finally{await s.close();}
 });

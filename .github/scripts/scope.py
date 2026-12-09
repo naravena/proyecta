@@ -5,7 +5,7 @@ import subprocess
 
 
 def classify(paths, full):
-    native = any(p.startswith(('crates/', 'apps/desktop/src-tauri/', 'apps/ensayo/src-tauri/')) or p in ('Cargo.toml', 'Cargo.lock') for p in paths)
+    native = any(p.startswith(('crates/', 'contracts/fixtures/', 'apps/desktop/src-tauri/', 'apps/ensayo/src-tauri/')) or p in ('Cargo.toml', 'Cargo.lock') for p in paths)
     ui = any(p.startswith(('apps/desktop/web/', 'apps/ensayo/web/', 'apps/ensayo/tests/')) or p in ('bun.lock', 'package.json') for p in paths)
     config = any(p.startswith('.github/') for p in paths)
     android = full or any(p.startswith(('apps/ensayo/src-tauri/gen/android/', 'apps/ensayo/scripts/')) or p == 'apps/ensayo/src-tauri/tauri.conf.json' for p in paths)

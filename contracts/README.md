@@ -8,13 +8,15 @@ Bearer opaco aleatorio de 256 bits, hash SHA-256 en servidor; nunca PIN ni token
 
 `users` conserva perfil global; `workspace_members` conserva vínculo a `people` y roles heredados (`editor`/`viewer` son miembros sin autoridad administrativa). `workspace_owners` identifica propietario sin cambiar enum ni IDs anteriores; no se asigna automáticamente propietario a bases heredadas. Cada banda tiene miembros ordinarios/directores protegidos. Miembro no nombra directores ni elimina responsables protegidos; publicar nunca concede permiso para modificar tonos globales.
 
-## Sincronización (contrato, transporte reservado para F4)
+## Sincronización HTTPS F4.1 (opt-in)
 
 `sync-operation-v1.json` no acepta actor del cliente. Servidor deriva actor/iglesia/banda desde sesión y ruta autorizada. Canonicalizar solicitud validada y calcular SHA-256; mismo UUID exige actor y hash idénticos o 409. Resultado, revisión, auditoría y feed se confirman juntos. Reintento devuelve resultado persistido sin duplicar efectos; autorizar también antes de devolver resultado repetido.
 
 Revisión base obligatoria; timestamps servidor no resuelven conflictos. Conflicto devuelve 409 y no elimina borrador local. Canción oficial solo cambia por aprobación explícita administrativa auditable, incluida autoaprobación. Una única variante oficial, sin arreglos por banda. Repertorio publicado fija revisión, orden, entradas UUID (permite repetir canción), tonos y revisiones musicales; no se aplica al directo activo. Purga exclusivamente propietario reforzado y solo sin referencias: revisiones/historial no se eliminan por cascada.
 
-Feed usa secuencia decimal como string para evitar pérdida de precisión JS. Cursor por iglesia, orden ascendente, página máxima 200, incluye tombstones. Cursor inválido u obsoleto devuelve `CONFLICT` y exige snapshot coherente/reanudable, nunca vaciar cola local. Sin retención/purga de feed en F2/F3. `sync_changes` existente se amplía preservando secuencias; no hay segundo feed ni transporte F4 implementado.
+Feed usa secuencia decimal como string para evitar pérdida de precisión JS. Cursor MAC por sujeto/iglesia/banda y versión de acceso, orden ascendente, página máxima 100 y 256 KiB, incluye tombstones. Snapshot keyset reiniciable si cambia el watermark entre páginas; no borra cola/borradores. Operaciones máximo 20 y 16 KiB por transacción. Cursor inválido u obsoleto devuelve `CONFLICT` y exige snapshot coherente/reanudable, nunca vaciar cola local. Sin retención/purga de feed en F2/F3. `sync_changes` existente se amplía preservando secuencias; no hay segundo feed. Mantener transporte antiguo hasta F5 validada.
+
+Generar esquema OpenAPI 3.0: `bun tools/turso/generate-sync-contract.mjs`; comprobar con `--check`. Esquema fuente JSON Schema específico por acción; invariantes adicionales y fixtures compartidas en Rust/TS.
 
 ## Migración y recuperación
 

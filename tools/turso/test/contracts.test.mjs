@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import SwaggerParser from '@apidevtools/swagger-parser';
+import {openapiSchema,generate} from '../generate-sync-contract.mjs';
 
 test('OpenAPI validates and reserves collaborative transport for F4', async()=>{
   const api=JSON.parse(await readFile(new URL('../../../contracts/openapi.yaml',import.meta.url),'utf8'));
@@ -14,7 +15,8 @@ test('OpenAPI validates and reserves collaborative transport for F4', async()=>{
     }
   }
   const sync=JSON.parse(await readFile(new URL('../../../contracts/schemas/sync-operation-v1.json',import.meta.url),'utf8'));
-  assert.deepEqual(sync.properties,api.components.schemas.Operation.properties);
+  await generate(true);
+  assert.deepEqual(openapiSchema(sync).properties,api.components.schemas.Operation.properties);
   assert.equal(sync.additionalProperties,false);
   assert(!('actor' in sync.properties));
   assert(sync.required.includes('baseVersion'));

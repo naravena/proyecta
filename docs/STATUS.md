@@ -8,6 +8,15 @@ Puertas externas de despliegue/distribución: esquema real Turso, firma APK, com
 Siguiente acción H3: continuar F4.1 sobre la base F2/F3 integrada; puertas externas de despliegue pendientes. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
+## 2026-12-09 — F4.1: motor HTTPS y recuperación opt-in
+
+- API `/sync/operations`, `/sync/snapshot`, `/sync/changes`: sobre seguridad/transacciones F3, acciones específicas (inicialmente song.propose), actor derivado, autorización antes de replay, hash canónico y resultado/auditoría/feed atómicos. Máximo 20 operaciones/16 KiB, páginas 100/256 KiB. No upsert oficial genérico.
+- Cursores MAC ligados a sujeto/iglesia/banda y fingerprint actual de membresías/roles/versiones. Snapshot keyset coherente con watermark fijo; cambio entre páginas devuelve CURSOR_RESET, nunca mezcla revisiones. Incluye datos heredados anteriores al feed. Acceso nuevo exige snapshot, revocado bloquea lectura/replay. El snapshot puede reiniciarse bajo escritura continua: política conservadora deliberada, no snapshot retenido ilimitado.
+- Cliente Rust HTTPS con WebPKI existente, sin redirects ni errores con secretos; timeout y respuesta acotados, sin interpretar tokens Turso como sesiones API. Store añade cola/borrador atómicos, cache por ámbito, staging/cursor persistidos y swap transaccional al completar snapshot. Reinicio conserva pendientes/borradores. ApiSync reutiliza gate/backoff y define triggers Open/Save/Reconnect/ForegroundTick a 30 s; solo foreground. Motor opt-in: integración de UI/perfiles y activación en productos siguen en F5, transporte antiguo intacto.
+- Contrato entidad/acción versionado, generador OpenAPI reproducible y 11 fixtures compartidas Rust/TS; invariantes musicales extraídas del core sin cambiar comportamiento ni duplicar transposición/ChordPro. CI incorpora dependencia transitiva fixtures→Rust.
+- Local PASS: Bun frozen; 19 datos/OpenAPI; 13 escenarios workerd (concurrencia/replay/rollback/revocación/aislamiento/visibilidad/paginación interrumpida/paridad); core 15, turso-sync 7, store 17; fmt; Clippy estricto de sync/store; bundle y Wrangler dry-run sin deploy. OpenAPI inicialmente rechazó nullable JSON Schema en 3.0.3: corregido con conversión reproducible y validación estricta, sin relajar pruebas.
+- CI pendiente tras push; no se cierra F4. Staging/mediciones remotas siguen sin ejecutar. Siguiente F4.2: decisiones explícitas, oficialización, papelera/restauración/purga segura sobre este motor.
+
 ## 2026-12-09 — H3: eficiencia y CI selectiva
 
 - Reglas permanentes concisas en AGENTS/DEV_ENVIRONMENT; sin instalar herramientas ni activar proxies/subagentes.
