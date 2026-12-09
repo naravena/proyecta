@@ -51,7 +51,7 @@ jobs:
     env:
       PROYECTA_ANDROID_VALIDATION: '1'
     steps:
-      - uses: actions/checkout@7
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
