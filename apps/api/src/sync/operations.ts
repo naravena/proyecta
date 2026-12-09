@@ -3,6 +3,7 @@ import type {Transaction} from '@libsql/client/web';
 import {authenticate,audit,row,statement,write,type Identity} from '../database';
 import {authorizeMusic} from '../permissions';
 import {body,ensure,id,digest} from '../security';
+import {songbook} from './songbook';
 
 export type Operation={id:string;action:string;entityId:string;baseVersion:number;document:Record<string,unknown>};
 export function object(value:unknown,keys:string[],optional:string[]=[]):Record<string,unknown>{
@@ -35,10 +36,15 @@ export async function feed(tx:Transaction,a:Identity,op:Operation,type:string,en
 }
 // Entity handlers are explicit. No arbitrary table, generic official upsert or client actor.
 export async function authorizeOperation(tx:Transaction,a:Identity,op:Operation){
-  ensure(op.action==='song.propose');await authorizeMusic(tx,a,'propose');
+  if(op.action==='song.propose'){await authorizeMusic(tx,a,'propose');return;}
+  if(['proposal.decide','song.trash','song.restore'].includes(op.action)){await authorizeMusic(tx,a,'approve');return;}
+  if(op.action==='song.purge'){await authorizeMusic(tx,a,'purge');return;}
+  ensure(false);
 }
-export async function applyOperation(tx:Transaction,a:Identity,op:Operation){
+export async function applyOperation(tx:Transaction,a:Identity,op:Operation):Promise<unknown>{
+  const handled=await songbook(tx,a,op);if(handled!==undefined)return handled;
   const d=object(op.document,['song','baseRevision']);const song=validateSong(d.song),songId=id(song.id);
+  ensure(!await row(tx,"SELECT 1 FROM sync_changes WHERE workspace_id=? AND entity_type='song' AND entity_id=? AND json_extract(document_json,'$.purged')=1 LIMIT 1",a.workspace,songId),409,'HISTORY_PROTECTED');
   const current=await row(tx,'SELECT * FROM songs WHERE workspace_id=? AND id=?',a.workspace,songId);
   ensure((current?Number(current.version):0)===op.baseVersion,409,'CONFLICT');
   ensure(!current || current.deleted_at===null,409,'CONFLICT');

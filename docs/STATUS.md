@@ -8,6 +8,13 @@ Puertas externas de despliegue/distribución: esquema real Turso, firma APK, com
 Siguiente acción H3: continuar F4.1 sobre la base F2/F3 integrada; puertas externas de despliegue pendientes. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
+## 2026-12-09 — F4.2: cancionero colaborativo del motor opt-in
+
+- Acciones explícitas proposal.decide y song.trash/restore/purge reutilizan authorizeMusic y transacción/replay/feed F4.1. Autoaprobación exige bandera explícita y auditoría diferenciada; decisión única inmutable; propuestas obsoletas no se aprueban. Rechazo/devolución conservan el contenido original; revisión nueva exige otra propuesta. Oficial solo cambia al aprobar.
+- Migración incremental 0004_restricted_song_purge: mantiene revisiones inmutables salvo purga transaccional de canción en papelera, propietario reforzado y sin referencias. Guard efímero transaccional, FK y auditoría; sin alterar migraciones aplicadas. Papelera indefinida, restauración versionada. Repertorios/revisiones publicadas/interpretaciones/propuestas basadas en revisión bloquean purga; no reutilizar UUID purgado. Feed/auditoría/propuestas inmutables se conservan: purga no promete borrado de copias históricas ni caches offline.
+- Local PASS: TS estricto, 19 datos/migración/OpenAPI y 14 escenarios workerd. Nuevo escenario prueba aprobación propia explícita/auditada, carrera con propuesta obsoleta, devolución, miembro sin permiso, trash/restore, purga con referencias denegada, rollback de purga por fallo auditoría, replay y no resurrección UUID. Generador corrige representación OpenAPI 3.0 de required vacío (sin debilitar esquema).
+- Commit/push de subfase, CI pendiente; no cierre F4 ni staging. Siguiente F4.3: repertorios/eventos/publicaciones/confirmaciones sobre el mismo transporte. UI/activación de perfiles permanece F5; clientes anteriores intactos.
+
 ## 2026-12-09 — F4.1: motor HTTPS y recuperación opt-in
 
 - API `/sync/operations`, `/sync/snapshot`, `/sync/changes`: sobre seguridad/transacciones F3, acciones específicas (inicialmente song.propose), actor derivado, autorización antes de replay, hash canónico y resultado/auditoría/feed atómicos. Máximo 20 operaciones/16 KiB, páginas 100/256 KiB. No upsert oficial genérico.

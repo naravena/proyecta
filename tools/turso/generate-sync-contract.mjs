@@ -4,6 +4,7 @@ export function openapiSchema(value){
   if(Array.isArray(value))return value.map(openapiSchema);
   if(!value || typeof value!=='object')return value;
   const result=Object.fromEntries(Object.entries(value).filter(([k])=>!k.startsWith('$')).map(([k,v])=>[k,openapiSchema(v)]));
+  if(Array.isArray(result.required) && result.required.length===0)delete result.required;
   if(Array.isArray(result.type)){result.nullable=result.type.includes('null');result.type=result.type.find(t=>t!=='null');}
   if(typeof result.exclusiveMinimum==='number'){result.minimum=result.exclusiveMinimum;result.exclusiveMinimum=true;}
   return result;

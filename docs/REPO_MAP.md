@@ -1,5 +1,10 @@
 # Mapa de repositorio
 
+## H3 — F4.2
+
+- `apps/api/src/sync/songbook.ts`: decisiones/aprobación/revisiones oficiales/papelera/restauración/purga restringida.
+- `database/migrations/0004_restricted_song_purge.sql`: guard transaccional para purga sin referencias; protección ordinaria de revisiones intacta.
+
 ## H3 — motor F4.1 opt-in
 
 - `apps/api/src/sync/{operations,read}.ts`: acciones transaccionales/replay y feed/snapshot con autorización vigente, cursores MAC y límites.

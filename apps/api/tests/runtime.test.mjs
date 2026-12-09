@@ -336,3 +336,38 @@ test('workerd sync: page watermark rejects mixed snapshots, no proposal data cro
   const last=await s.request('/sync/snapshot?cursor='+encodeURIComponent(restart.body.cursor),'GET',a.session);assert.equal(last.status,200);assert.equal(last.body.complete,true);assert.equal(last.body.documents.length,21);
  }finally{await s.close();}
 });
+function action(action,entityId,baseVersion,document={}){return {id:crypto.randomUUID(),action,entityId,baseVersion,document};}
+async function approve(s,a,op,autoApprove=true){return operations(s,a,[action('proposal.decide',op.entityId,1,{decision:'approve',autoApprove})]);}
+async function official(s,a){const op=proposal();assert.equal((await operations(s,a,[op])).status,200);assert.equal((await approve(s,a,op)).status,200);return op.document.song.id;}
+
+test('workerd songbook: explicit audited self-approval, stale proposals, decisions, trash/restore and restricted purge',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),op=proposal();assert.equal((await operations(s,a,[op])).status,200);
+  assert.equal((await approve(s,a,op,false)).body.code,'EXPLICIT_AUTOAPPROVAL_REQUIRED');
+  assert.equal((await approve(s,a,op)).status,200);
+  assert.equal((await s.g.db.execute("SELECT count(*) AS n FROM audit_events WHERE action='proposal.autoapprove'")).rows[0].n,1);
+  const songId=op.document.song.id;
+  const edits=Array.from({length:2},()=>({...proposal(songId),baseVersion:1,document:{baseRevision:1,song:{...op.document.song,title:crypto.randomUUID()}}}));
+  for(const edit of edits)assert.equal((await operations(s,a,[edit])).status,200);
+  const race=await Promise.all(edits.map(e=>approve(s,a,e)));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_revisions')).rows[0].n,2);
+  const returned=proposal();assert.equal((await operations(s,a,[returned])).status,200);
+  assert.equal((await operations(s,a,[action('proposal.decide',returned.entityId,1,{decision:'return',autoApprove:false})])).status,200);
+  assert.equal((await approve(s,a,returned)).status,409);
+  const member=(await accept(s,await invite(s,a))).body;
+  assert.equal((await operations(s,member,[action('song.trash',songId,2)])).status,403);
+  assert.equal((await operations(s,a,[action('song.trash',songId,2)])).status,200);
+  assert.equal((await operations(s,a,[action('song.restore',songId,3)])).status,200);
+  assert.equal((await operations(s,a,[action('song.trash',songId,4)])).status,200);
+  assert.equal((await operations(s,a,[action('song.purge',songId,5)])).body.code,'HISTORY_PROTECTED');
+  const unreferenced=await official(s,a);
+  assert.equal((await operations(s,a,[action('song.trash',unreferenced,1)])).status,200);
+  const purge=action('song.purge',unreferenced,2);
+  s.g.failAudit(true);assert.equal((await operations(s,a,[purge])).status,500);s.g.failAudit(false);
+  assert.equal((await operations(s,a,[purge])).status,200);
+  assert.equal((await operations(s,a,[purge])).status,200);
+  assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM songs WHERE id=?',args:[unreferenced]})).rows[0].n,0);
+  assert.equal((await operations(s,a,[proposal(unreferenced)])).body.code,'HISTORY_PROTECTED');
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_purge_guard')).rows[0].n,0);
+ }finally{await s.close();}
+});
