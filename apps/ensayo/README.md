@@ -1,4 +1,4 @@
-> Integración F0: el código vive en `apps/ensayo`; Cargo y Bun se ejecutan desde la raíz del monorepo. `bun install --frozen-lockfile`; `bun --cwd apps/ensayo run android:init`. El bridge de pruebas está en `target/debug/examples` de la raíz. CI compila Android sin firma y no publica APK. Para distribución sigue siendo obligatoria la clave original (huella y bloqueo en `docs/STATUS.md` de la raíz). Los workflows Turso originales se conservan aquí como referencia, no se activan en el monorepo.
+> Integración F0: el código vive en `apps/ensayo`; Cargo y Bun se ejecutan desde la raíz del monorepo. `bun install --frozen-lockfile`; `bun run --cwd apps/ensayo android:init`. El bridge de pruebas está en `target/debug/examples` de la raíz. CI compila Android sin firma y no publica APK. Para distribución sigue siendo obligatoria la clave original (huella y bloqueo en `docs/STATUS.md` de la raíz). Los workflows Turso originales se conservan aquí como referencia, no se activan en el monorepo.
 
 # Proyecta Ensayo · Android
 

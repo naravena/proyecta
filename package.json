@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "test:ensayo": "bun apps/ensayo/tests/smoke.mjs",
-    "test:tools": "bun --cwd tools/turso run test"
+    "test:tools": "bun run --cwd tools/turso test"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

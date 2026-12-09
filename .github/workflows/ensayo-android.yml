@@ -73,9 +73,9 @@ jobs:
           key: android-arm64
       - uses: gradle/actions/setup-gradle@v5
       - run: bun install --frozen-lockfile
-      - run: bun --cwd apps/ensayo run android:init
+      - run: bun run --cwd apps/ensayo android:init
       - run: python apps/ensayo/scripts/configure-android.py
-      - run: bun --cwd apps/ensayo run android:apk
+      - run: bun run --cwd apps/ensayo android:apk
       # Deliberately no upload-artifact or release step. Unsigned output is validation only.
       - name: Confirm no signed APK was produced
         run: |
