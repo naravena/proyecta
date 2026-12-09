@@ -163,6 +163,21 @@ pub enum SyncTrigger {
     Reconnect,
     ForegroundTick,
 }
+/// Lifecycle signals from native adapters. Save follows the local transaction;
+/// reconnect/foreground never reuse authorization without a server check.
+#[derive(Clone, Copy)]
+pub enum SyncSignal {
+    Save,
+    Reconnect,
+    Foreground(bool),
+}
+
+pub type ApiSyncTask = (
+    tokio::sync::mpsc::Sender<SyncSignal>,
+    tokio::sync::watch::Receiver<Result<bool, String>>,
+    tokio::task::JoinHandle<Result<(), String>>,
+);
+
 /// Adapter lifecycle: call Open/Save/Reconnect immediately and ForegroundTick
 /// from the foreground timer. Suspended/background instances perform no traffic.
 pub struct ApiSync {
@@ -184,6 +199,41 @@ impl ApiSync {
             band,
         }
     }
+    /// Own connection: waiting for HTTPS must not hold an editor's store mutex.
+    /// Dropping the sender stops the loop; aborting the task releases the gate.
+    pub fn spawn(
+        self: std::sync::Arc<Self>,
+        path: std::path::PathBuf,
+        foreground: bool,
+    ) -> ApiSyncTask {
+        let (sender, mut signals) = tokio::sync::mpsc::channel(16);
+        let (status, reports) = tokio::sync::watch::channel(Ok(false));
+        let task = tokio::spawn(async move {
+            let mut store = SongbookStore::open(&path)?;
+            let mut foreground = foreground;
+            let _ = status.send_replace(
+                self.trigger(&mut store, SyncTrigger::Open, foreground)
+                    .await,
+            );
+            let mut timer = tokio::time::interval(FOREGROUND_INTERVAL);
+            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                let trigger = tokio::select! {
+                    biased;
+                    signal=signals.recv()=>match signal {
+                        None=>return Ok(()),
+                        Some(SyncSignal::Save)=>SyncTrigger::Save,
+                        Some(SyncSignal::Reconnect)=>SyncTrigger::Reconnect,
+                        Some(SyncSignal::Foreground(active))=>{foreground=active;SyncTrigger::Open},
+                    },
+                    _=timer.tick()=>SyncTrigger::ForegroundTick,
+                };
+                let _ = status.send_replace(self.trigger(&mut store, trigger, foreground).await);
+            }
+        });
+        (sender, reports, task)
+    }
+
     pub fn scope(&self) -> String {
         format!(
             "{}:{}:{}",
@@ -287,6 +337,20 @@ impl ApiSync {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn background_lifecycle_stops_cleanly_without_network_or_credentials_activation() {
+        let client = ApiClient::new("https://unused.invalid/v1", "a".repeat(64)).unwrap();
+        let driver =
+            std::sync::Arc::new(ApiSync::new(client, Uuid::new_v4(), Uuid::new_v4(), None));
+        let (signals, mut reports, task) = driver.spawn(":memory:".into(), false);
+        reports.changed().await.unwrap();
+        assert_eq!(*reports.borrow(), Ok(false));
+        signals.send(SyncSignal::Save).await.unwrap();
+        signals.send(SyncSignal::Reconnect).await.unwrap();
+        drop(signals);
+        task.await.unwrap().unwrap();
+    }
+
     #[test]
     fn interrupted_snapshot_never_replaces_cache_or_pending_drafts() {
         let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();

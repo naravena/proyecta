@@ -1,5 +1,9 @@
 # Mapa de repositorio
 
+## H3 — lifecycle del motor
+
+- `crates/songbook-store/src/api.rs`: ApiSync.spawn con conexión dedicada, timer/signales/estado observable; UI/perfiles se conectarán en F5.
+
 ## H3 — F4.3 candidato a validación integral
 
 - `apps/api/src/sync/collaboration.ts`: drafts/publicaciones con música fijada, eventos/participantes y confirmación/anulación inmutable por interpretación.

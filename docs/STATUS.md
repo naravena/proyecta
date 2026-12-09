@@ -8,6 +8,12 @@ Puertas externas de despliegue/distribución: esquema real Turso, firma APK, com
 Siguiente acción H3: validar regresión integral/CI del candidato F4 sin activar clientes nuevos; puertas externas de despliegue pendientes. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
+## 2026-12-10 — Lifecycle ejecutable y regresión final
+
+- ApiSync.spawn usa Tokio ya presente en los productos: conexión SQLite propia, Open inicial, timer foreground 30 s, señales Save/Reconnect/Foreground, gate/backoff compartidos, cierre por canal/abort y estado observable sin logs sensibles. Esperar HTTPS no retiene el mutex del editor. Nueva prueba background/cierre sin tráfico PASS; store 18 PASS y Clippy estricto PASS. La conexión de señales con pantallas/perfiles se mantiene deliberadamente fuera de F4 (F5).
+- Regresión del candidato 632e05c: fmt/Clippy workspace, tests workspace y build Desktop/Ensayo Windows PASS; libSQL separado 8 PASS; bridge y smoke UI con Rust/SQLite real PASS usando Edge instalado (sin instalaciones globales); Bun frozen, TS, build Worker y Wrangler dry-run PASS; tests Android config 2 PASS. El nuevo lifecycle nativo se valida en su commit posterior y exige repetir checks nativos/CI integral; no atribuirle sin comprobación la regresión del candidato anterior.
+- F4 NO cerrada aún: verificar CI integral del commit final, incluidos Android unsigned/Windows/UI/API. No staging, producción, revocación ni F5/F6 implementadas. Cambios generados Desktop originales siguen fuera de commits.
+
 ## 2026-12-10 — F4.3: repertorios/eventos/historial; candidato a regresión integral
 
 - `sync/collaboration.ts` implementa setlist.write/publish, event.write y performance.confirm/void. Miembros publican borradores versionados de su banda; tonos explícitos y cambios de tono heredado exigen director/admin. Borradores admiten propuestas, publicaciones no. Cada revisión publicada fija entradas UUID, orden, repeticiones, tonos, fecha/evento y contenido/revisión musical; revisiones anteriores permanecen inmutables aunque cambie el oficial.
