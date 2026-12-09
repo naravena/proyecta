@@ -1,0 +1,44 @@
+import {connect,rate,type Env} from './database';
+import {ApiError,ensure,uuid,digest} from './security';
+import {accounts} from './accounts';
+import {resources} from './resources';
+import {recovery} from './recovery';
+
+export default {
+  async fetch(req:Request,env:Env):Promise<Response>{
+    const requestId=uuid();let db;
+    const headers=new Headers({'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin'});
+    try {
+      const url=new URL(req.url);ensure(url.protocol==='https:',400,'INVALID_REQUEST');
+      const origin=req.headers.get('origin');ensure(!origin || origin===env.ALLOWED_ORIGIN,403,'FORBIDDEN');
+      if(origin)headers.set('Access-Control-Allow-Origin',origin);
+      if(req.method==='OPTIONS'){
+        ensure(origin===env.ALLOWED_ORIGIN,403,'FORBIDDEN');
+        headers.set('Access-Control-Allow-Methods','GET,POST,PUT,PATCH,DELETE');
+        headers.set('Access-Control-Allow-Headers','Authorization,Content-Type,Idempotency-Key');
+        return new Response(null,{status:204,headers});
+      }
+      ensure(!req.headers.has('cookie'),400,'INVALID_REQUEST');
+      ensure(url.pathname.startsWith('/v1/'),404,'NOT_FOUND');
+      const path=url.pathname.slice(3);
+      if(path==='/health' && req.method==='GET')return Response.json({ok:true,apiVersion:1},{headers});
+      ensure(!path.startsWith('/sync/'),404,'NOT_FOUND'); // F4 deliberately absent.
+      db=connect(env);
+      const ip=req.headers.get('cf-connecting-ip') || 'unknown'; // Only trusted Cloudflare header, never X-Forwarded-For.
+      await rate(db,env,'request',ip,120,60000);
+      if(['/bootstrap','/admin/login','/admin/reinforce','/admin/password','/recovery/code','/recovery/passkey','/invitations/accept'].includes(path)) await rate(db,env,'credential',ip,20,900000);
+      const bearer=req.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+      const publicPath=['/bootstrap','/admin/login','/invitations/accept','/recovery/options','/recovery/code','/recovery/passkey'].includes(path);
+      ensure(publicPath || bearer,401,'UNAUTHENTICATED');
+      const hash=bearer?digest(bearer):'';
+      const result=await accounts(req,env,db,path,hash) ?? await recovery(req,env,db,path,hash) ?? await resources(req,db,path,hash);
+      ensure(result!==undefined,404,'NOT_FOUND');
+      return Response.json(result,{headers});
+    }catch(error){
+      const safe=error instanceof ApiError?error:new ApiError(500,'INTERNAL');
+      if(safe.status===429)headers.set('Retry-After','900');
+      // Do not log/serialize SDK, passwords, IP addresses, tokens or personal input.
+      return Response.json({code:safe.code,requestId},{status:safe.status,headers});
+    }finally{db?.close();}
+  },
+};

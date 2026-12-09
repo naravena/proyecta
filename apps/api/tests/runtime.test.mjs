@@ -1,0 +1,276 @@
+import {test} from 'bun:test';
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {createHash,randomBytes} from 'node:crypto';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {gateway} from './hrana.mjs';
+import {authenticator} from './authenticator.mjs';
+import {readMigrations,applyMigrations} from '../../../tools/turso/migrations.mjs';
+
+const sha=s=>createHash('sha256').update(s).digest('hex');
+const secret=()=>randomBytes(32).toString('hex');
+const password='synthetic admin password 2026';
+let index=0;
+async function setup(){
+  const url=pathToFileURL(join(process.env.PROYECTA_TEST_TMP,`db-${index++}.sqlite`)).href;
+  const g=gateway(url);await g.db.execute('PRAGMA foreign_keys=ON');await applyMigrations(g.db,await readMigrations());
+  const bootstrap=secret();
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,routes:['api.proyecta.test/*'],script:await readFile(join(process.env.PROYECTA_TEST_TMP,'entry.js'),'utf8'),compatibilityDate:'2026-12-09',
+    bindings:{TURSO_DATABASE_URL:'https://synthetic.turso.io',TURSO_AUTH_TOKEN:secret(),BOOTSTRAP_TOKEN:bootstrap,RATE_LIMIT_KEY:secret(),ALLOWED_ORIGIN:'https://proyecta.test',RP_ID:'proyecta.test'},
+    outboundService:req=>g.fetch(req),
+  }));
+  let ip=1;
+  async function request(path,method='GET',session,body,extra={}){
+    const response=await (await mf.getWorker()).fetch('https://api.proyecta.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${ip++}`,...(session?{Authorization:'Bearer '+session}:{}),...(body?{'Content-Type':'application/json'}:{}),...(path==='/bands'?{'Idempotency-Key':crypto.randomUUID()}:{}),...extra},body:body?JSON.stringify(body):undefined});
+    return {status:response.status,body:await response.json(),headers:response.headers};
+  }
+  async function owner(){
+    const result=await request('/bootstrap','POST',bootstrap,{displayName:'Owner',workspaceName:'Synthetic',password});assert.equal(result.status,200,JSON.stringify(result.body));
+    const a=result.body;
+    const reinforce=await request('/admin/reinforce','POST',a.session,{password});assert.equal(reinforce.status,200,JSON.stringify(reinforce.body));
+    return a;
+  }
+  return {mf,g,request,bootstrap,owner,async close(){await mf.dispose();await g.close();}};
+}
+
+test('workerd: one-time bootstrap, explicit step-up, profile, secret-free errors and session revocation',async()=>{
+  const s=await setup();
+  try{
+    const start=performance.now(),a=await s.owner();
+    console.log(`workerd bootstrap + password step-up wall ms: ${Math.round(performance.now()-start)}`);
+    assert.equal((await s.request('/bootstrap','POST',s.bootstrap,{displayName:'Again',workspaceName:'Again',password})).status,409);
+    assert.equal((await s.request('/profile','GET',a.session)).body.userId,a.userId);
+    assert.equal((await s.request('/profile','PATCH',a.session,{displayName:'Updated',actor:a.userId})).status,400);
+    assert.equal((await s.request('/profile','PATCH',a.session,{displayName:'Updated'})).status,200);
+    const stored=(await s.g.db.execute('SELECT password_hash FROM admin_credentials')).rows[0].password_hash;
+    assert(stored.startsWith('scrypt$32768$8$3$'));assert(!stored.includes(password));
+    const denied=await s.request('/profile','GET',secret());assert.equal(denied.status,401);assert.deepEqual(Object.keys(denied.body).sort(),['code','requestId']);assert.equal(denied.headers.get('cache-control'),'no-store');
+    assert.equal((await s.request('/profile','GET',a.session,undefined,{'X-Proyecta-Test-Origin':'https://evil.test'})).status,403);
+    assert.equal((await s.request('/profile','GET',a.session,undefined,{Cookie:'session='+a.session})).status,400);
+    assert.equal((await s.request('/sync/changes','GET',a.session)).status,404);
+    assert.equal((await s.request('/sessions/current','DELETE',a.session)).status,200);
+    assert.equal((await s.request('/profile','GET',a.session)).status,401);
+    const login=await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password,deviceLabel:'New device'});assert.equal(login.status,200,JSON.stringify(login.body));
+    assert.equal((await s.request('/bands','POST',login.body.session,{name:'Needs stepup'})).body.code,'REAUTH_REQUIRED');
+  }finally{await s.close();}
+});
+
+async function invite(s,a,bandId){
+  const inv=await s.request('/invitations','POST',a.session,bandId?{bandId}:{});assert.equal(inv.status,200,JSON.stringify(inv.body));return inv.body;
+}
+async function accept(s,inv){return s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'Member',deviceLabel:'Synthetic tablet'});}
+async function band(s,a){const b=await s.request('/bands','POST',a.session,{name:'Band'});assert.equal(b.status,200,JSON.stringify(b.body));return b.body.bandId;}
+async function policy(s,session,action,band){const r=await(await s.mf.getWorker()).fetch('https://local.test/__policy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session,action,band})});return r.status;}
+
+test('workerd: invitation races, expiration, revocation and transactional rollback preserve recoverability',async()=>{
+  const s=await setup();
+  try{
+    const a=await s.owner(),b=await band(s,a),inv=await invite(s,a,b);
+    const race=await Promise.all([accept(s,inv),accept(s,inv)]);
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,401]);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM users')).rows[0].n,2);
+    const expired=await invite(s,a,b);await s.g.db.execute({sql:'UPDATE invitations SET expires_at=1 WHERE token_hash=?',args:[sha(expired.token)]});assert.equal((await accept(s,expired)).status,401);
+    const revoked=await invite(s,a,b);assert.equal((await s.request('/invitations/'+revoked.invitationId,'DELETE',a.session)).status,200);assert.equal((await accept(s,revoked)).status,401);
+    const retry=await invite(s,a,b);
+    s.g.failAudit(true);assert.equal((await accept(s,retry)).status,500);s.g.failAudit(false);
+    assert.equal((await s.g.db.execute({sql:'SELECT consumed_at FROM invitations WHERE token_hash=?',args:[sha(retry.token)]})).rows[0].consumed_at,null);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM users')).rows[0].n,2);
+    assert.equal((await accept(s,retry)).status,200);
+    assert.deepEqual((await s.g.db.execute('PRAGMA foreign_key_check')).rows,[]);
+  }finally{await s.close();}
+});
+
+test('workerd: band member collaboration does not grant director, global key, administration or foreign church access',async()=>{
+  const s=await setup();
+  try{
+    const a=await s.owner(),b=await band(s,a),otherBand=await band(s,a);
+    const member=(await accept(s,await invite(s,a,b))).body;
+    const other=(await accept(s,await invite(s,a))).body;
+    const path='/bands/'+b+'/members';
+    assert.equal((await s.request(path,'POST',member.session,{userId:other.userId})).status,200);
+    assert.equal((await s.request(path+'/'+a.userId,'DELETE',member.session)).status,403);
+    assert.equal((await s.request(path+'/'+other.userId,'PATCH',member.session,{role:'director',expectedVersion:1})).status,403);
+    assert.equal((await s.request('/members/'+member.userId,'PATCH',member.session,{role:'admin',expectedVersion:1})).status,403);
+    assert.equal((await s.request('/bands/'+otherBand+'/members','POST',member.session,{userId:other.userId})).status,403);
+    for(const action of ['setlist.write','setlist.publish'])assert.equal(await policy(s,member.session,action,b),200);
+    for(const action of ['key.write','approve','purge'])assert.equal(await policy(s,member.session,action,b),403);
+    assert.equal(await policy(s,a.session,'approve'),200); // Self-approval is not excluded by policy.
+    assert.equal((await s.request(path+'/'+other.userId,'PATCH',a.session,{role:'director',expectedVersion:1})).status,200);
+    assert.equal(await policy(s,other.session,'key.write',b),200);
+    assert.equal((await s.request(path+'/'+other.userId,'DELETE',member.session)).status,403);
+    const stale=await invite(s,member,b);
+    assert.equal((await s.request(path+'/'+member.userId,'DELETE',a.session)).status,200);
+    assert.equal((await accept(s,stale)).status,401);
+    assert.equal(await policy(s,member.session,'setlist.publish',b),403);
+    const workspace=crypto.randomUUID(),user=crypto.randomUUID(),device=crypto.randomUUID(),foreign=secret();
+    await s.g.db.batch([
+      {sql:'INSERT INTO workspaces(id,name) VALUES (?,?)',args:[workspace,'Other church']},
+      {sql:'INSERT INTO users(id,display_name) VALUES (?,?)',args:[user,'Foreign']},
+      {sql:"INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'viewer')",args:[workspace,user]},
+      {sql:'INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',args:[device,user,'Foreign']},
+      {sql:'INSERT INTO sessions(token_hash,workspace_id,user_id,device_id,expires_at) VALUES (?,?,?,?,?)',args:[sha(foreign),workspace,user,device,Date.now()+60000]},
+    ],'write');
+    assert.equal((await s.request(path,'POST',a.session,{userId:user})).status,404);
+    assert.equal((await s.request(path,'POST',foreign,{userId:other.userId})).status,403);
+    assert.equal((await s.request('/sessions/'+a.deviceId,'DELETE',foreign)).status,404);
+    assert.equal(await policy(s,foreign,'setlist.publish',b),403);
+    assert.equal((await s.request('/audit','GET',foreign)).status,403);
+  }finally{await s.close();}
+});
+
+test('workerd: password abuse limits, expired step-up, credential enrollment/change and protected administrator',async()=>{
+  const s=await setup();
+  try{
+    const a=await s.owner();
+    await s.g.db.execute({sql:'UPDATE sessions SET reinforced_until=1 WHERE token_hash=?',args:[sha(a.session)]});
+    assert.equal((await s.request('/recovery/codes','POST',a.session)).body.code,'REAUTH_REQUIRED');
+    // Owner's previous successful step-up counts as an attempt in this window.
+    for(let i=0;i<4;i++)assert.equal((await s.request('/admin/reinforce','POST',a.session,{password:'incorrect synthetic password'})).status,401);
+    assert.equal((await s.request('/admin/reinforce','POST',a.session,{password})).status,429);
+    await s.g.db.execute('UPDATE auth_rate_limits SET window_start=1');
+    assert.equal((await s.request('/admin/reinforce','POST',a.session,{password})).status,200);
+    assert.equal((await s.request('/members/'+a.userId,'PATCH',a.session,{role:'viewer',expectedVersion:1})).status,403);
+    const member=(await accept(s,await invite(s,a))).body;
+    assert.equal((await s.request('/members/'+member.userId,'PATCH',a.session,{role:'admin',expectedVersion:1})).status,200);
+    assert.equal((await s.request('/admin/password','PUT',member.session,{password:'new synthetic password for admin'})).status,200);
+    assert.equal((await s.request('/profile','GET',member.session)).status,401);
+    const login=await s.request('/admin/login','POST',undefined,{userId:member.userId,workspaceId:member.workspaceId,password:'new synthetic password for admin',deviceLabel:'Admin'});assert.equal(login.status,200);
+    assert.equal((await s.request('/admin/password','PUT',login.body.session,{password})).body.code,'REAUTH_REQUIRED');
+    assert.equal((await s.request('/admin/reinforce','POST',login.body.session,{password:'new synthetic password for admin'})).status,200);
+    assert.equal((await s.request('/admin/password','PUT',login.body.session,{password})).status,200);
+    assert.equal((await s.request('/profile','GET',login.body.session)).status,401);
+    const audit=JSON.stringify((await s.request('/audit','GET',a.session)).body);
+    assert(!audit.includes(password));assert(!audit.includes(a.session));assert(!audit.includes(sha(a.session)));
+    const newSession=(await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password,deviceLabel:'Other'})).body.session;
+    await s.g.db.execute({sql:'UPDATE devices SET revoked_at=1 WHERE id=?',args:[a.deviceId]});
+    assert.equal((await s.request('/profile','GET',a.session)).status,401);
+    await s.g.db.execute({sql:'UPDATE sessions SET expires_at=1 WHERE token_hash=?',args:[sha(newSession)]});
+    assert.equal((await s.request('/profile','GET',newSession)).status,401);
+  }finally{await s.close();}
+});
+
+test('workerd: owner recovery codes are single-use, atomic, revoke sessions and require step-up to rotate',async()=>{
+  const s=await setup();
+  try{
+    const a=await s.owner();
+    const codes=await s.request('/recovery/codes','POST',a.session);assert.equal(codes.status,200);assert.equal(codes.body.codes.length,10);
+    const stored=JSON.stringify((await s.g.db.execute('SELECT * FROM recovery_codes')).rows);assert(!stored.includes(codes.body.codes[0]));
+    const payload={userId:a.userId,code:codes.body.codes[0],password:'recovered synthetic password'};
+    s.g.failAudit(true);assert.equal((await s.request('/recovery/code','POST',undefined,payload)).status,500);s.g.failAudit(false);
+    assert.equal((await s.request('/profile','GET',a.session)).status,200);
+    const race=await Promise.all([s.request('/recovery/code','POST',undefined,payload),s.request('/recovery/code','POST',undefined,payload)]);
+    assert.equal(race.filter(r=>r.status===200).length,1);
+    assert(race.every(r=>[200,401,429].includes(r.status)));
+    assert.equal((await s.request('/profile','GET',a.session)).status,401);
+    assert.equal((await s.request('/recovery/code','POST',undefined,payload)).status,401);
+    const login=await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password:payload.password,deviceLabel:'Recovered'});assert.equal(login.status,200);
+    assert.equal((await s.request('/recovery/codes','POST',login.body.session)).body.code,'REAUTH_REQUIRED');
+  }finally{await s.close();}
+});
+
+test('workerd: real passkey registration/recovery rejects wrong origin, RP, UV, replay, counter and revoked credential',async()=>{
+  const s=await setup();
+  try{
+    const a=await s.owner(),auth=await authenticator(a.userId);
+    const start=await s.request('/passkeys/options','POST',a.session);assert.equal(start.status,200,JSON.stringify(start.body));
+    const registration={challengeId:start.body.challengeId,response:auth.register(start.body.options.challenge)};
+    assert.equal((await s.request('/passkeys/verify','POST',a.session,{...registration,response:auth.register(start.body.options.challenge,{uv:false})})).status,401);
+    assert.equal((await s.request('/passkeys/verify','POST',a.session,registration)).status,200);
+    assert.equal((await s.request('/passkeys/verify','POST',a.session,registration)).status,401);
+    const missing=await s.request('/recovery/options','POST',undefined,{userId:crypto.randomUUID()});
+    const options=await s.request('/recovery/options','POST',undefined,{userId:a.userId});assert.equal(options.status,200);
+    assert.deepEqual(Object.keys(missing.body).sort(),Object.keys(options.body).sort());
+    assert.deepEqual(options.body.options.allowCredentials,[]);
+    const payload={challengeId:options.body.challengeId,password:'passkey recovered synthetic password'};
+    for(const attack of [{origin:'https://evil.test'},{rp:'evil.test'},{uv:false}]){
+      assert.equal((await s.request('/recovery/passkey','POST',undefined,{...payload,response:auth.authenticate(options.body.options.challenge,attack)})).status,401);
+    }
+    const valid={...payload,response:auth.authenticate(options.body.options.challenge)};
+    assert.equal((await s.request('/recovery/passkey','POST',undefined,valid)).status,200);
+    assert.equal((await s.request('/profile','GET',a.session)).status,401);
+    assert.equal((await s.request('/recovery/passkey','POST',undefined,valid)).status,401);
+    const next=await s.request('/recovery/options','POST',undefined,{userId:a.userId});
+    const replay={challengeId:next.body.challengeId,password,response:auth.authenticate(next.body.options.challenge,{counter:1})};
+    assert.equal((await s.request('/recovery/passkey','POST',undefined,replay)).status,401);
+    // Reset only the synthetic time window to exercise revoked-key validation independently.
+    await s.g.db.execute('UPDATE auth_rate_limits SET window_start=1');
+    await s.g.db.execute({sql:'UPDATE passkeys SET revoked_at=1 WHERE id=?',args:[auth.id]});
+    assert.equal((await s.request('/recovery/passkey','POST',undefined,{...replay,response:auth.authenticate(next.body.options.challenge,{counter:2})})).status,401);
+    const login=await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password:payload.password,deviceLabel:'Recovered by passkey'});assert.equal(login.status,200);
+  }finally{await s.close();}
+});
+
+test('workerd: members link devices without duplicate identities or PIN, revocation is immediate',async()=>{
+  const s=await setup();
+  try{
+    const a=await s.owner(),member=(await accept(s,await invite(s,a))).body;
+    assert.equal((await s.request('/profile','PATCH',member.session,{displayName:'x',pin:'123456'})).status,400);
+    const link=await s.request('/devices/link','POST',member.session);assert.equal(link.status,200);
+    const linked=await accept(s,link.body);assert.equal(linked.status,200);assert.equal(linked.body.userId,member.userId);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM users')).rows[0].n,2);
+    assert.equal((await s.request('/sessions/'+linked.body.deviceId,'DELETE',member.session)).status,200);
+    assert.equal((await s.request('/profile','GET',linked.body.session)).status,401);
+    assert.equal((await s.request('/profile','GET',member.session)).status,200);
+    assert.equal((await accept(s,link.body)).status,401);
+    const roles=(await s.g.db.execute({sql:'SELECT role FROM workspace_members WHERE user_id=?',args:[member.userId]})).rows;
+    assert.deepEqual(roles.map(r=>r.role),['viewer']);
+  }finally{await s.close();}
+});
+
+test('workerd: last legacy administrator, stale versions, membership revocation and strict bounded input',async()=>{
+  const s=await setup();
+  try{
+    const workspace=crypto.randomUUID(),user=crypto.randomUUID(),device=crypto.randomUUID(),session=secret();
+    await s.g.db.batch([
+      {sql:'INSERT INTO workspaces(id,name) VALUES (?,?)',args:[workspace,'Legacy tenant without owner assignment']},
+      {sql:'INSERT INTO users(id,display_name) VALUES (?,?)',args:[user,'Legacy admin']},
+      {sql:"INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'admin')",args:[workspace,user]},
+      {sql:'INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',args:[device,user,'Legacy']},
+      {sql:'INSERT INTO sessions(token_hash,workspace_id,user_id,device_id,expires_at,reinforced_until) VALUES (?,?,?,?,?,?)',args:[sha(session),workspace,user,device,Date.now()+60000,Date.now()+60000]},
+    ],'write');
+    assert.equal((await s.request('/members/'+user,'PATCH',session,{role:'viewer',expectedVersion:2})).status,409);
+    assert.equal((await s.request('/members/'+user,'PATCH',session,{role:'viewer',expectedVersion:1})).status,409);
+    assert.equal((await s.request('/profile','GET',session)).body.role,'admin');
+    assert.equal((await s.request('/profile','PATCH',session,{displayName:'x'.repeat(17000)})).status,400);
+    const raw=await(await s.mf.getWorker()).fetch('https://api.proyecta.test/v1/profile',{method:'PATCH',headers:{Authorization:'Bearer '+session,'Content-Type':'application/json'},body:'{bad json'});assert.equal(raw.status,400);await raw.text();
+    const evilId=await s.request("/members/';DROP TABLE users;--",'PATCH',session,{role:'viewer',expectedVersion:1});assert.equal(evilId.status,400);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM users')).rows[0].n,1);
+    // Closed bootstrap must not silently attach an owner to a legacy tenant.
+    assert.equal((await s.request('/bootstrap','POST',s.bootstrap,{displayName:'x',workspaceName:'x',password})).status,409);
+    const memberUser=crypto.randomUUID(),memberDevice=crypto.randomUUID(),memberSession=secret();
+    await s.g.db.batch([
+      {sql:'INSERT INTO users(id,display_name) VALUES (?,?)',args:[memberUser,'Revoked member']},
+      {sql:"INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'viewer')",args:[workspace,memberUser]},
+      {sql:'INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',args:[memberDevice,memberUser,'Revoked']},
+      {sql:'INSERT INTO sessions(token_hash,workspace_id,user_id,device_id,expires_at) VALUES (?,?,?,?,?)',args:[sha(memberSession),workspace,memberUser,memberDevice,Date.now()+60000]},
+    ],'write');
+    assert.equal((await s.request('/profile','GET',memberSession)).status,200);
+    await s.g.db.execute({sql:"UPDATE workspace_members SET deleted_at='synthetic' WHERE workspace_id=? AND user_id=?",args:[workspace,memberUser]});
+    assert.equal((await s.request('/profile','GET',memberSession)).status,401);
+  }finally{await s.close();}
+});
+
+test('workerd: API writes reuse operation registry; lost-response retry binds actor/hash and commits feed atomically',async()=>{
+  const s=await setup();
+  try{
+    const a=await s.owner(),operation=crypto.randomUUID(),headers={'Idempotency-Key':operation};
+    s.g.failAudit(true);
+    assert.equal((await s.request('/bands','POST',a.session,{name:'Idempotent'},headers)).status,500);
+    s.g.failAudit(false);
+    assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM sync_operations WHERE id=?',args:[operation]})).rows[0].n,0);
+    const first=await s.request('/bands','POST',a.session,{name:'Idempotent'},headers);assert.equal(first.status,200);
+    const retry=await s.request('/bands','POST',a.session,{name:'Idempotent'},headers);assert.equal(retry.status,200);assert.deepEqual(retry.body,first.body);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM bands')).rows[0].n,1);
+    assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM sync_changes WHERE operation_id=?',args:[operation]})).rows[0].n,1);
+    assert.equal((await s.request('/bands','POST',a.session,{name:'Different'},headers)).status,409);
+    const other=(await accept(s,await invite(s,a))).body;
+    // Independent authorized administrator fixture: same operation ID cannot change actor.
+    await s.g.db.execute({sql:"UPDATE workspace_members SET role='admin' WHERE user_id=?",args:[other.userId]});
+    await s.g.db.execute({sql:'UPDATE sessions SET reinforced_until=? WHERE token_hash=?',args:[Date.now()+60000,sha(other.session)]});
+    assert.equal((await s.request('/bands','POST',other.session,{name:'Idempotent'},headers)).status,409);
+    assert.equal((await s.request('/sessions/current','DELETE',a.session)).status,200);
+    assert.equal((await s.request('/bands','POST',a.session,{name:'Idempotent'},headers)).status,401);
+  }finally{await s.close();}
+});

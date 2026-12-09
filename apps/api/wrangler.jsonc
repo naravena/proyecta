@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "proyecta-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": false,
+  "preview_urls": false,
+  "limits": { "cpu_ms": 30000 },
+  "observability": { "enabled": false }
+  // No routes, database URL, credentials or automatic deployments.
+  // Secrets: TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, BOOTSTRAP_TOKEN, RATE_LIMIT_KEY.
+  // Configure ALLOWED_ORIGIN and RP_ID per isolated environment before deployment.
+}

@@ -1,5 +1,12 @@
 # Inicializar la base compartida de Proyecta
 
+## Estado F2/F3 (arquitectura 1.1)
+
+Esquema incremental `0002_ecosystem.sql` y `0003_passkey_metadata.sql`, validado solo en bases sintéticas. Worker de seguridad en `apps/api`; ningún cliente existente está migrado aún a API. No ejecutar las instrucciones operacionales históricas siguientes en producción: antes de despliegue se exige inspección autorizada del esquema real, backup y staging. No se ha aplicado esta ampliación a Turso remoto. Ver [contratos](../contracts/README.md) y [seguridad API](../docs/API_SECURITY.md).
+
+El perfil reutiliza users/workspace_members/people; bandas, sesiones, invitaciones, propuestas, repertorios publicados y auditoría se añaden sin cambiar migraciones previas ni UUID. La biblioteca musical sigue siendo única por iglesia, sin variantes por banda.
+
+
 Base de desarrollo elegida:
 
 ```text
@@ -47,7 +54,7 @@ La vista `performed_song_history` excluye registros sin cerrar y anulaciones. Ma
 
 Cada relación de grupo incluye `workspace_id` en sus claves foráneas. Esto evita enlaces accidentales entre grupos; **no sustituye la autorización de la API**. La base Turso no sabe quién está usando el móvil si todos comparten un token. El futuro servidor debe autenticar al usuario, comprobar su pertenencia/rol y filtrar cada consulta por el grupo autorizado.
 
-## Reglas para la futura API Rust
+## Invariantes de datos para API (seguridad F3, sincronización F4)
 
 - Usar UUID estables, conservar los UUID de las canciones del núcleo y validar/sanitizar `Song` con las reglas compartidas. `song_json` contiene una canción por revisión, nunca toda la biblioteca. No subir rutas, imágenes locales ni metadatos privados del PC.
 - Crear una canción y su primera revisión en una misma transacción; la clave foránea de la revisión actual se comprueba al confirmar. Para editar, insertar una nueva revisión y actualizar el puntero con control de versión.
@@ -63,11 +70,11 @@ Cada relación de grupo incluye `workspace_id` en sus claves foráneas. Esto evi
 
 Las operaciones usan un paquete Node independiente con el SDK oficial `@libsql/client`, elegido por la URL `libsql://`. No añade dependencias a la APK ni cambia el núcleo Rust. Referencia: [SDK y transacciones de libSQL](https://docs.turso.tech/sdk/ts/reference).
 
-Con Node 22 o posterior, desde la raíz del repositorio:
+Con Bun 1.4.5, desde la raíz del repositorio:
 
 ```sh
-npm ci --prefix tools/turso --ignore-scripts
-npm test --prefix tools/turso
+bun install --frozen-lockfile
+bun run test:tools
 ```
 
 Para aplicar la base remota, copia `.env.example` a `.env`, completa el token solo en ese archivo local ignorado por Git y ejecuta:

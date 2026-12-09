@@ -1,5 +1,33 @@
 # Mapa de repositorio
 
+## F3 — API de seguridad (sin despliegue ni F4)
+
+- `apps/api/src/{index,security,database}.ts`: Worker HTTP, validación/criptografía y libSQL web/transacciones/autorización.
+- `apps/api/src/{accounts,resources,recovery}.ts`: bootstrap, invitaciones, sesiones/dispositivos, perfil, roles/bandas, contraseña y recuperación propietario/passkeys/códigos.
+- `apps/api/src/permissions.ts`: política musical ratificada para futuro consumidor F4; no mutaciones musicales.
+- `apps/api/{package.json,tsconfig.json,wrangler.jsonc}`: dependencias fijadas, TS estricto, Bun build/test y configuración sin routes/deploy.
+- `apps/api/tests/{runtime.test,hrana,authenticator,run}.mjs`, `tests/entry.ts`: nueve escenarios en workerd con libSQL sintético y autenticador ES256; wrapper/sonda exclusivamente de pruebas.
+- `database/migrations/0003_passkey_metadata.sql`: backup metadata passkeys y vínculo de dispositivo a identidad existente. Migrador anterior reutilizado.
+- `docs/API_SECURITY.md`: controles, ejecución, límites medidos y pendientes de despliegue. OpenAPI actualizado login/link; sync F4 reservado.
+- `.github/workflows/api.yml`: datos/contratos y Worker Linux/Windows independientes, frozen y dry-run; sin secretos/deploy. F2/F3 CI PASS, incluida regresión Core Windows y Ensayo/UI/Android unsigned en `288b450` (enlaces en STATUS).
+
+## F2 — Datos y contratos (arquitectura 1.1)
+
+- `database/migrations/0002_ecosystem.sql`: ampliación incremental de identidad, bandas, seguridad, propuestas, repertorios publicados, auditoría y feed; `0001` intacta.
+- `contracts/{openapi.yaml,schemas/sync-operation-v1.json,README.md}`: API v1, contrato sync F4 reservado y recuperación de migración.
+- `tools/turso/test/{ecosystem,contracts}.test.mjs`: upgrade sintético/rollback/FK/inmutabilidad y validación OpenAPI; `test/run.mjs` aísla handles nativos Windows y conserva fallos. Migrador/importador existentes reutilizados.
+- `.github/workflows/api.yml`: CI selectiva datos/contratos, Bun 1.4.5 frozen sin deploy. Workflows nativos admiten H2.
+- `docs/ARCHITECTURE.md`, ADR-003/004/005 y roadmap: reglas ratificadas 1.1; bloqueo anterior resuelto. F3 añadida en sección anterior, F4 sin implementar.
+
+## Histórico resuelto — Puerta F2 bloqueada (2026-12-09)
+
+- Base y rama: `e7958d1`, `feat/ecosystem-h2`; no se modifica integración ni otros worktrees.
+- `docs/STATUS.md`: evidencia y decisiones pendientes de ratificación de F2 y seguridad F3; ninguna fase nueva implementada ni validada.
+- `docs/ARCHITECTURE.md` (Identidad y permisos), `docs/ECOSYSTEM_ROADMAP.md` (F2), `docs/adr/ADR-004.md`: fuentes de la puerta de ratificación y autenticación reforzada aún por concretar; no modificadas.
+- `database/migrations/0001_initial.sql` y `tools/turso/{migrations,migrate}.mjs`: esquema y migrador existentes reutilizables; sin modificaciones ni ejecución remota. Contratos y API siguen siendo objetivos futuros, no entregables de esta revisión.
+- `.github/workflows/{core-tests,ensayo-android}.yml`: filtros existentes no ejecutan este push documental en H2. Sin cambios de workflows ni nueva evidencia CI.
+- Cambios generados Desktop preexistentes en este worktree se dejan intactos y fuera del commit documental. Detalles de pruebas no ejecutadas y reanudación en STATUS.
+
 ## F1 — Núcleo/persistencia actuales (CI validada en cb9e8f4)
 
 - `crates/core-engine/src/rehearsal.rs`: transposición, ChordPro, biblioteca y repertorios recuperados de `77ca5dd`; reglas de canción reutilizadas por Desktop/Ensayo sin agregado de proyección en música.

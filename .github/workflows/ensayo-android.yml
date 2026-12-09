@@ -1,9 +1,10 @@
 name: Ensayo validation (no APK distribution)
 on:
   push:
-    branches: [main, feat/ecosystem-integration]
+    branches: [main, feat/ecosystem-integration, feat/ecosystem-h2]
     paths:
-      - 'apps/**'
+      - 'apps/desktop/**'
+      - 'apps/ensayo/**'
       - 'crates/**'
       - 'Cargo.*'
       - 'package.json'
@@ -11,7 +12,8 @@ on:
       - '.github/workflows/**'
   pull_request:
     paths:
-      - 'apps/**'
+      - 'apps/desktop/**'
+      - 'apps/ensayo/**'
       - 'crates/**'
       - 'Cargo.*'
       - 'package.json'
@@ -27,7 +29,7 @@ jobs:
   domain-ui:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0, Node.js 24
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
@@ -49,7 +51,7 @@ jobs:
     env:
       PROYECTA_ANDROID_VALIDATION: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'

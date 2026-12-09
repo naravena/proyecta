@@ -19,3 +19,8 @@ node_modules/
 __pycache__/
 /tools/turso/*.db
 /tools/turso/*.db-*
+
+/apps/api/dist/
+/apps/api/.wrangler/
+/apps/api/.wrangler-bundle/
+/apps/api/.dev.vars*

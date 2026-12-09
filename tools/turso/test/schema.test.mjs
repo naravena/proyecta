@@ -10,9 +10,9 @@ import { applyMigrations, readMigrations, MigrationError } from '../migrations.m
 const migrations = await readMigrations();
 const stmt = (sql, ...args) => ({ sql, args });
 async function database(t, initialize=true) {
-  const dir = await mkdtemp(join(tmpdir(),'proyecta-schema-'));
+  const dir = await mkdtemp(join(process.env.PROYECTA_TEST_TMP || tmpdir(),'proyecta-schema-'));
   const db = createClient({ url:pathToFileURL(join(dir,'test.db')).href });
-  t.after(async()=>{db.close();await rm(dir,{recursive:true,force:true});});
+  t.after(async()=>{db.close();if(!process.env.PROYECTA_TEST_TMP) await rm(dir,{recursive:true,force:true});});
   await db.execute('PRAGMA foreign_keys=ON');
   assert.equal((await db.execute('PRAGMA foreign_keys')).rows[0].foreign_keys,1);
   if(initialize) await applyMigrations(db,migrations);
@@ -37,7 +37,7 @@ async function seed(db) {
 test('initialization is repeatable and contains no sample or user data',async t=>{
   const db=await database(t);
   assert.deepEqual(await applyMigrations(db,migrations),[]);
-  assert.equal((await db.execute('SELECT count(*) AS n FROM schema_migrations')).rows[0].n,1);
+  assert.equal((await db.execute('SELECT count(*) AS n FROM schema_migrations')).rows[0].n,migrations.length);
   assert.equal((await db.execute('SELECT count(*) AS n FROM songs')).rows[0].n,0);
   assert.equal((await db.execute('SELECT count(*) AS n FROM users')).rows[0].n,0);
   assert.deepEqual((await db.execute('PRAGMA foreign_key_check')).rows,[]);
@@ -66,7 +66,7 @@ test('SQL failure rolls back every pending migration including its registry',asy
   const bad={name:'0002_broken.sql',checksum:'a'.repeat(64),statements:['CREATE TABLE transient(id TEXT)','INSERT INTO missing_table VALUES (1)']};
   await assert.rejects(applyMigrations(db,[...migrations,bad]));
   assert.deepEqual((await db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")).rows,[]);
-  assert.deepEqual(await applyMigrations(db,migrations),['0001_initial.sql']);
+  assert.deepEqual(await applyMigrations(db,migrations),migrations.map(m=>m.name));
 });
 
 test('cross-group songs, events, people and revisions cannot be linked',async t=>{
