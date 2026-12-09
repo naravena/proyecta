@@ -1,6 +1,8 @@
 # Mapa de repositorio
 
 ## Estado auditado (no es estructura ya migrada)
+Verificación F0 del 2026-12-09: Desktop local/remoto `837043e60c2cd5f6a1ff5027c9846136977cfc0a` (incluye la documentación de arquitectura); Ensayo local descargado/remoto `fbdd2c79224fbdbd1d7cd3690887f66c05ecb166`. Rama `feat/ecosystem-integration`; sin importación ni reorganización todavía por bloqueo crítico de continuidad de firma APK. Véase [STATUS](./STATUS.md) para pruebas y reanudación. Los SHA siguientes describen la auditoría histórica, no sustituyen estos HEAD verificados.
+
 Desktop main 4034f00007a7e0f379e82c5f9dc25384804fff51: apps/desktop/src-tauri/src/lib.rs (library.json, comandos), lan.rs (HTTP/QR), apps/desktop/web/ (UI, projector, stage, remote), crates/core-engine/src/lib.rs (Song, AppSnapshot, ServiceEntry).
 Ensayo main fbdd2c79224fbdbd1d7cd3690887f66c05ecb166: src-tauri/src/lib.rs (comandos, sync_cloud solo canciones); crates/songbook-store/src/{lib.rs,cloud.rs} (SQLite, metadatos/cola/conflictos); crates/turso-sync/src/lib.rs (libSQL directo, versiones/idempotencia); database/migrations/0001_initial.sql; tools/turso/; web/{commands,controller,connections,setlists,reader,charts,catalog,song-form}.js; tests/smoke.mjs; .github/workflows/android.yml (Bun y jobs paralelos).
 Core fijado por Ensayo: 77ca5dd212d72dc4c33cf0adb72dea6ec0e10348, crates/core-engine/src/rehearsal.rs (transposición, ChordPro, Setlist, RehearsalLibrary). Falta en main Desktop auditado. No actualizar SHA a ciegas.
@@ -16,3 +18,12 @@ Core fijado por Ensayo: 77ca5dd212d72dc4c33cf0adb72dea6ec0e10348, crates/core-en
 - docs/adr, ARCHITECTURE, ECOSYSTEM_ROADMAP, STATUS, TESTING, CODEX_THREADS.
 - Cargo.toml/Cargo.lock y package.json/bun.lock raíz; workflows CI/release.
 Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar este mapa tras mover archivos.
+
+## Puntos relevantes confirmados en F0
+
+- `Cargo.toml` raíz ya agrupa Desktop y core; aún no incluye crates ni adaptador de Ensayo. No existe todavía Bun Workspace raíz.
+- `.github/workflows/core-tests.yml`: test del workspace actual en Windows; no verifica fmt/clippy.
+- `.github/workflows/release-windows.yml`: entrega Desktop por tags `v*`; sin cambios en esta subfase.
+- En el árbol original de Ensayo: `.github/workflows/android.yml` conserva una clave preview en caché del repositorio; `scripts/configure-android.py` la genera si falta. No son archivos ya importados al monorepo.
+- Identidades comprobadas y sin modificar: Desktop `org.lumenstage.desktop`; Ensayo `es.proyecta.ensayo`, APK preview `es.proyecta.ensayo.preview`.
+- Referencias de respaldo locales: `backup/ecosystem-desktop-20261209`, `backup/ecosystem-ensayo-20261209`; historia original de Ensayo en `refs/remotes/ensayo/main`. No hay todavía merge de esa historia en la rama de integración.
