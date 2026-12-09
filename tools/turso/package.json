@@ -1,0 +1,12 @@
+{
+  "name": "proyecta-turso-ops",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test test/schema.test.mjs test/initial-import.test.mjs",
+    "migrate": "node migrate.mjs"
+  },
+  "dependencies": {
+    "@libsql/client": "0.18.0"
+  }
+}

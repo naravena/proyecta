@@ -29,7 +29,13 @@ pub struct Slide {
 
 impl Slide {
     pub fn text(body: impl Into<String>) -> Self {
-        Self { id: Uuid::new_v4(), body: body.into(), image_path: None, label: String::new(), chords_body: String::new() }
+        Self {
+            id: Uuid::new_v4(),
+            body: body.into(),
+            image_path: None,
+            label: String::new(),
+            chords_body: String::new(),
+        }
     }
 }
 
@@ -116,10 +122,20 @@ pub struct ServiceEntry {
 impl Default for ServiceEntry {
     fn default() -> Self {
         Self {
-            id: Uuid::new_v4(), source_id: None, kind: ItemKind::CustomText, title: String::new(),
-            slides: Vec::new(), chords: String::new(), notes: String::new(), background_image: None,
-            media_path: None, media_missing: false,
-            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            id: Uuid::new_v4(),
+            source_id: None,
+            kind: ItemKind::CustomText,
+            title: String::new(),
+            slides: Vec::new(),
+            chords: String::new(),
+            notes: String::new(),
+            background_image: None,
+            media_path: None,
+            media_missing: false,
+            artist: String::new(),
+            key: String::new(),
+            bpm: None,
+            time_signature: String::new(),
         }
     }
 }
@@ -181,7 +197,9 @@ impl PresentationTheme {
         if !is_hex_color(&self.background_color) || !is_hex_color(&self.text_color) {
             return Err("Los colores del tema deben tener formato #RRGGBB".into());
         }
-        if !["Segoe UI", "Arial", "Georgia", "Verdana", "Tahoma"].contains(&self.font_family.as_str()) {
+        if !["Segoe UI", "Arial", "Georgia", "Verdana", "Tahoma"]
+            .contains(&self.font_family.as_str())
+        {
             return Err("La fuente seleccionada no está disponible".into());
         }
         if !(24..=120).contains(&self.font_size_px) {
@@ -276,7 +294,12 @@ pub struct ServiceFile {
 
 impl Default for ServiceFile {
     fn default() -> Self {
-        Self { format_version: 1, service_name: String::new(), service_date: String::new(), service: Vec::new() }
+        Self {
+            format_version: 1,
+            service_name: String::new(),
+            service_date: String::new(),
+            service: Vec::new(),
+        }
     }
 }
 
@@ -307,7 +330,8 @@ pub fn split_lyrics(text: &str) -> Vec<Slide> {
 pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
     let document: serde_json::Value = serde_json::from_slice(bytes)
         .map_err(|error| format!("El archivo no es un JSON válido: {error}"))?;
-    let records = document.as_array()
+    let records = document
+        .as_array()
         .or_else(|| document.get("songs").and_then(serde_json::Value::as_array))
         .ok_or_else(|| "El JSON debe contener una lista de canciones".to_owned())?;
     if records.is_empty() {
@@ -317,23 +341,48 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
     let mut songs = Vec::with_capacity(records.len());
     for (record_index, record) in records.iter().enumerate() {
         let record_number = record_index + 1;
-        let title = record.get("title").and_then(serde_json::Value::as_str).unwrap_or_default().trim();
+        let title = record
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .trim();
         if title.is_empty() {
             return Err(format!("La canción {record_number} no tiene título"));
         }
 
         let lyrics = record.get("lyrics").and_then(serde_json::Value::as_object);
         let mut slides = Vec::new();
-        if let Some(paragraphs) = lyrics.and_then(|lyrics| lyrics.get("paragraphs")).and_then(serde_json::Value::as_array) {
+        if let Some(paragraphs) = lyrics
+            .and_then(|lyrics| lyrics.get("paragraphs"))
+            .and_then(serde_json::Value::as_array)
+        {
             let mut ordered: Vec<_> = paragraphs.iter().enumerate().collect();
-            ordered.sort_by_key(|(index, paragraph)| paragraph.get("number")
-                .and_then(serde_json::Value::as_u64).unwrap_or(*index as u64 + 1));
+            ordered.sort_by_key(|(index, paragraph)| {
+                paragraph
+                    .get("number")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(*index as u64 + 1)
+            });
             for (_, paragraph) in ordered {
-                let body = paragraph.get("text").and_then(serde_json::Value::as_str).unwrap_or_default().trim_end();
-                if body.trim().is_empty() { continue; }
+                let body = paragraph
+                    .get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .trim_end();
+                if body.trim().is_empty() {
+                    continue;
+                }
                 let mut slide = Slide::text(body);
-                slide.label = paragraph.get("description").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned();
-                let annotated = paragraph.get("text_with_comment").and_then(serde_json::Value::as_str).unwrap_or_default();
+                slide.label = paragraph
+                    .get("description")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let annotated = paragraph
+                    .get("text_with_comment")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
                 if !annotated.trim().is_empty() && annotated.trim() != body.trim() {
                     slide.chords_body = annotated.trim().to_owned();
                 }
@@ -341,22 +390,34 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
             }
         }
         if slides.is_empty() {
-            let full_text = lyrics.and_then(|lyrics| lyrics.get("full_text"))
-                .and_then(serde_json::Value::as_str).unwrap_or_default();
+            let full_text = lyrics
+                .and_then(|lyrics| lyrics.get("full_text"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
             slides = split_lyrics(full_text);
         }
         if slides.is_empty() {
-            return Err(format!("La canción {record_number} («{title}») no contiene letra"));
+            return Err(format!(
+                "La canción {record_number} («{title}») no contiene letra"
+            ));
         }
 
         let mut source_metadata = record.clone();
         if let Some(fields) = source_metadata.as_object_mut() {
-            for field in ["id", "title", "artist", "author", "note", "key", "bpm", "time_sig", "lyrics"] {
+            for field in [
+                "id", "title", "artist", "author", "note", "key", "bpm", "time_sig", "lyrics",
+            ] {
                 fields.remove(field);
             }
-            if let Some(full_text_with_comment) = lyrics.and_then(|lyrics| lyrics.get("full_text_with_comment"))
-                .and_then(serde_json::Value::as_str).filter(|text| !text.trim().is_empty()) {
-                fields.insert("fullTextWithComment".into(), serde_json::Value::String(full_text_with_comment.to_owned()));
+            if let Some(full_text_with_comment) = lyrics
+                .and_then(|lyrics| lyrics.get("full_text_with_comment"))
+                .and_then(serde_json::Value::as_str)
+                .filter(|text| !text.trim().is_empty())
+            {
+                fields.insert(
+                    "fullTextWithComment".into(),
+                    serde_json::Value::String(full_text_with_comment.to_owned()),
+                );
             }
             fields.retain(|_, value| match value {
                 serde_json::Value::Null => false,
@@ -366,7 +427,10 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
                 _ => true,
             });
         }
-        let source_metadata = if source_metadata.as_object().is_some_and(|fields| !fields.is_empty()) {
+        let source_metadata = if source_metadata
+            .as_object()
+            .is_some_and(|fields| !fields.is_empty())
+        {
             Some(source_metadata)
         } else {
             None
@@ -376,19 +440,47 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
             serde_json::Value::Number(value) => Some(value.to_string()),
             _ => None,
         });
-        let bpm = record.get("bpm").and_then(serde_json::Value::as_f64).filter(|value| *value > 0.0);
+        let bpm = record
+            .get("bpm")
+            .and_then(serde_json::Value::as_f64)
+            .filter(|value| *value > 0.0);
 
         songs.push(Song {
             id: Uuid::new_v4(),
             title: title.to_owned(),
-            author: record.get("author").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
+            author: record
+                .get("author")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
             slides,
             chords: String::new(),
-            artist: record.get("artist").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
-            key: record.get("key").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
+            artist: record
+                .get("artist")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            key: record
+                .get("key")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
             bpm,
-            time_signature: record.get("time_sig").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
-            notes: record.get("note").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned(),
+            time_signature: record
+                .get("time_sig")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            notes: record
+                .get("note")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
             source_id,
             source_format: Some("songbook-json".into()),
             source_metadata,
@@ -399,11 +491,17 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
 
 impl AppSnapshot {
     pub fn import_songbook(&mut self, songs: Vec<Song>) -> SongbookImportSummary {
-        let mut summary = SongbookImportSummary { imported: 0, skipped: 0 };
+        let mut summary = SongbookImportSummary {
+            imported: 0,
+            skipped: 0,
+        };
         for song in songs {
-            let duplicate_source_id = song.source_id.as_ref().is_some_and(|source_id| self.songs.iter().any(|existing| {
-                existing.source_format == song.source_format && existing.source_id.as_ref() == Some(source_id)
-            }));
+            let duplicate_source_id = song.source_id.as_ref().is_some_and(|source_id| {
+                self.songs.iter().any(|existing| {
+                    existing.source_format == song.source_format
+                        && existing.source_id.as_ref() == Some(source_id)
+                })
+            });
             let normalized_title = song.title.trim().to_lowercase();
             let normalized_artist = song.artist.trim().to_lowercase();
             let duplicate_credit = self.songs.iter().any(|existing| {
@@ -428,7 +526,11 @@ impl AppSnapshot {
         if title.is_empty() {
             return Err("El título de la canción es obligatorio".into());
         }
-        if draft.slides.iter().all(|slide| slide.body.trim().is_empty()) {
+        if draft
+            .slides
+            .iter()
+            .all(|slide| slide.body.trim().is_empty())
+        {
             return Err("La canción debe tener al menos una diapositiva con texto".into());
         }
 
@@ -458,7 +560,10 @@ impl AppSnapshot {
     }
 
     pub fn add_song(&mut self, song_id: EntityId) -> Result<EntityId, String> {
-        let song = self.songs.iter().find(|song| song.id == song_id)
+        let song = self
+            .songs
+            .iter()
+            .find(|song| song.id == song_id)
             .ok_or_else(|| "No se encontró la canción".to_owned())?;
         let entry = ServiceEntry {
             id: Uuid::new_v4(),
@@ -478,7 +583,10 @@ impl AppSnapshot {
         };
         let id = entry.id;
         self.service.push(entry);
-        self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
+        self.preview = Some(Cursor {
+            entry_id: id,
+            slide_index: 0,
+        });
         self.bump_version();
         Ok(id)
     }
@@ -501,14 +609,24 @@ impl AppSnapshot {
             background_image: None,
             media_path: None,
             media_missing: false,
-            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            artist: String::new(),
+            key: String::new(),
+            bpm: None,
+            time_signature: String::new(),
         });
-        self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
+        self.preview = Some(Cursor {
+            entry_id: id,
+            slide_index: 0,
+        });
         self.bump_version();
         Ok(id)
     }
 
-    pub fn add_image_to_service(&mut self, title: String, data_uri: String) -> Result<EntityId, String> {
+    pub fn add_image_to_service(
+        &mut self,
+        title: String,
+        data_uri: String,
+    ) -> Result<EntityId, String> {
         let title = title.trim();
         if title.is_empty() || data_uri.trim().is_empty() {
             return Err("Selecciona una imagen válida".into());
@@ -519,31 +637,64 @@ impl AppSnapshot {
             source_id: None,
             kind: ItemKind::Image,
             title: title.to_owned(),
-            slides: vec![Slide { id: Uuid::new_v4(), body: String::new(), image_path: Some(data_uri), label: String::new(), chords_body: String::new() }],
+            slides: vec![Slide {
+                id: Uuid::new_v4(),
+                body: String::new(),
+                image_path: Some(data_uri),
+                label: String::new(),
+                chords_body: String::new(),
+            }],
             chords: String::new(),
             notes: String::new(),
             background_image: None,
             media_path: None,
             media_missing: false,
-            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            artist: String::new(),
+            key: String::new(),
+            bpm: None,
+            time_signature: String::new(),
         });
-        self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
+        self.preview = Some(Cursor {
+            entry_id: id,
+            slide_index: 0,
+        });
         self.bump_version();
         Ok(id)
     }
 
-    pub fn add_media_to_service(&mut self, title: String, media_path: String, kind: ItemKind) -> Result<EntityId, String> {
-        if !matches!(kind, ItemKind::Audio | ItemKind::Video) || title.trim().is_empty() || media_path.trim().is_empty() {
+    pub fn add_media_to_service(
+        &mut self,
+        title: String,
+        media_path: String,
+        kind: ItemKind,
+    ) -> Result<EntityId, String> {
+        if !matches!(kind, ItemKind::Audio | ItemKind::Video)
+            || title.trim().is_empty()
+            || media_path.trim().is_empty()
+        {
             return Err("Selecciona un archivo de audio o vídeo válido".into());
         }
         let id = Uuid::new_v4();
         self.service.push(ServiceEntry {
-            id, source_id: None, kind, title: title.trim().to_owned(), slides: vec![Slide::text(title.trim())],
-            chords: String::new(), notes: String::new(), background_image: None,
-            media_path: Some(media_path), media_missing: false,
-            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            id,
+            source_id: None,
+            kind,
+            title: title.trim().to_owned(),
+            slides: vec![Slide::text(title.trim())],
+            chords: String::new(),
+            notes: String::new(),
+            background_image: None,
+            media_path: Some(media_path),
+            media_missing: false,
+            artist: String::new(),
+            key: String::new(),
+            bpm: None,
+            time_signature: String::new(),
         });
-        self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
+        self.preview = Some(Cursor {
+            entry_id: id,
+            slide_index: 0,
+        });
         self.bump_version();
         Ok(id)
     }
@@ -553,13 +704,25 @@ impl AppSnapshot {
         if module.name.is_empty() || module.books.is_empty() {
             return Err("El módulo bíblico necesita nombre y libros".into());
         }
-        if module.books.iter().any(|book| book.name.trim().is_empty() || book.chapters.is_empty()
-            || book.chapters.iter().any(|chapter| chapter.verses.is_empty()
-                || chapter.verses.iter().any(|verse| verse.text.trim().is_empty()))) {
+        if module.books.iter().any(|book| {
+            book.name.trim().is_empty()
+                || book.chapters.is_empty()
+                || book.chapters.iter().any(|chapter| {
+                    chapter.verses.is_empty()
+                        || chapter
+                            .verses
+                            .iter()
+                            .any(|verse| verse.text.trim().is_empty())
+                })
+        }) {
             return Err("El módulo contiene libros, capítulos o versículos vacíos".into());
         }
         let id = module.id;
-        if let Some(existing) = self.bible_modules.iter_mut().find(|existing| existing.id == id) {
+        if let Some(existing) = self
+            .bible_modules
+            .iter_mut()
+            .find(|existing| existing.id == id)
+        {
             *existing = module;
         } else {
             self.bible_modules.push(module);
@@ -568,8 +731,15 @@ impl AppSnapshot {
         Ok(id)
     }
 
-    pub fn add_bible_passage(&mut self, module_id: EntityId, reference: &str) -> Result<EntityId, String> {
-        let module = self.bible_modules.iter().find(|module| module.id == module_id)
+    pub fn add_bible_passage(
+        &mut self,
+        module_id: EntityId,
+        reference: &str,
+    ) -> Result<EntityId, String> {
+        let module = self
+            .bible_modules
+            .iter()
+            .find(|module| module.id == module_id)
             .ok_or_else(|| "No se encontró el módulo bíblico".to_owned())?;
         let (title, text) = Self::lookup_bible_passage(module, reference)?;
         let slides = text.split("\n\n").map(Slide::text).collect();
@@ -585,31 +755,54 @@ impl AppSnapshot {
             background_image: None,
             media_path: None,
             media_missing: false,
-            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            artist: String::new(),
+            key: String::new(),
+            bpm: None,
+            time_signature: String::new(),
         });
-        self.preview = Some(Cursor { entry_id: id, slide_index: 0 });
+        self.preview = Some(Cursor {
+            entry_id: id,
+            slide_index: 0,
+        });
         self.bump_version();
         Ok(id)
     }
 
-    pub fn set_entry_background(&mut self, entry_id: EntityId, data_uri: Option<String>) -> Result<(), String> {
+    pub fn set_entry_background(
+        &mut self,
+        entry_id: EntityId,
+        data_uri: Option<String>,
+    ) -> Result<(), String> {
         if data_uri.as_ref().is_some_and(|uri| uri.trim().is_empty()) {
             return Err("El fondo debe apuntar a una imagen válida".into());
         }
-        let entry = self.service.iter_mut().find(|entry| entry.id == entry_id)
+        let entry = self
+            .service
+            .iter_mut()
+            .find(|entry| entry.id == entry_id)
             .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
         entry.background_image = data_uri;
         self.bump_version();
         Ok(())
     }
 
-    pub fn set_slide_image(&mut self, entry_id: EntityId, slide_index: usize, data_uri: Option<String>) -> Result<(), String> {
+    pub fn set_slide_image(
+        &mut self,
+        entry_id: EntityId,
+        slide_index: usize,
+        data_uri: Option<String>,
+    ) -> Result<(), String> {
         if data_uri.as_ref().is_some_and(|uri| uri.trim().is_empty()) {
             return Err("El fondo debe apuntar a una imagen válida".into());
         }
-        let entry = self.service.iter_mut().find(|entry| entry.id == entry_id)
+        let entry = self
+            .service
+            .iter_mut()
+            .find(|entry| entry.id == entry_id)
             .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
-        let slide = entry.slides.get_mut(slide_index)
+        let slide = entry
+            .slides
+            .get_mut(slide_index)
             .ok_or_else(|| "No se encontró la diapositiva".to_owned())?;
         slide.image_path = data_uri;
         self.bump_version();
@@ -635,9 +828,13 @@ impl AppSnapshot {
     }
 
     pub fn move_service_entry(&mut self, entry_id: EntityId, delta: isize) -> Result<(), String> {
-        let from = self.service.iter().position(|entry| entry.id == entry_id)
+        let from = self
+            .service
+            .iter()
+            .position(|entry| entry.id == entry_id)
             .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
-        let to = (from as isize + delta).clamp(0, self.service.len().saturating_sub(1) as isize) as usize;
+        let to = (from as isize + delta).clamp(0, self.service.len().saturating_sub(1) as isize)
+            as usize;
         if from != to {
             self.service.swap(from, to);
             self.bump_version();
@@ -647,33 +844,53 @@ impl AppSnapshot {
 
     pub fn remove_service_entry(&mut self, entry_id: EntityId) {
         self.service.retain(|entry| entry.id != entry_id);
-        if self.preview.as_ref().is_some_and(|cursor| cursor.entry_id == entry_id) {
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|cursor| cursor.entry_id == entry_id)
+        {
             self.preview = None;
         }
-        if self.live.as_ref().is_some_and(|cursor| cursor.entry_id == entry_id) {
+        if self
+            .live
+            .as_ref()
+            .is_some_and(|cursor| cursor.entry_id == entry_id)
+        {
             self.live = None;
         }
         self.bump_version();
     }
 
     pub fn select_preview(&mut self, entry_id: EntityId, slide_index: usize) -> Result<(), String> {
-        let entry = self.service.iter().find(|entry| entry.id == entry_id)
+        let entry = self
+            .service
+            .iter()
+            .find(|entry| entry.id == entry_id)
             .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
         if slide_index >= entry.slides.len() {
             return Err("El número de diapositiva no es válido".into());
         }
-        self.preview = Some(Cursor { entry_id, slide_index });
+        self.preview = Some(Cursor {
+            entry_id,
+            slide_index,
+        });
         self.bump_version();
         Ok(())
     }
 
     pub fn project_slide(&mut self, entry_id: EntityId, slide_index: usize) -> Result<(), String> {
-        let entry = self.service.iter().find(|entry| entry.id == entry_id)
+        let entry = self
+            .service
+            .iter()
+            .find(|entry| entry.id == entry_id)
             .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
         if slide_index >= entry.slides.len() {
             return Err("El número de diapositiva no es válido".into());
         }
-        let target = Cursor { entry_id, slide_index };
+        let target = Cursor {
+            entry_id,
+            slide_index,
+        };
         let previous_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
         self.preview = Some(target.clone());
         self.live = Some(target);
@@ -704,7 +921,11 @@ impl AppSnapshot {
     }
 
     pub fn set_blank_mode(&mut self, blank: bool) {
-        let next_mode = if blank { BlankMode::Black } else { BlankMode::None };
+        let next_mode = if blank {
+            BlankMode::Black
+        } else {
+            BlankMode::None
+        };
         if self.blank_mode != next_mode {
             self.blank_mode = next_mode;
             self.bump_version();
@@ -713,21 +934,38 @@ impl AppSnapshot {
 
     pub fn step_live(&mut self, delta: isize) {
         let Some(mut cursor) = self.live.clone() else {
-            let selected = self.preview.as_ref().filter(|preview| {
-                self.service.iter().any(|entry| entry.id == preview.entry_id && preview.slide_index < entry.slides.len())
-            }).cloned();
-            let initial = selected.or_else(|| self.service.iter().find(|entry| !entry.slides.is_empty()).map(|entry| Cursor {
-                entry_id: entry.id,
-                slide_index: if delta < 0 { entry.slides.len() - 1 } else { 0 },
-            }));
-            let Some(cursor) = initial else { return; };
+            let selected = self
+                .preview
+                .as_ref()
+                .filter(|preview| {
+                    self.service.iter().any(|entry| {
+                        entry.id == preview.entry_id && preview.slide_index < entry.slides.len()
+                    })
+                })
+                .cloned();
+            let initial = selected.or_else(|| {
+                self.service
+                    .iter()
+                    .find(|entry| !entry.slides.is_empty())
+                    .map(|entry| Cursor {
+                        entry_id: entry.id,
+                        slide_index: if delta < 0 { entry.slides.len() - 1 } else { 0 },
+                    })
+            });
+            let Some(cursor) = initial else {
+                return;
+            };
             self.record_song_projection(cursor.entry_id);
             self.live = Some(cursor);
             self.blank_mode = BlankMode::None;
             self.bump_version();
             return;
         };
-        let Some(entry_index) = self.service.iter().position(|entry| entry.id == cursor.entry_id) else {
+        let Some(entry_index) = self
+            .service
+            .iter()
+            .position(|entry| entry.id == cursor.entry_id)
+        else {
             self.live = None;
             return;
         };
@@ -743,7 +981,11 @@ impl AppSnapshot {
             }
             let entry = &self.service[next_entry as usize];
             cursor.entry_id = entry.id;
-            cursor.slide_index = if delta < 0 { entry.slides.len().saturating_sub(1) } else { 0 };
+            cursor.slide_index = if delta < 0 {
+                entry.slides.len().saturating_sub(1)
+            } else {
+                0
+            };
         }
         let entered_new_item = cursor.entry_id != previous_entry_id;
         let new_entry_id = cursor.entry_id;
@@ -756,16 +998,31 @@ impl AppSnapshot {
 
     pub fn live_entry(&self) -> Option<&ServiceEntry> {
         let cursor = self.live.as_ref()?;
-        self.service.iter().find(|entry| entry.id == cursor.entry_id)
+        self.service
+            .iter()
+            .find(|entry| entry.id == cursor.entry_id)
     }
 
     fn record_song_projection(&mut self, entry_id: EntityId) {
-        let Some(entry) = self.service.iter().find(|entry| entry.id == entry_id) else { return; };
-        if entry.kind != ItemKind::Song { return; }
-        let Some(song_id) = entry.source_id else { return; };
-        let timestamp_ms = SystemTime::now().duration_since(UNIX_EPOCH)
-            .unwrap_or_default().as_millis().min(u64::MAX as u128) as u64;
-        self.projection_history.push(ProjectionRecord { timestamp_ms, song_id, title: entry.title.clone() });
+        let Some(entry) = self.service.iter().find(|entry| entry.id == entry_id) else {
+            return;
+        };
+        if entry.kind != ItemKind::Song {
+            return;
+        }
+        let Some(song_id) = entry.source_id else {
+            return;
+        };
+        let timestamp_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .min(u64::MAX as u128) as u64;
+        self.projection_history.push(ProjectionRecord {
+            timestamp_ms,
+            song_id,
+            title: entry.title.clone(),
+        });
         const HISTORY_LIMIT: usize = 10_000;
         if self.projection_history.len() > HISTORY_LIMIT {
             let excess = self.projection_history.len() - HISTORY_LIMIT;
@@ -773,41 +1030,77 @@ impl AppSnapshot {
         }
     }
 
-pub fn lookup_bible_passage(module: &BibleModule, reference: &str) -> Result<(String, String), String> {
-    let normalized = reference.trim().to_lowercase();
-    let mut matched: Option<(&BibleBook, &str)> = None;
-    for book in &module.books {
-        let name = book.name.to_lowercase();
-        if let Some(rest) = normalized.strip_prefix(&name) {
-            if rest.starts_with(' ') && matched.is_none_or(|(current, _)| name.len() > current.name.len()) {
-                matched = Some((book, rest.trim()));
+    pub fn lookup_bible_passage(
+        module: &BibleModule,
+        reference: &str,
+    ) -> Result<(String, String), String> {
+        let normalized = reference.trim().to_lowercase();
+        let mut matched: Option<(&BibleBook, &str)> = None;
+        for book in &module.books {
+            let name = book.name.to_lowercase();
+            if let Some(rest) = normalized.strip_prefix(&name) {
+                if rest.starts_with(' ')
+                    && matched.is_none_or(|(current, _)| name.len() > current.name.len())
+                {
+                    matched = Some((book, rest.trim()));
+                }
             }
         }
+        let (book, coordinates) =
+            matched.ok_or_else(|| "No se reconoce el libro de la referencia".to_owned())?;
+        let (chapter_str, verses_str) = coordinates
+            .split_once(':')
+            .ok_or_else(|| "Usa una referencia como «Juan 3:16» o «Juan 3:16-18»".to_owned())?;
+        let chapter_number = chapter_str
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| "El capítulo no es válido".to_owned())?;
+        let (start_str, end_str) = verses_str
+            .trim()
+            .split_once('-')
+            .unwrap_or((verses_str.trim(), verses_str.trim()));
+        let start = start_str
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| "El versículo no es válido".to_owned())?;
+        let end = end_str
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| "El rango de versículos no es válido".to_owned())?;
+        if start == 0 || end < start || end - start > 99 {
+            return Err("El rango debe ser válido y no superar 100 versículos".into());
+        }
+        let chapter = book
+            .chapters
+            .iter()
+            .find(|chapter| chapter.number == chapter_number)
+            .ok_or_else(|| "El capítulo no existe en este módulo".to_owned())?;
+        let mut selected = Vec::new();
+        for number in start..=end {
+            let verse = chapter
+                .verses
+                .iter()
+                .find(|verse| verse.number == number)
+                .ok_or_else(|| format!("El versículo {number} no existe en este módulo"))?;
+            selected.push(format!("{number}. {}", verse.text.trim()));
+        }
+        let title = format!(
+            "{} {}:{}{}",
+            book.name,
+            chapter_number,
+            start,
+            if start == end {
+                String::new()
+            } else {
+                format!("-{end}")
+            }
+        );
+        Ok((title, selected.join("\n\n")))
     }
-    let (book, coordinates) = matched.ok_or_else(|| "No se reconoce el libro de la referencia".to_owned())?;
-    let (chapter_str, verses_str) = coordinates.split_once(':')
-        .ok_or_else(|| "Usa una referencia como «Juan 3:16» o «Juan 3:16-18»".to_owned())?;
-    let chapter_number = chapter_str.trim().parse::<u16>().map_err(|_| "El capítulo no es válido".to_owned())?;
-    let (start_str, end_str) = verses_str.trim().split_once('-').unwrap_or((verses_str.trim(), verses_str.trim()));
-    let start = start_str.trim().parse::<u16>().map_err(|_| "El versículo no es válido".to_owned())?;
-    let end = end_str.trim().parse::<u16>().map_err(|_| "El rango de versículos no es válido".to_owned())?;
-    if start == 0 || end < start || end - start > 99 {
-        return Err("El rango debe ser válido y no superar 100 versículos".into());
-    }
-    let chapter = book.chapters.iter().find(|chapter| chapter.number == chapter_number)
-        .ok_or_else(|| "El capítulo no existe en este módulo".to_owned())?;
-    let mut selected = Vec::new();
-    for number in start..=end {
-        let verse = chapter.verses.iter().find(|verse| verse.number == number)
-            .ok_or_else(|| format!("El versículo {number} no existe en este módulo"))?;
-        selected.push(format!("{number}. {}", verse.text.trim()));
-    }
-    let title = format!("{} {}:{}{}", book.name, chapter_number, start,
-        if start == end { String::new() } else { format!("-{end}") });
-    Ok((title, selected.join("\n\n")))
-}
 
-    fn bump_version(&mut self) { self.version = self.version.saturating_add(1); }
+    fn bump_version(&mut self) {
+        self.version = self.version.saturating_add(1);
+    }
 }
 
 #[cfg(test)]
@@ -815,15 +1108,23 @@ mod tests {
     use super::*;
 
     fn save_song(snapshot: &mut AppSnapshot, title: &str, lyrics: &str) -> EntityId {
-        snapshot.upsert_song(SongDraft {
-            id: None,
-            title: title.to_owned(),
-            author: "Prueba".to_owned(),
-            slides: split_lyrics(lyrics),
-            chords: String::new(),
-            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
-            notes: String::new(), source_id: None, source_format: None, source_metadata: None,
-        }).expect("song should be valid")
+        snapshot
+            .upsert_song(SongDraft {
+                id: None,
+                title: title.to_owned(),
+                author: "Prueba".to_owned(),
+                slides: split_lyrics(lyrics),
+                chords: String::new(),
+                artist: String::new(),
+                key: String::new(),
+                bpm: None,
+                time_signature: String::new(),
+                notes: String::new(),
+                source_id: None,
+                source_format: None,
+                source_metadata: None,
+            })
+            .expect("song should be valid")
     }
 
     fn add_song(snapshot: &mut AppSnapshot, song_id: EntityId) -> EntityId {
@@ -859,7 +1160,9 @@ mod tests {
         let song_id = save_song(&mut snapshot, "Canción", "Primera\n\nSegunda");
         let entry_id = add_song(&mut snapshot, song_id);
 
-        snapshot.select_preview(entry_id, 1).expect("slide should exist");
+        snapshot
+            .select_preview(entry_id, 1)
+            .expect("slide should exist");
         assert!(snapshot.live.is_none());
 
         snapshot.go_live().expect("preview should go live");
@@ -875,21 +1178,44 @@ mod tests {
         let second_song = save_song(&mut snapshot, "Segunda", "B1\n\nB2");
         let first_entry = add_song(&mut snapshot, first_song);
         let second_entry = add_song(&mut snapshot, second_song);
-        snapshot.select_preview(first_entry, 0).expect("first slide should exist");
+        snapshot
+            .select_preview(first_entry, 0)
+            .expect("first slide should exist");
         snapshot.go_live().expect("preview should go live");
 
         snapshot.step_live(1);
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(1));
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.slide_index),
+            Some(1)
+        );
         snapshot.step_live(1);
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.entry_id), Some(second_entry));
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(0));
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.entry_id),
+            Some(second_entry)
+        );
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.slide_index),
+            Some(0)
+        );
         snapshot.step_live(-1);
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.entry_id), Some(first_entry));
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(1));
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.entry_id),
+            Some(first_entry)
+        );
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.slide_index),
+            Some(1)
+        );
         snapshot.step_live(-1);
         snapshot.step_live(-1);
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.entry_id), Some(first_entry));
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(0));
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.entry_id),
+            Some(first_entry)
+        );
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.slide_index),
+            Some(0)
+        );
     }
 
     #[test]
@@ -897,25 +1223,35 @@ mod tests {
         let mut snapshot = AppSnapshot::default();
         let song_id = save_song(&mut snapshot, "Canción", "Primera\n\nSegunda");
         let entry_id = add_song(&mut snapshot, song_id);
-        snapshot.select_preview(entry_id, 1).expect("slide should exist");
+        snapshot
+            .select_preview(entry_id, 1)
+            .expect("slide should exist");
         snapshot.go_live().expect("preview should go live");
         let version_before_blank = snapshot.version;
 
         snapshot.set_blank_mode(true);
         assert_eq!(snapshot.blank_mode, BlankMode::Black);
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(1));
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.slide_index),
+            Some(1)
+        );
         assert!(snapshot.version > version_before_blank);
 
         snapshot.set_blank_mode(false);
         assert_eq!(snapshot.blank_mode, BlankMode::None);
-        assert_eq!(snapshot.live.as_ref().map(|cursor| cursor.slide_index), Some(1));
+        assert_eq!(
+            snapshot.live.as_ref().map(|cursor| cursor.slide_index),
+            Some(1)
+        );
     }
 
     #[test]
     fn saved_service_round_trips_with_private_notes() {
-        let mut snapshot = AppSnapshot::default();
-        snapshot.service_name = "Reunión principal".into();
-        snapshot.service_date = "2026-12-06".into();
+        let mut snapshot = AppSnapshot {
+            service_name: "Reunión principal".into(),
+            service_date: "2026-12-06".into(),
+            ..AppSnapshot::default()
+        };
         let song_id = save_song(&mut snapshot, "Canción", "Verso\n\nCoro");
         let entry_id = add_song(&mut snapshot, song_id);
         snapshot.service[0].notes = "Indicación privada".to_owned();
@@ -928,7 +1264,8 @@ mod tests {
         };
 
         let json = serde_json::to_string(&file).expect("service should serialize");
-        let restored: ServiceFile = serde_json::from_str(&json).expect("service should deserialize");
+        let restored: ServiceFile =
+            serde_json::from_str(&json).expect("service should deserialize");
 
         assert_eq!(restored.format_version, 3);
         assert_eq!(restored.service_name, "Reunión principal");
@@ -942,7 +1279,8 @@ mod tests {
     #[test]
     fn old_service_files_without_metadata_still_open() {
         let old_json = r#"{"formatVersion":1,"service":[]}"#;
-        let restored: ServiceFile = serde_json::from_str(old_json).expect("old service should deserialize");
+        let restored: ServiceFile =
+            serde_json::from_str(old_json).expect("old service should deserialize");
         assert_eq!(restored.format_version, 1);
         assert!(restored.service_name.is_empty());
         assert!(restored.service_date.is_empty());
@@ -951,12 +1289,16 @@ mod tests {
     #[test]
     fn presentation_theme_rejects_unsafe_colors_and_sizes() {
         let mut snapshot = AppSnapshot::default();
-        let mut theme = PresentationTheme::default();
-        theme.background_color = "url(javascript:alert(1))".into();
+        let theme = PresentationTheme {
+            background_color: "url(javascript:alert(1))".into(),
+            ..PresentationTheme::default()
+        };
         assert!(snapshot.set_theme(theme).is_err());
 
-        let mut theme = PresentationTheme::default();
-        theme.font_size_px = 200;
+        let theme = PresentationTheme {
+            font_size_px: 200,
+            ..PresentationTheme::default()
+        };
         assert!(snapshot.set_theme(theme).is_err());
     }
 
@@ -967,7 +1309,9 @@ mod tests {
         let second_song = save_song(&mut snapshot, "Segunda", "B1");
         let first_entry = add_song(&mut snapshot, first_song);
         let _second_entry = add_song(&mut snapshot, second_song);
-        snapshot.select_preview(first_entry, 0).expect("first slide should exist");
+        snapshot
+            .select_preview(first_entry, 0)
+            .expect("first slide should exist");
         snapshot.go_live().expect("preview should go live");
         assert_eq!(snapshot.projection_history.len(), 1);
 
@@ -982,24 +1326,37 @@ mod tests {
     fn offline_bible_module_adds_verse_range_as_separate_slides() {
         let mut snapshot = AppSnapshot::default();
         let module_id = Uuid::new_v4();
-        snapshot.add_bible_module(BibleModule {
-            id: module_id,
-            name: "Modulo de prueba".into(),
-            books: vec![BibleBook {
-                name: "Juan".into(),
-                chapters: vec![BibleChapter {
-                    number: 3,
-                    verses: vec![
-                        BibleVerse { number: 16, text: "Texto uno".into() },
-                        BibleVerse { number: 17, text: "Texto dos".into() },
-                    ],
+        snapshot
+            .add_bible_module(BibleModule {
+                id: module_id,
+                name: "Modulo de prueba".into(),
+                books: vec![BibleBook {
+                    name: "Juan".into(),
+                    chapters: vec![BibleChapter {
+                        number: 3,
+                        verses: vec![
+                            BibleVerse {
+                                number: 16,
+                                text: "Texto uno".into(),
+                            },
+                            BibleVerse {
+                                number: 17,
+                                text: "Texto dos".into(),
+                            },
+                        ],
+                    }],
                 }],
-            }],
-        }).expect("module should be accepted");
+            })
+            .expect("module should be accepted");
 
-        let entry_id = snapshot.add_bible_passage(module_id, "Juan 3:16-17")
+        let entry_id = snapshot
+            .add_bible_passage(module_id, "Juan 3:16-17")
             .expect("verse range should resolve");
-        let entry = snapshot.service.iter().find(|entry| entry.id == entry_id).unwrap();
+        let entry = snapshot
+            .service
+            .iter()
+            .find(|entry| entry.id == entry_id)
+            .unwrap();
         assert_eq!(entry.title, "Juan 3:16-17");
         assert_eq!(entry.kind, ItemKind::Bible);
         assert_eq!(entry.slides.len(), 2);

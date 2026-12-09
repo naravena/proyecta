@@ -1,0 +1,13 @@
+.connections { max-width: 48rem; margin: auto; }
+.connections h1, .connections h2 { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.connections label { display: block; font-size: var(--type-label); }
+.connections .field { margin-bottom: var(--space-4); }
+.connection-banner, .connection-error { padding: var(--space-4); margin: var(--space-3) 0; border-radius: var(--radius-medium); font-size: var(--type-label); line-height: var(--line-body); overflow-wrap: anywhere; }
+.connection-banner { background: var(--surface); }
+.connection-banner p:last-child { margin-bottom: 0; }
+.connection-error { color: var(--danger); border: 1px solid var(--danger); }
+.conflict-summary { border-top: 1px solid var(--border); padding-top: var(--space-4); margin-top: var(--space-4); }
+.connections .cloud-option { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-min); }
+.connections .cloud-option input { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--accent); }
+dialog[data-kind^='conflict'] { margin: auto auto var(--safe-bottom); }
+dialog[data-kind^='conflict'] h2 { min-width: 0; overflow-wrap: anywhere; }

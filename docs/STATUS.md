@@ -1,10 +1,11 @@
 # Estado de integración
 
-F0 completada según la instrucción del usuario que asigna F0.1. Esta copia sigue en la revisión anterior `ac9ec7c`: los registros de F0 que siguen son históricos, no una nueva auditoría ni una reapertura. F0.1 evaluada abajo; F1 no iniciada.
+F0: integración estructural implementada y en validación. F0.1 validada en `4b35087`. F1 pendiente de validar F0; F2+ fuera de alcance. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
+
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
 Hallazgos: falta rehearsal.rs en main Desktop; Desktop JSON, Ensayo SQLite; sync solo canciones, token Turso local y actor dispositivo, repertorios solo locales aunque tablas existen; web depende de Tauri; LAN HTTP y QR existentes.
 Bloqueos/validaciones: esquema real Turso, firma APK, compatibilidad WASM, límites Workers, Safari físico, reglas de autoaprobación/arreglos y purga histórica. No secretos en documentación.
-Siguiente acción: revisar la configuración mínima de F0.1; sin activación automática ni avance a F1. No tocar producción.
+Siguiente acción: verificar CI de F0 y después ejecutar F1 según la continuación autorizada. Los registros anteriores se conservan como históricos.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
 ## 2026-12-09 — F0 iniciada, bloqueada antes de importar
@@ -54,3 +55,15 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Recomendación: RTK por prefijo manual solo donde aporta (Cargo); Graphify opcional; Git acotado y conector Actions por defecto. Conservar salida original, errores, tests y recuperación. Caveman Proxy y Headroom no instalados.
 - Limitación: el árbol disponible aún no representa el monorepo cuya F0 declara completada el usuario. No extrapolar medidas a otra revisión. F1 no ejecutada.
 - Validación documental: `git diff --check`; commit de subfase identificable por `chore(dev): evaluate local structural indexing and output filters`. Próxima acción: revisar la propuesta, no instalar globalmente ni activar hooks.
+
+## Continuación — F0: consolidación estructural
+
+- Historia original `fbdd2c79224fbdbd1d7cd3690887f66c05ecb166` incorporada como segundo padre de un merge sin squash; todos sus commits se conservan. El repositorio original no se modifica ni archiva.
+- Rutas: `apps/ensayo/{src-tauri,web,tests,scripts,docs}`, `crates/{songbook-store,turso-sync}`, `database`, `tools/turso`. Workflows operacionales originales preservados bajo `apps/ensayo/.github/workflows`, deliberadamente inactivos; ninguna migración aplicada se reescribe.
+- Cargo Workspace: cinco miembros; versiones independientes Desktop 0.1.0/Ensayo 0.2.0. F0 mantiene el core Git original de Ensayo; F1 lo sustituirá tras reconciliarlo. Bun Workspace: Desktop, Ensayo y herramientas; dependencias y checksums de los locks originales reutilizados. Bun 1.4.5 en CI con instalación frozen.
+- Identificadores y configuraciones Tauri idénticos a los originales (`org.lumenstage.desktop`, `es.proyecta.ensayo`, preview Android `es.proyecta.ensayo.preview`); sin cambios de rutas internas de datos ni formatos. La migración SQL inicial se verificó byte a byte contra Ensayo.
+- `PROYECTA_ANDROID_VALIDATION=1`: release Android sin firma, sin generar/copiar claves y sin upload/release de APK. Fuera de ese modo, exigir clave original y verificar SHA-256 conocido antes de configurar firma. La recuperación de la clave sigue bloqueando únicamente distribución. Pruebas sintéticas: modo validación idempotente y ausencia de clave falla cerrada, ambas PASS en Windows.
+- fmt aplicado a código existente; Clippy corregido mediante inicializadores de tests, import condicionado a local-tests, `is_none_or` y referencias a slices en tests. Sin supresiones ni modificación del comportamiento de producto.
+- CI: checks Rust/ambos productos en Windows; tests separados libSQL local/store + Playwright/Bun + pruebas SQL locales; Android ARM64 sin firma. Filtros transitivos para apps/crates/locks/workflows. La entrega Windows mantiene sus tags históricos, añade desktop-v* y requiere fmt/Clippy/tests antes de publicar.
+- Validación local: Cargo Metadata (cinco miembros), fmt y Clippy workspace all-targets PASS; tests workspace 24 PASS, tests libSQL local separados 2 PASS, ambos productos compilan en Windows. Warning preexistente de colisión PDB entre bin/lib mobile; no se renombraron identidades para ocultarlo. Bun no está instalado en este ejecutor: no se instala herramienta nueva; frozen/smoke y Android se validan en CI.
+- Commit previsto: `chore(monorepo): consolidate desktop and ensayo workspaces`. Siguiente acción: CI de la integración y después F1. Riesgo pendiente de distribución: clave APK original.

@@ -1,5 +1,17 @@
 # Mapa de repositorio
 
+## Estructura integrada F0
+
+- `apps/desktop/{src-tauri,web,package.json}`: Desktop, identidad y datos preservados.
+- `apps/ensayo/{src-tauri,web,package.json,scripts,tests,docs}`: Ensayo importado con historia; configurador Android y smoke adaptados a raíz compartida.
+- `crates/core-engine`: core local de Desktop; `crates/songbook-store` y `crates/turso-sync`: importados de Ensayo. F0 conserva temporalmente la referencia Git del core de Ensayo.
+- `database/{migrations,imports}`, `tools/turso`: esquema/operaciones existentes sin ejecutar en producción.
+- `Cargo.toml`/`Cargo.lock`, `package.json`/`bun.lock`: workspaces raíz. El package-lock operacional original se conserva como evidencia de resolución.
+- `.github/workflows/core-tests.yml`, `ensayo-android.yml`: CI nativa/UI/Android sin distribución. Workflows Turso originales bajo `apps/ensayo/.github/workflows` son referencia, no activos.
+- `apps/ensayo/tests/test_android_config.py`: guards de firma y validación unsigned. El bridge Rust usa `target/debug/examples` raíz.
+- Firma original pendiente solo para distribución. Los apartados siguientes son el mapa histórico previo, no ausencia actual de estos archivos.
+
+
 ## F0.1 — Herramientas de desarrollo, sin cambios de producto
 
 - `AGENTS.md`: una regla incremental de consumidores y preferencia por plataforma/biblioteca estándar, contrastada con Ponytail.

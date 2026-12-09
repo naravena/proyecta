@@ -1,0 +1,17 @@
+{
+  "name": "proyecta-ecosystem",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "apps/*",
+    "tools/turso"
+  ],
+  "scripts": {
+    "test:ensayo": "bun apps/ensayo/tests/smoke.mjs",
+    "test:tools": "bun --cwd tools/turso run test"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "playwright": "1.65.2"
+  }
+}

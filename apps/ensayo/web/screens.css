@@ -1,0 +1,67 @@
+/* Screen geometry retained for phases 2–5; shared primitives live separately. */
+.page-heading { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:22px; }
+.page-heading p:last-child { font-size:13px; margin-bottom:0; }
+.song-list { display:flex; flex-direction:column; gap:10px; }
+.song-card { border:1px solid var(--border); background:var(--surface); padding:17px 13px; border-radius:14px; display:flex; align-items:center; gap:12px; text-align:left; color:var(--text); width:100%; min-height:86px; }
+.song-icon,.set-icon { width:43px; height:45px; background:var(--soft); color:var(--accent); display:grid; place-items:center; border-radius:12px; flex:none; }
+.song-info { min-width:0; flex:1; }
+.song-info strong { display:block; font-size:15px; line-height:1.4; overflow-wrap:anywhere; }
+.song-info>span { display:block; color:var(--muted); font-size:12px; margin-top:5px; overflow-wrap:anywhere; }
+.key-badge { border:1px solid var(--border); padding:5px 8px; color:var(--accent); font-size:12px; border-radius:7px; font-weight:700; max-width:75px; overflow-wrap:anywhere; }
+.chevron { color:var(--muted); font-size:24px; }
+.panel ol { padding-left:22px; color:var(--muted); line-height:1.65; font-size:14px; }
+.panel li { padding-left:4px; margin-bottom:10px; }
+.connection-icon { width:48px; height:48px; border-radius:14px; display:grid; place-items:center; background:var(--soft); color:var(--accent); margin-bottom:20px; }
+.cards { display:grid; gap:14px; }
+.set-card { display:grid; grid-template-columns:48px 1fr; gap:6px 12px; padding:20px; background:var(--surface); border:1px solid var(--border); border-radius:15px; color:var(--text); text-align:left; }
+.set-card .set-icon { grid-row:1/3; }
+.set-card strong { padding-top:3px; overflow-wrap:anywhere; }
+.set-card>span:last-child { font-size:12px; color:var(--muted); }
+.reader { max-width:var(--content-max); margin:auto; padding-bottom:40px; }
+.reader-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:15px 18px; padding-top:max(15px,env(safe-area-inset-top)); background:var(--surface); border-bottom:1px solid var(--border); }
+.reader-header>span { font-size:11px; letter-spacing:1px; font-weight:700; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reader-body { padding:27px 22px 70px; }
+.reader-title h1 { font-size:31px; }
+.reader-title .muted { font-size:13px; }
+.reading-tools { background:var(--surface); padding:13px; border-radius:14px; border:1px solid var(--border); position:sticky; top:0; z-index:3; }
+.transpose { display:flex; gap:15px; align-items:center; justify-content:space-between; }
+.transpose>button { width:48px; height:48px; border:0; color:var(--accent); background:var(--soft); border-radius:10px; font-size:27px; }
+.transpose>div { text-align:center; }
+.transpose strong { font-size:24px; display:block; }
+.transpose small { font-size:11px; color:var(--muted); display:block; margin-top:3px; }
+.view-options { border-top:1px solid var(--border); margin-top:13px; padding-top:8px; display:flex; gap:8px; }
+.view-options button { flex:1; min-height:var(--control-min); background:transparent; color:var(--muted); border:0; border-radius:8px; font-weight:600; font-size:13px; }
+.view-options button[aria-pressed=true] { color:var(--accent); background:var(--soft); }
+.song-section { margin:32px 0; }
+.song-section h2,.song-notes h2 { font-size:11px; color:var(--accent); text-transform:uppercase; letter-spacing:1px; margin-bottom:17px; }
+.lyrics,.chart { font-size:var(--reading-size); line-height:1.8; }
+.lyrics { white-space:pre-wrap; overflow-wrap:anywhere; }
+.chart { overflow-x:auto; padding-bottom:8px; }
+.chart-line { white-space:pre; margin-bottom:9px; line-height:1.5; min-width:fit-content; }
+.chord-unit { display:inline-flex; flex-direction:column; vertical-align:bottom; }
+.chord-unit b { color:var(--accent); font-size:.82em; font-weight:700; padding-right:5px; min-height:1.5em; }
+.plain-line { font-family:ui-monospace,Consolas,monospace; }
+.song-notes { padding:20px; background:var(--soft); border-radius:12px; }
+.song-notes p { white-space:pre-wrap; margin:0; }
+.set-navigation { display:flex; align-items:center; justify-content:space-between; position:fixed; bottom:0; left:0; right:0; background:var(--surface); border-top:1px solid var(--border); padding:10px 18px max(10px,env(safe-area-inset-bottom)); z-index:4; }
+.set-navigation button { border:0; background:var(--soft); color:var(--accent); padding:12px; border-radius:9px; min-height:48px; }
+.set-navigation span { font-size:12px; color:var(--muted); }
+.form-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.thirds { grid-template-columns:1fr 1fr 1fr; }
+.chart-editor { font-family:ui-monospace,Consolas,monospace; font-weight:400; font-size:14px; }
+.setlist-entry { border-top:1px solid var(--border); padding:10px 0; }
+.setlist-song { display:flex; gap:8px; align-items:center; text-align:left; padding:10px 0; min-height:48px; width:100%; background:transparent; color:var(--text); border:0; }
+.setlist-song strong { flex:1; overflow-wrap:anywhere; }
+.setlist-song small { color:var(--accent); white-space:nowrap; }
+.entry-actions { display:flex; gap:8px; justify-content:flex-end; }
+.entry-actions button { min-width:var(--control-min); min-height:var(--control-min); border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); }
+.setlist-entries { margin:5px 0 20px; }
+.cloud-option { display:flex;align-items:flex-start;gap:.65rem;margin:1rem 0;font-size:.95rem;line-height:1.5 }
+.cloud-option input { width:1.1rem;height:1.1rem;flex-shrink:0;margin-top:.2rem }
+.cloud-status { font-weight:600;overflow-wrap:anywhere }
+.cloud-conflict { margin-top:1rem;padding:1rem;border:1px solid var(--border);border-radius:1rem }
+.cloud-conflict strong { overflow-wrap:anywhere }
+.cloud-conflict p { font-size:.95rem }
+.cloud-panel form { display:grid;gap:.65rem }
+.cloud-panel .page-actions { flex-wrap:wrap }
+.cloud-panel .field { min-width:0;width:100% }

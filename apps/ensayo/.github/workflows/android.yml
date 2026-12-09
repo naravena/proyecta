@@ -1,0 +1,137 @@
+name: Proyecta Ensayo · APK Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - src-tauri/**
+      - web/**
+      - tests/**
+      - package.json
+      - bun.lock
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/configure-android.py
+      - .github/workflows/android.yml
+  pull_request:
+    paths:
+      - src-tauri/**
+      - web/**
+      - tests/**
+      - package.json
+      - bun.lock
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/configure-android.py
+      - .github/workflows/android.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  domain:
+    name: Comprobar canciones y almacenamiento
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p proyecta-turso-sync --features local-tests --lib --locked
+      - run: cargo test -p proyecta-songbook-store --locked
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Cache de dependencias Bun
+        uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+      - run: node --check web/app.js
+      - run: cargo build -p proyecta-songbook-store --example browser_bridge --locked
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: node tests/smoke.mjs
+
+  apk:
+    name: Compilar APK de pruebas · ARM64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Cache de dependencias Bun
+        uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Instalar SDK y NDK
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: android-arm64
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Conservar firma entre APKs de pruebas
+        uses: actions/cache@v5
+        with:
+          path: ~/.android/proyecta-ensayo-preview.jks
+          key: proyecta-ensayo-preview-explicit-key-v1-${{ runner.os }}
+      - name: Preparar proyecto Android
+        run: |
+          bun install --frozen-lockfile
+          bun run android:init
+          python scripts/configure-android.py
+      - name: Compilar APK optimizada y firmada para pruebas
+        run: bun run android:apk
+      - name: Preparar descarga
+        run: |
+          mkdir -p apk
+          python - <<'PY'
+          from pathlib import Path
+          import shutil, os, subprocess, hashlib
+          candidates = [p for p in Path('src-tauri/gen/android/app/build/outputs/apk').rglob('*.apk') if 'unsigned' not in p.name]
+          if len(candidates) != 1:
+              raise SystemExit(f'Se esperaba una APK firmada, encontradas: {candidates}')
+          # Verify the APK uses exactly the key that the workflow preserves.
+          keystore = Path.home() / '.android/proyecta-ensayo-preview.jks'
+          certificate = subprocess.check_output(['keytool', '-exportcert', '-keystore', str(keystore), '-storepass', 'android', '-alias', 'androiddebugkey'])
+          expected = hashlib.sha256(certificate).hexdigest()
+          apksigner = str(Path(os.environ['ANDROID_HOME']) / 'build-tools/36.0.0/apksigner')
+          verification = subprocess.check_output([apksigner, 'verify', '--verbose', '--print-certs', str(candidates[0])], text=True)
+          if f'Signer #1 certificate SHA-256 digest: {expected}' not in verification:
+              raise SystemExit('La APK no está firmada con la clave de pruebas conservada.')
+          print(f'Firma de pruebas verificada: {expected}')
+          shutil.copyfile(candidates[0], 'apk/Proyecta-Ensayo-Android-arm64-preview.apk')
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Proyecta-Ensayo-Android-arm64-preview
+          path: apk/*.apk
+          if-no-files-found: error
+          retention-days: 30

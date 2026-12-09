@@ -1,14 +1,36 @@
 name: Core tests
-
 on:
   push:
+    branches: [main, feat/ecosystem-integration]
+    paths:
+      - 'apps/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/**'
   pull_request:
-
+    paths:
+      - 'apps/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/**'
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  core-tests:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run core tests
-        run: cargo test --workspace --locked
+        with:
+          toolchain: '1.100.1'
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build -p proyecta-desktop -p proyecta-mobile --locked
