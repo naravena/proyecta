@@ -1,28 +1,18 @@
-# Proyecta agent guide
+# Proyecta — guía de agentes
 
-## Product constraints
-
-- Windows is the first supported desktop target.
-- Core projection and local data must work with no Internet connection.
-- LAN features may use a router or local hotspot, but must not depend on cloud services.
-- The Rust domain model is authoritative; frontends send commands and render snapshots.
-- Never expose private stage notes or stage-only alerts on the public projector.
-- Keep preview and live state separate.
-
-## Change boundaries
-
-- Keep projection state transitions in `crates/core-engine` and UI code out of that crate.
-- Tauri commands are adapters; do not put domain rules in command handlers.
-- Do not add a dependency for functionality already provided by the selected framework.
-- Generated frontend contracts must be reproducible and checked into source control.
-- Agents should own disjoint files. Coordinate before changing domain contracts or IPC events.
-
-## MVP development order
-
-1. Local song and service workflow.
-2. Preview/live projection and second-monitor window.
-3. Stage view, manual chords, and private cues.
-4. LAN browser remote and stage view.
-5. Image items/backgrounds, alerts, and remaining polish.
-
-Do not claim a criterion is complete until its behavior exists in the app.
+- Ejecuta solo la fase asignada de docs/ECOSYSTEM_ROADMAP.md. Lee STATUS, REPO_MAP y ADR pertinentes; no repitas auditorías sin evidencia nueva.
+- Arquitecto: planifica sin implementar. Desarrollador: ejecuta el alcance aprobado. Reutiliza antes de crear; no rediseñes sin autorización.
+- Windows es el primer destino desktop. Preserva funciones, datos, identificadores Tauri, firma APK, formatos y compatibilidad.
+- Rust es autoritativo para lógica musical y transiciones de proyección; Tauri y frontend son adaptadores. Contratos generados reproducibles y versionados.
+- Dominio sin dependencia de Tauri, SQLite o Turso. SOLID, KISS, DRY, YAGNI; sin abstracciones ni dependencias injustificadas.
+- Biblioteca, proyección y LAN funcionan sin Internet. Separa preview, directo y estado musical; nunca apliques cambios remotos a un servicio activo. No expongas notas privadas ni alertas de escenario en proyección pública.
+- Bun para dependencias, scripts, bundling y pruebas JS/TS; install --frozen-lockfile en CI. Cargo/Tauri/Gradle para tareas nativas. Workers ejecuta workerd, no Bun. Conserva JS, TS selectivo.
+- No distribuyas tokens Turso; autorización servidor por operación. No registres secretos, PIN ni datos personales. Criptografía mediante bibliotecas consolidadas.
+- Escrituras transaccionales e idempotentes, revisiones inmutables, cambios pendientes recuperables. No reescribas migraciones aplicadas ni alteres producción sin autorización.
+- Rust fmt/clippy/tests; JS/TS módulos cohesivos, validación externa, DOM seguro y accesibilidad. Añade pruebas pertinentes; no rebajes controles para pasar CI.
+- CI selectiva según dependencias transitivas, versiones fijadas, caché y jobs independientes; publicación solo tras controles obligatorios.
+- Commit y push por fase/subfase validada en rama autorizada; no force push. Coordina cambios de contratos/IPC y evita agentes simultáneos sobre los mismos archivos.
+- Lee rutas y rangos relevantes; respuestas concisas, sin volcar logs/código. Subagentes solo si aportan valor. Tras dos intentos fallidos sobre la misma hipótesis, documenta bloqueo.
+- Cierra cada fase actualizando STATUS con cambios, archivos, pruebas/resultados, riesgos y siguiente acción. No declares completa una función no verificada.
+- Para reiniciar contexto: objetivo, estado, archivos, decisiones, pruebas, bloqueos y siguiente paso.
+- Roadmap histórico de Desktop: docs/ROADMAP.md; preservar sus capacidades y pendientes, priorizar integración según nuevo roadmap.
