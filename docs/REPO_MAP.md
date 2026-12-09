@@ -1,5 +1,12 @@
 # Mapa de repositorio
 
+## H3 — F4.1 en curso, base F2/F3 integrada en 9814c25
+
+- `crates/turso-sync/src/reconciliation.rs`: merge de tres versiones conservador, gate single-flight y cálculo de jitter; pruebas nativas. No contiene lógica musical duplicada ni transporte HTTPS todavía.
+- `crates/songbook-store/src/cloud.rs`: rebase compatible atómico con biblioteca/base/versión/cola; prueba rollback/replay. El transporte heredado permanece.
+- `docs/ARCHITECTURE.md`, ADR-004/005/006 y roadmap: ratificación 1.2.
+- Workflows api/core-tests/ensayo-android: filtros admiten H3 sin modificar despliegues ni checkout. F4.1 no completa; pendientes y evidencia en STATUS.
+
 ## F3 — API de seguridad (sin despliegue ni F4)
 
 - `apps/api/src/{index,security,database}.ts`: Worker HTTP, validación/criptografía y libSQL web/transacciones/autorización.

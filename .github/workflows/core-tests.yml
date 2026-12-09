@@ -1,7 +1,7 @@
 name: Core tests
 on:
   push:
-    branches: [main, feat/ecosystem-integration, feat/ecosystem-h2]
+    branches: [main, feat/ecosystem-integration, feat/ecosystem-h2, feat/ecosystem-h3]
     paths:
       - 'apps/desktop/**'
       - 'apps/ensayo/**'
