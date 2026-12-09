@@ -8,6 +8,14 @@ Puertas externas de despliegue/distribución: esquema real Turso, firma APK, com
 Siguiente acción H3: continuar F4.1 sobre la base F2/F3 integrada; puertas externas de despliegue pendientes. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
+## 2026-12-09 — H3: eficiencia y CI selectiva
+
+- Reglas permanentes concisas en AGENTS/DEV_ENVIRONMENT; sin instalar herramientas ni activar proxies/subagentes.
+- CI nativa selecciona componentes mediante `.github/scripts/scope.py`: empaquetado completo en main/integración/workflow_dispatch o cambios de destino; backend/documentación H3 no genera APK/EXE completos. Conserva pruebas nativas/transitivas, caches, Bun frozen, versiones y gates de release. Eliminada duplicación de tests store/tools en domain-ui; store continúa en Windows y tools en workflow API. Runs Core obsoletos se cancelan.
+- `.github/scripts/retry_maven.py`: máximo tres intentos totales, esperas 30/60 s solo para descargas de Maven Central con HTTP 429/502/503/504 identificados. Sin cambios Gradle/Kotlin; los demás errores conservan exit sin retry. Tres tests sintéticos PASS para clasificación y límites/rechazo.
+- CI real de be6a9d6 consultada una vez: Core 48418992708, API 48418992860 y Ensayo 48418992620 PASS. El 429 comunicado por el usuario se trata como incidencia transitoria de otra ejecución; no se atribuye fallo a estos runs exitosos. CI de este cambio pendiente después del push; no cierre F4.
+- Siguiente: pendientes HTTPS/contratos/cursores/snapshot de F4.1; conservar fusión/cola existentes. No producción ni cambios generados Desktop incluidos.
+
 ## 2026-12-09 — H3: base recuperada y comienzo de F4.1 (NO completada)
 
 - Rama exclusiva `feat/ecosystem-h3`, fast-forward e7958d1 → 9814c255cc2291478b82374316ea8e9a61319e90 desde origin/feat/ecosystem-integration. `git merge-base --is-ancestor 2f54116 HEAD` PASS (exit 0). Existen apps/api, contracts, 0002_ecosystem.sql y 0003_passkey_metadata.sql. Ninguna otra rama/worktree alterada ni historial reescrito. Los dos schemas generados Desktop preexistentes se conservan y excluyen del commit.

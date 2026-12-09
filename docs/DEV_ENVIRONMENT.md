@@ -1,5 +1,11 @@
 # F0.1 — Entorno de desarrollo (2026-12-09)
 
+## Política permanente H3
+
+Ponytail: reutilizar, KISS/YAGNI, mínimo código sin abstracciones prematuras. Caveman: comunicación y comentarios concisos, código claro. Consultas/diffs/lecturas acotados, sin logs completos ni auditorías repetidas. RTK manual para Cargo disponible, preservando exit y diagnóstico; Graphify solo si rg y REPO_MAP no bastan. Sin subagentes por defecto, instalaciones globales ni proxies. Priorizar funcionalidad y diferir refinamientos.
+
+CI por componentes y dependencias transitivas, suites sin duplicados equivalentes, cancelación de runs obsoletos. H3 backend/docs no empaqueta APK/EXE; validación integral mediante workflow_dispatch al cierre F4 y en integración/publicación, o antes si afecta al destino. Tras pruebas locales y push continuar con CI pendiente registrada, sin polling; consultar resumen/logs de fallos y verificar resultados antes de cerrar. Gates de release intactos. Android: máximo dos reintentos adicionales (30/60 s) solo para descargas Maven identificadas con HTTP 429/502/503/504; otros fallos conservan su exit sin retry.
+
 ## Herramientas recomendadas
 
 - **Base: Git/Cargo + búsquedas `rg` acotadas.** Ya disponibles; no añadir un servicio ni un proxy de contexto.
