@@ -8,6 +8,14 @@ Puertas externas de despliegue/distribución: esquema real Turso, firma APK, com
 Siguiente acción H2: revisión arquitectónica de la rama; puertas externas de despliegue pendientes, sin merge ni F4. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
+## 2026-12-09 — Corrección CI: runtime de checkout
+
+- Evidencia nueva: avisos Node.js 20 de checkout v4 en los tres jobs de API de la ejecución 48361327367. No es un fallo de Bun/workerd ni de las pruebas.
+- Actualizadas las seis referencias de checkout de los cuatro workflows activos a v6.1.0, fijada por SHA `d23441a48e516b6c34aea4fa41551a30e30af803`. Tag contrastado en repositorio oficial y `action.yml` de ese SHA declara `using: node24`; runners hospedados actuales compatibles. Workflows históricos inactivos bajo Ensayo sin modificar.
+- Solo cambio de versión de checkout; triggers, permisos, secretos, gates, firma y publicación intactos. Sin tag/release/deploy, sin cambios de producto/contratos/datos ni worktrees anteriores. Cambios generados Desktop ajenos excluidos.
+- Verificación local: diff de las seis referencias y `git diff --check`. Validación funcional y post-checkout Node24 mediante CI tras push; no se atribuye todavía ausencia de avisos a esa nueva ejecución.
+- Commit previsto: `fix(ci): migrate checkout actions to Node 24`; push exclusivo a H2. Siguiente: comprobar jobs y logs finales/post de checkout, registrar resultado. Puertas externas de despliegue F3 sin cambios.
+
 ## 2026-12-09 — F3: Worker y seguridad, validación local y CI
 
 - F2 publicada: `0dafa1d`, corrección de whitespace `c874435` antes de cualquier despliegue de la migración (solo bases temporales). CI `0dafa1d`: [Windows 48355956979](https://github.com/naravena/proyecta/actions/runs/48355956979), [Ensayo/UI/Android unsigned 48355956927](https://github.com/naravena/proyecta/actions/runs/48355956927) y [datos/contratos 48355957436](https://github.com/naravena/proyecta/actions/runs/48355957436), todas PASS. Datos/contratos final `c874435`: [48356046460](https://github.com/naravena/proyecta/actions/runs/48356046460) PASS. No se repiten auditorías F0/F1.
