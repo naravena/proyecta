@@ -10,9 +10,9 @@ import {executeImport,describeImportError} from '../initial-import.mjs';
 
 const sql=await readFile(new URL('../../../database/imports/proyecta-inicial.sql',import.meta.url),'utf8');
 async function database(t) {
- const dir=await mkdtemp(join(tmpdir(),'proyecta-initial-'));
+ const dir=await mkdtemp(join(process.env.PROYECTA_TEST_TMP || tmpdir(),'proyecta-initial-'));
  const db=createClient({url:pathToFileURL(join(dir,'test.db')).href});
- t.after(async()=>{db.close();await rm(dir,{recursive:true,force:true});});
+ t.after(async()=>{db.close();if(!process.env.PROYECTA_TEST_TMP) await rm(dir,{recursive:true,force:true});});
  await db.execute('PRAGMA foreign_keys=ON');await applyMigrations(db,await readMigrations());return db;
 }
 

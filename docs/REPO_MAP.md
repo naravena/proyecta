@@ -1,6 +1,14 @@
 # Mapa de repositorio
 
-## Hilo 2 — Puerta F2 bloqueada (2026-12-09)
+## F2 — Datos y contratos (arquitectura 1.1)
+
+- `database/migrations/0002_ecosystem.sql`: ampliación incremental de identidad, bandas, seguridad, propuestas, repertorios publicados, auditoría y feed; `0001` intacta.
+- `contracts/{openapi.yaml,schemas/sync-operation-v1.json,README.md}`: API v1, contrato sync F4 reservado y recuperación de migración.
+- `tools/turso/test/{ecosystem,contracts}.test.mjs`: upgrade sintético/rollback/FK/inmutabilidad y validación OpenAPI; `test/run.mjs` aísla handles nativos Windows y conserva fallos. Migrador/importador existentes reutilizados.
+- `.github/workflows/api.yml`: CI selectiva datos/contratos, Bun 1.4.5 frozen sin deploy. Workflows nativos admiten H2.
+- `docs/ARCHITECTURE.md`, ADR-003/004/005 y roadmap: reglas ratificadas 1.1; bloqueo anterior resuelto. F3 siguiente, F4 sin implementar.
+
+## Histórico resuelto — Puerta F2 bloqueada (2026-12-09)
 
 - Base y rama: `e7958d1`, `feat/ecosystem-h2`; no se modifica integración ni otros worktrees.
 - `docs/STATUS.md`: evidencia y decisiones pendientes de ratificación de F2 y seguridad F3; ninguna fase nueva implementada ni validada.

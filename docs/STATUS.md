@@ -1,14 +1,24 @@
 # Estado de integración
 
-F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 validada en consumidores nativos, con evaluación WASM bloqueada documentada. Hilo 2: F2 bloqueada en la puerta de ratificación de reglas; sin implementación ni cierre de F2; F3 no iniciada. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
+F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 validada en consumidores nativos, con evaluación WASM bloqueada documentada. Hilo 2: arquitectura 1.1 ratificada; F2 implementada y validada localmente, CI pendiente del push; F3 siguiente. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
 
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
 Hallazgos: falta rehearsal.rs en main Desktop; Desktop JSON, Ensayo SQLite; sync solo canciones, token Turso local y actor dispositivo, repertorios solo locales aunque tablas existen; web depende de Tauri; LAN HTTP y QR existentes.
 Bloqueos/validaciones: esquema real Turso, firma APK, compatibilidad WASM, límites Workers, Safari físico, reglas de autoaprobación/arreglos y purga histórica. No secretos en documentación.
-Siguiente acción H2: ratificación de reglas pendientes antes de cerrar contratos F2; véase el bloqueo siguiente. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
+Siguiente acción H2: comprobar CI F2 y continuar automáticamente con F3. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
-## 2026-12-09 — Hilo 2: bloqueo previo a contratos F2
+## 2026-12-09 — F2: datos y contratos, arquitectura 1.1
+
+- Bloqueo de `e5f740a` resuelto por ratificación explícita del usuario. ARCHITECTURE, ADR-003/004/005 y roadmap actualizados sin reglas provisionales: canón único, autoaprobación explícita auditada, miembros gestionan repertorios/membresías ordinarias de su banda; tono global director/admin; contraseña/refuerzo cinco minutos y recuperación por passkeys/códigos; purga propietario reforzado sin romper historial.
+- `0002_ecosystem.sql` incremental, `0001` intacta: propietario protegido/último admin, bandas, membresías, dispositivos, sesiones, credenciales, passkeys/códigos/desafíos, bootstrap único, límites de intentos, invitaciones, propuestas/decisiones inmutables, repertorios publicados fijados y auditoría append-only. Perfil reutiliza users/workspace_members/people. Feed existente ampliado preservando secuencias/UUID/revisiones y tombstones. Sin ejecutar Turso ni asignar propietarios a datos heredados.
+- Contratos: OpenAPI v1 validado con swagger-parser 13.1.0 solo para pruebas, esquema operación sync y protocolo de idempotencia/cursor/errores/recuperación. Endpoints colaborativos reservados F4, sin implementarlos. Sin modificar UI ni adaptadores actuales.
+- CI `api.yml`: datos/contratos con filtros transitivos y sin secretos/deploy. CI nativa existente incluye rama H2; PR conservados. Bun 1.4.5 portable temporal, sin PATH/hook global; instalación frozen PASS. 19 pruebas Bun/libSQL/contratos PASS: vacío/anterior con datos, rollback de feed/registro y retry, compatibilidad importador, FK/aislamiento, historial/pinning/orden/repeticiones, último admin y auditoría.
+- Incidencia local: cierre libSQL dejó handles Windows hasta terminar proceso. Dos intentos de cleanup (directo, GC/retry) fallaron EBUSY, no las aserciones SQL. Solución: runner Bun hijo ejecuta todas las aserciones y propaga exit original; padre borra solo scratch resuelto dentro de TEMP después de salir. No se suprimen errores ni rebajan pruebas. Suite final 19/19 PASS; `git diff --check` PASS.
+- Commit F2: `feat(data): extend shared schema and integration contracts`; push a H2 y comprobación CI a continuación. Sin Cargo (no cambios Rust), sin Graphify, sin staging inventado. Cambios generados Desktop ajenos preservados/excluidos.
+- Riesgos antes de despliegue: comparar esquema Turso real en acceso autorizado solo lectura, backup/restauración y probar transacciones remotas. No bloquea desarrollo sintético por decisión 1.1. F3 aún no implementada ni validada.
+
+## Histórico resuelto — Hilo 2: bloqueo previo a contratos F2
 
 - Objetivo autorizado: F2 y F3 secuenciales, exclusivamente en `feat/ecosystem-h2`, desde `e7958d11bfaf2e2aed66db3bdf8f31f40ae4b551`. Rama local y ambas ramas remotas H2/integración comprobadas en esa base al iniciar. No se reabren F0/F0.1/F1 ni se avanza a F4.
 - Lecturas: `AGENTS.md`, STATUS, REPO_MAP, DEV_ENVIRONMENT, F2/F3 del roadmap, ARCHITECTURE, ADR-003/004/005/008; esquema inicial, migrador, pruebas y filtros CI existentes. `rg` fue suficiente; no se ejecutó Graphify ni Cargo/RTK, al no haber cambios Rust.
