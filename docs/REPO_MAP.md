@@ -1,5 +1,7 @@
 # Mapa de repositorio
 
+Estado actual: motor opt-in F4.1–F4.3 en código 2646c24, regresión local completa PASS; cierre F4 pendiente de CI integral Core/Ensayo/Android. Detalles, commits y runs en STATUS. UI/activación de perfiles continúa fuera de alcance (F5).
+
 ## H3 — recuperación manual del motor
 
 - `crates/songbook-store/src/api.rs`: un 409 de escritura no impide pull; resolución manual transaccional conserva drafts y genera otro UUID. Lectura cache acotada para adaptadores.

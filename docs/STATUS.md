@@ -8,6 +8,14 @@ Puertas externas de despliegue/distribución: esquema real Turso, firma APK, com
 Siguiente acción H3: validar regresión integral/CI del candidato F4 sin activar clientes nuevos; puertas externas de despliegue pendientes. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
+## 2026-12-10 — Resultado final local del código 2646c24; CI pendiente
+
+- Código publicado exclusivamente en feat/ecosystem-h3: 4097e69 (eficiencia/CI/retry Maven), a305d2c (HTTPS/contratos/cola/cursor/snapshot), 6078573 (cancionero), 632e05c (repertorios/eventos/historial), 0200048 (lifecycle), 2646c24 (recuperación manual). Ningún merge/force push/producción ni revocación.
+- Regresión exacta 2646c24 PASS: fmt workspace, Clippy workspace all-targets estricto, 49 tests workspace y doc-tests, builds Desktop/Ensayo Windows; libSQL separado 8, bridge y smoke UI Rust/SQLite real. Store incluye 19 tests. API/contratos/tools/bun.lock no cambiaron desde 632e05c (diff Git vacío): 16 escenarios workerd y 19 datos/OpenAPI PASS, TS/build/dry-run PASS y CI API 48427039936 PASS corresponden a ese mismo árbol backend, no a otra implementación.
+- Última consulta única de CI del código final: [Core 48428624898](https://github.com/naravena/proyecta/actions/runs/48428624898) y [Ensayo/UI/Android unsigned 48428624960](https://github.com/naravena/proyecta/actions/runs/48428624960) en curso, con `[full-ci]`. No se espera por polling ni se declara éxito anticipado. Este cierre documental no cambia código ejecutable ni exige recompilar por sí mismo.
+- F4 NO declarada completa: falta comprobar CI integral del código final. Implementación del motor opt-in F4.1–F4.3 disponible; activación de perfiles/UI/productos queda en F5, sin implementarla aquí. No se declaran staging, autenticadores físicos ni producción validados. Snapshot puede reiniciarse con escrituras continuas; documentos fuera de límite se rechazan conservando borrador; páginas acotan 256 KiB de contenido y cliente 512 KiB de respuesta total.
+- Cambios locales generados Desktop originales siguen intactos y excluidos; rama/base/ascendencia 2f54116 verificadas. Siguiente paso: revisar los dos runs anteriores (logs solo si fallan), corregir fallos reales y cerrar F4 únicamente cuando todos los controles obligatorios pasen. No iniciar F5/F6 ni alterar clientes antiguos sin el hilo autorizado.
+
 ## 2026-12-10 — Recuperación manual sin bloquear descarga
 
 - Evidencia nueva en revisión del cliente: el retorno temprano tras push 409 impedía pull del estado necesario para resolver. Corregido: conserva operación/borrador, descarga páginas autorizadas y comunica conflicto manual. No se convierte en LWW ni se descarta la cola.

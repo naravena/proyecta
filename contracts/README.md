@@ -1,10 +1,10 @@
-# Contratos v1 — arquitectura 1.1
+# Contratos v1 — arquitectura 1.2
 
 OpenAPI se guarda como JSON (subconjunto YAML válido) para lectura reproducible. Validador OpenAPI solo en pruebas. IDs de red UUID; SQL conserva identificadores heredados sin reescribirlos.
 
 ## Seguridad F3
 
-Bearer opaco aleatorio de 256 bits, hash SHA-256 en servidor; nunca PIN ni token Turso. Solo Authorization, no cookies: sin credenciales ambientales, CORS limitado a origen configurado y sin credentials. Esto evita CSRF de cookies; no implementar clientes todavía. Respuestas sin caché, cuerpos acotados, sin secretos en errores/logs. Bootstrap de un uso con secreto provisionado fuera de banda. Invitación de 24 horas, sesión de 30 días; revocación y permisos comprobados en cada operación. Refuerzo de cinco minutos ligado a sesión no sobrevive al cambio de credenciales. Contraseña mínimo 15 caracteres; scrypt Noble N=32768/r=8/p=3 verificado en workerd en F3; coste cloud pendiente de staging. Recuperación únicamente propietario con passkeys registradas o códigos de un uso; sin recuperación por PIN/nombre.
+Bearer opaco aleatorio de 256 bits, hash SHA-256 en servidor; nunca PIN ni token Turso. Solo Authorization, no cookies: sin credenciales ambientales, CORS limitado a origen configurado y sin credentials. Esto evita CSRF de cookies; no activar perfiles/UI de producto hasta F5. Respuestas sin caché, cuerpos acotados, sin secretos en errores/logs. Bootstrap de un uso con secreto provisionado fuera de banda. Invitación de 24 horas, sesión de 30 días; revocación y permisos comprobados en cada operación. Refuerzo de cinco minutos ligado a sesión no sobrevive al cambio de credenciales. Contraseña mínimo 15 caracteres; scrypt Noble N=32768/r=8/p=3 verificado en workerd en F3; coste cloud pendiente de staging. Recuperación únicamente propietario con passkeys registradas o códigos de un uso; sin recuperación por PIN/nombre.
 
 `users` conserva perfil global; `workspace_members` conserva vínculo a `people` y roles heredados (`editor`/`viewer` son miembros sin autoridad administrativa). `workspace_owners` identifica propietario sin cambiar enum ni IDs anteriores; no se asigna automáticamente propietario a bases heredadas. Cada banda tiene miembros ordinarios/directores protegidos. Miembro no nombra directores ni elimina responsables protegidos; publicar nunca concede permiso para modificar tonos globales.
 
