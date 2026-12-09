@@ -8,6 +8,13 @@ Puertas externas de despliegue/distribución: esquema real Turso, firma APK, com
 Siguiente acción H3: validar regresión integral/CI del candidato F4 sin activar clientes nuevos; puertas externas de despliegue pendientes. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
+## 2026-12-10 — Recuperación manual sin bloquear descarga
+
+- Evidencia nueva en revisión del cliente: el retorno temprano tras push 409 impedía pull del estado necesario para resolver. Corregido: conserva operación/borrador, descarga páginas autorizadas y comunica conflicto manual. No se convierte en LWW ni se descarta la cola.
+- `resolve_api_pending` sustituye explícitamente un pendiente con nuevo UUID o elige remoto, siempre transaccional y manteniendo drafts originales; lectura cache acotada para adaptadores. Test de fallo SQL/rebase/reintento/selección remota conserva originales: store 19 PASS, Clippy estricto PASS. Un error de lifetime del iterador SQLite se corrigió haciendo explícita la vida del cursor; sin relajar controles.
+- Regresión exacta 0200048: workspace 48 PASS, Clippy/fmt/build ambos Windows PASS, libSQL 8 y bridge/smoke UI Rust/SQLite PASS. API/contratos idénticos a 632e05c (`git diff` vacío en apps/api, contracts, tools/turso y bun.lock); CI API 48427039936 PASS. Core 632e05c 48427040131 PASS, Ensayo 48427039826 cancelada por run obsoleto. Última consulta 0200048: Core 48427875275 y Ensayo 48427875168 en curso. No se atribuyen al nuevo arreglo las pruebas de código anterior.
+- Nuevo commit `[full-ci]`; repetir regresión nativa pertinente y consultar CI final una sola vez al terminar, sin polling. F4 NO cerrada hasta comprobar CI integral del código final. Transporte/clientes antiguos y schemas Desktop preexistentes preservados, sin producción ni F5/F6.
+
 ## 2026-12-10 — Lifecycle ejecutable y regresión final
 
 - ApiSync.spawn usa Tokio ya presente en los productos: conexión SQLite propia, Open inicial, timer foreground 30 s, señales Save/Reconnect/Foreground, gate/backoff compartidos, cierre por canal/abort y estado observable sin logs sensibles. Esperar HTTPS no retiene el mutex del editor. Nueva prueba background/cierre sin tráfico PASS; store 18 PASS y Clippy estricto PASS. La conexión de señales con pantallas/perfiles se mantiene deliberadamente fuera de F4 (F5).

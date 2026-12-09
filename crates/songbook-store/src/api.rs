@@ -90,6 +90,75 @@ impl SongbookStore {
         }
         tx.commit().map_err(error)
     }
+    pub fn read_api_documents(
+        &self,
+        scope: &str,
+        kind: &str,
+        after: &str,
+        limit: usize,
+    ) -> Result<Vec<Value>, String> {
+        if !(1..=100).contains(&limit) {
+            return Err("Límite de lectura no válido".into());
+        }
+        let mut query=self.connection.prepare("SELECT document FROM api_cache WHERE scope=? AND kind=? AND id>? ORDER BY id LIMIT ?").map_err(error)?;
+        let rows = query
+            .query_map(params![scope, kind, after, limit], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(error)?;
+        rows.map(|row| {
+            serde_json::from_str(&row.map_err(error)?).map_err(|_| "Cache dañada".into())
+        })
+        .collect()
+    }
+
+    /// Explicit manual choice. Original drafts are never erased, including when
+    /// selecting the remote version (replacement=None). Rebase uses a new UUID.
+    pub fn resolve_api_pending(
+        &mut self,
+        scope: &str,
+        old: Uuid,
+        replacement: Option<(&ApiOperation, &Value)>,
+    ) -> Result<(), String> {
+        let encoded = replacement
+            .map(|(op, draft)| {
+                if op.id == old {
+                    return Err("La resolución necesita otra operación UUID".to_owned());
+                }
+                let raw =
+                    serde_json::to_string(op).map_err(|_| "Operación no válida".to_owned())?;
+                if raw.len() > 15000 {
+                    return Err("Operación demasiado grande".to_owned());
+                }
+                Ok((op.id.to_string(), raw, draft.to_string()))
+            })
+            .transpose()?;
+        let tx = self.connection.transaction().map_err(error)?;
+        if tx
+            .execute(
+                "DELETE FROM api_outbox WHERE scope=? AND id=?",
+                params![scope, old.to_string()],
+            )
+            .map_err(error)?
+            != 1
+        {
+            return Err("Operación pendiente no encontrada".into());
+        }
+        if let Some((id, raw, draft)) = encoded {
+            tx.execute(
+                "INSERT INTO api_outbox(scope,id,operation,draft) VALUES(?,?,?,?)",
+                params![scope, id, raw, draft],
+            )
+            .map_err(error)?;
+            tx.execute(
+                "INSERT INTO api_drafts(scope,id,draft) VALUES(?,?,?)",
+                params![scope, id, draft],
+            )
+            .map_err(error)?;
+        }
+        tx.commit().map_err(error)
+    }
+
     pub fn api_position(&self, scope: &str) -> Result<(Option<String>, bool), String> {
         Ok(self
             .connection
@@ -292,23 +361,35 @@ impl ApiSync {
         }
         let scope = self.scope();
         let operations = store.api_pending(&scope)?;
+        let mut conflict = false;
         if !operations.is_empty() {
-            let result = self.client.push(&operations).await.map_err(failure)?;
-            if result["results"].as_array().map(Vec::len) != Some(operations.len()) {
-                return Err("Confirmación incompleta; se reintentará la misma operación".into());
-            }
-            for (operation, result) in operations.iter().zip(result["results"].as_array().unwrap())
-            {
-                if result["entityId"].as_str() != Some(operation.entity_id.to_string().as_str())
-                    || result["version"].as_u64().is_none()
-                {
-                    return Err(
-                        "Confirmación no corresponde a la cola; conserva los borradores".into(),
-                    );
+            match self.client.push(&operations).await {
+                Ok(result) => {
+                    let results = result["results"]
+                        .as_array()
+                        .ok_or("Confirmación incompleta; conserva la cola")?;
+                    if results.len() != operations.len() {
+                        return Err("Confirmación incompleta; conserva la cola".into());
+                    }
+                    for (operation, result) in operations.iter().zip(results) {
+                        if result["entityId"].as_str()
+                            != Some(operation.entity_id.to_string().as_str())
+                            || result["version"].as_u64().is_none()
+                        {
+                            return Err(
+                                "Confirmación no corresponde a la cola; conserva los borradores"
+                                    .into(),
+                            );
+                        }
+                    }
+                    store.acknowledge_api(&scope, &operations)?;
                 }
+                Err(ApiFailure::Conflict) => conflict = true,
+                Err(e) => return Err(failure(e)),
             }
-            store.acknowledge_api(&scope, &operations)?;
         }
+        // A rejected write must not prevent downloading the remote state needed
+        // for manual reconciliation. The original operation/draft remain intact.
         // Bounded cycle: persisted pages resume after interruption/reopening.
         for _ in 0..2 {
             let (cursor, snapshot) = store.api_position(&scope)?;
@@ -330,6 +411,9 @@ impl ApiSync {
                 Err(e) => return Err(failure(e)),
             }
         }
+        if conflict {
+            return Err("Conflicto pendiente de resolución manual; estado remoto descargado sin descartar el borrador".into());
+        }
         Ok(())
     }
 }
@@ -349,6 +433,50 @@ mod tests {
         signals.send(SyncSignal::Reconnect).await.unwrap();
         drop(signals);
         task.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn manual_rebase_is_atomic_and_retains_original_draft() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let op = ApiOperation {
+            id: Uuid::new_v4(),
+            action: "song.propose".into(),
+            entity_id: Uuid::new_v4(),
+            base_version: 0,
+            document: serde_json::json!({}),
+        };
+        db.queue_api("scope", &op, &serde_json::json!({"draft":"original"}))
+            .unwrap();
+        let replacement = ApiOperation {
+            id: Uuid::new_v4(),
+            base_version: 2,
+            ..op.clone()
+        };
+        db.connection.execute_batch("CREATE TRIGGER reject_resolution BEFORE INSERT ON api_outbox BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;").unwrap();
+        assert!(db
+            .resolve_api_pending("scope", op.id, Some((&replacement, &serde_json::json!({}))))
+            .is_err());
+        assert_eq!(db.api_pending("scope").unwrap()[0].id, op.id);
+        db.connection
+            .execute_batch("DROP TRIGGER reject_resolution")
+            .unwrap();
+        db.resolve_api_pending(
+            "scope",
+            op.id,
+            Some((&replacement, &serde_json::json!({"draft":"rebased"}))),
+        )
+        .unwrap();
+        assert_eq!(db.api_pending("scope").unwrap()[0].id, replacement.id);
+        db.resolve_api_pending("scope", replacement.id, None)
+            .unwrap();
+        assert!(db.api_pending("scope").unwrap().is_empty());
+        assert_eq!(
+            db.connection
+                .query_row("SELECT count(*) FROM api_drafts", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
     }
 
     #[test]

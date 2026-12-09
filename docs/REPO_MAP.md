@@ -1,5 +1,9 @@
 # Mapa de repositorio
 
+## H3 — recuperación manual del motor
+
+- `crates/songbook-store/src/api.rs`: un 409 de escritura no impide pull; resolución manual transaccional conserva drafts y genera otro UUID. Lectura cache acotada para adaptadores.
+
 ## H3 — lifecycle del motor
 
 - `crates/songbook-store/src/api.rs`: ApiSync.spawn con conexión dedicada, timer/signales/estado observable; UI/perfiles se conectarán en F5.
