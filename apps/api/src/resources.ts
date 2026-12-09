@@ -1,0 +1,125 @@
+import type {Client} from '@libsql/client/web';
+import {write,row,statement,authenticate,admin,bandMember,audit} from './database';
+import {ensure,now,uuid,token,digest,body,id,name} from './security';
+
+export async function resources(req:Request,db:Client,path:string,hash:string):Promise<unknown|undefined>{
+  const method=req.method;
+  const simple=(path==='/profile' && ['GET','PATCH'].includes(method)) || (path==='/sessions' && method==='GET') || (path==='/audit' && method==='GET');
+  if(simple){
+    const b=method==='PATCH'?await body(req,['displayName']):undefined;
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);
+      if(path==='/profile'){
+        if(b){await tx.execute(statement('UPDATE users SET display_name=? WHERE id=?',name(b.displayName),a.user));await audit(tx,a,'profile.update',a.user);}
+        const profile=await row(tx,'SELECT display_name FROM users WHERE id=?',a.user);
+        return {userId:a.user,workspaceId:a.workspace,displayName:profile?.display_name,role:a.role,owner:a.owner};
+      }
+      if(path==='/sessions')return {devices:(await tx.execute(statement('SELECT id,label,revoked_at FROM devices WHERE user_id=? ORDER BY id',a.user))).rows};
+      admin(a);return {events:(await tx.execute(statement('SELECT sequence,actor_user_id,action,subject_id,created_at FROM audit_events WHERE workspace_id=? ORDER BY sequence DESC LIMIT 200',a.workspace))).rows};
+    });
+  }
+  if(path==='/invitations' && method==='POST'){
+    const b=await body(req,[],['bandId']);const band=b.bandId===undefined?undefined:id(b.bandId);
+    const secret=token(),expires=now()+86400000;
+    await write(db,async tx=>{
+      const a=await authenticate(tx,hash);
+      if(a.role==='admin')admin(a);else {ensure(band,403,'FORBIDDEN');await bandMember(tx,a,band);}
+      if(band)ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',a.workspace,band),403,'FORBIDDEN');
+      await tx.execute(statement('INSERT INTO invitations(token_hash,workspace_id,band_id,created_by,expires_at) VALUES (?,?,?,?,?)',digest(secret),a.workspace,band??null,a.user,expires));
+      // Do not put even invitation token hashes into audit records.
+      await audit(tx,a,'invitation.create',band??a.workspace);
+    });return {token:secret,expiresAt:expires,invitationId:digest(secret)};
+  }
+  if(path==='/devices/link' && method==='POST'){
+    const secret=token(),expires=now()+300000;
+    await write(db,async tx=>{
+      const a=await authenticate(tx,hash);
+      // Administrative device linking grants administrative identity: require step-up.
+      if(a.role==='admin')admin(a);
+      await tx.execute(statement('INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id) VALUES (?,?,?,?,?)',digest(secret),a.workspace,a.user,expires,a.user));
+      await audit(tx,a,'device.link.create',a.user);
+    });return {token:secret,expiresAt:expires,invitationId:digest(secret)};
+  }
+  const invitation=path.match(/^\/invitations\/([a-f0-9]{64})$/);
+  if(invitation && method==='DELETE')return write(db,async tx=>{
+    const a=await authenticate(tx,hash);
+    const inv=await row(tx,'SELECT * FROM invitations WHERE workspace_id=? AND token_hash=?',a.workspace,invitation[1]);ensure(inv,404,'NOT_FOUND');
+    if(a.role==='admin')admin(a);else if(inv.target_user_id!==a.user){ensure(inv.band_id && inv.created_by===a.user,403,'FORBIDDEN');await bandMember(tx,a,String(inv.band_id));}
+    await tx.execute(statement('UPDATE invitations SET revoked_at=? WHERE workspace_id=? AND token_hash=?',now(),a.workspace,invitation[1]));
+    await audit(tx,a,'invitation.revoke',a.workspace);return {ok:true};
+  });
+  const device=path.match(/^\/sessions\/([^/]+)$/);
+  if(device && method==='DELETE')return write(db,async tx=>{
+    const a=await authenticate(tx,hash);
+    if(device[1]==='current')await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE token_hash=?',now(),hash));
+    else {
+      const deviceId=id(device[1]);
+      ensure(await row(tx,'SELECT 1 FROM devices WHERE id=? AND user_id=?',deviceId,a.user),404,'NOT_FOUND');
+      await tx.execute(statement('UPDATE devices SET revoked_at=? WHERE id=? AND user_id=?',now(),deviceId,a.user));
+      await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE device_id=? AND user_id=?',now(),deviceId,a.user));
+    }
+    await audit(tx,a,'session.revoke',device[1]==='current'?a.device:device[1]);return {ok:true};
+  });
+  if(path==='/bands' && method==='POST'){
+    const b=await body(req,['name']),band=uuid(),operation=id(req.headers.get('Idempotency-Key'));
+    const bandName=name(b.name),requestHash=digest(JSON.stringify({action:'band.create',name:bandName}));
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);admin(a);
+      const previous=await row(tx,'SELECT * FROM sync_operations WHERE workspace_id=? AND id=?',a.workspace,operation);
+      if(previous){ensure(previous.actor_user_id===a.user && previous.request_hash===requestHash,409,'CONFLICT');return JSON.parse(String(previous.result_json));}
+      const result={bandId:band};
+      await tx.execute(statement('INSERT INTO sync_operations(workspace_id,id,actor_user_id,request_hash,result_json) VALUES (?,?,?,?,?)',a.workspace,operation,a.user,requestHash,JSON.stringify(result)));
+      await tx.execute(statement('INSERT INTO bands(workspace_id,id,name) VALUES (?,?,?)',a.workspace,band,bandName));
+      await tx.execute(statement("INSERT INTO band_members(workspace_id,band_id,user_id,role,protected) VALUES (?,?,?,'director',1)",a.workspace,band,a.user));
+      await audit(tx,a,'band.create',band);
+      await tx.execute(statement("INSERT INTO sync_changes(workspace_id,operation_id,entity_type,entity_id,entity_version,action,document_json) VALUES (?,?,'band',?,1,'upsert',?)",a.workspace,operation,band,JSON.stringify({id:band,name:bandName,version:1})));
+      return result;
+    });
+  }
+  const members=path.match(/^\/bands\/([^/]+)\/members(?:\/([^/]+))?$/);
+  if(members && ['POST','PATCH','DELETE'].includes(method)){
+    const band=id(members[1]);
+    ensure(method==='POST'?!members[2]:Boolean(members[2]));
+    const b=method==='POST'?await body(req,['userId']):method==='PATCH'?await body(req,['role','expectedVersion']):undefined;
+    const user=id(b?.userId??members[2]);
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);
+      if(a.role==='admin')admin(a);else await bandMember(tx,a,band);
+      const target=await row(tx,'SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',a.workspace,user);ensure(target,404,'NOT_FOUND');
+      const existing=await row(tx,'SELECT * FROM band_members WHERE workspace_id=? AND band_id=? AND user_id=?',a.workspace,band,user);
+      if(method==='POST'){
+        ensure(!existing || (existing.deleted_at!==null && existing.protected===0 && existing.role==='member'),409,'CONFLICT');
+        ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',a.workspace,band),404,'NOT_FOUND');
+        if(existing)await tx.execute(statement('UPDATE band_members SET deleted_at=NULL,version=version+1 WHERE workspace_id=? AND band_id=? AND user_id=?',a.workspace,band,user));
+        else await tx.execute(statement('INSERT INTO band_members(workspace_id,band_id,user_id) VALUES (?,?,?)',a.workspace,band,user));
+      }else {
+        ensure(existing && existing.deleted_at===null,404,'NOT_FOUND');
+        if(method==='DELETE'){
+          ensure(existing.protected===0 && existing.role==='member' && target.role!=='admin',403,'FORBIDDEN');
+          await tx.execute(statement('UPDATE band_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND band_id=? AND user_id=?',new Date().toISOString(),a.workspace,band,user));
+        }else {
+          admin(a);ensure(b?.role==='member'||b?.role==='director');ensure(Number.isSafeInteger(b.expectedVersion) && b.expectedVersion===existing.version,409,'CONFLICT');
+          // Protected responsibilities cannot be removed by this generic endpoint.
+          ensure(existing.protected===0 || b.role==='director',403,'FORBIDDEN');
+          await tx.execute(statement('UPDATE band_members SET role=?,protected=?,version=version+1 WHERE workspace_id=? AND band_id=? AND user_id=?',b.role,b.role==='director'?1:0,a.workspace,band,user));
+        }
+      }
+      await audit(tx,a,'band.member.'+method.toLowerCase(),user);return {ok:true};
+    });
+  }
+  const member=path.match(/^\/members\/([^/]+)$/);
+  if(member && method==='PATCH'){
+    const user=id(member[1]),b=await body(req,['role','expectedVersion']);ensure(typeof b.role==='string' && ['admin','editor','viewer'].includes(b.role));
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);admin(a);
+      ensure(!await row(tx,'SELECT 1 FROM workspace_owners WHERE workspace_id=? AND user_id=?',a.workspace,user),403,'FORBIDDEN');
+      const target=await row(tx,'SELECT * FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',a.workspace,user);ensure(target,404,'NOT_FOUND');
+      ensure(Number.isSafeInteger(b.expectedVersion) && b.expectedVersion===target.version,409,'CONFLICT');
+      if(target.role==='admin' && b.role!=='admin') ensure(await row(tx,"SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id<>? AND role='admin' AND deleted_at IS NULL",a.workspace,user),409,'CONFLICT');
+      await tx.execute(statement('UPDATE workspace_members SET role=?,version=version+1 WHERE workspace_id=? AND user_id=?',String(b.role),a.workspace,user));
+      await tx.execute(statement('UPDATE sessions SET reinforced_until=0 WHERE user_id=?',user));
+      await audit(tx,a,'member.role',user);return {ok:true};
+    });
+  }
+  return undefined;
+}

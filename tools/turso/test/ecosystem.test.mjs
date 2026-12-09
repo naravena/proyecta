@@ -32,7 +32,7 @@ test('upgrade preserves previous identities, revisions, roles, feed and idempote
   const db=await database(t,true);await seed(db);
   const before={};
   for(const table of ['songs','song_revisions','users','workspace_members','sync_operations','sync_changes']) before[table]=(await db.execute(`SELECT * FROM ${table}`)).rows;
-  assert.deepEqual(await applyMigrations(db,migrations),['0002_ecosystem.sql']);
+  assert.deepEqual(await applyMigrations(db,migrations),migrations.slice(1).map(m=>m.name));
   for(const [table,rows] of Object.entries(before)) assert.deepEqual((await db.execute(`SELECT * FROM ${table}`)).rows,rows);
   assert.deepEqual(await applyMigrations(db,migrations),[]);
   await db.execute("INSERT INTO sync_changes(workspace_id,operation_id,entity_type,entity_id,entity_version,action,document_json) VALUES ('w','op','band','b',1,'upsert','{}')");

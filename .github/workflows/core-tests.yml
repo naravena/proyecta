@@ -3,7 +3,8 @@ on:
   push:
     branches: [main, feat/ecosystem-integration, feat/ecosystem-h2]
     paths:
-      - 'apps/**'
+      - 'apps/desktop/**'
+      - 'apps/ensayo/**'
       - 'crates/**'
       - 'Cargo.*'
       - 'package.json'
@@ -11,7 +12,8 @@ on:
       - '.github/workflows/**'
   pull_request:
     paths:
-      - 'apps/**'
+      - 'apps/desktop/**'
+      - 'apps/ensayo/**'
       - 'crates/**'
       - 'Cargo.*'
       - 'package.json'

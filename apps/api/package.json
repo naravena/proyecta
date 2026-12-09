@@ -1,0 +1,23 @@
+{
+  "name": "proyecta-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun tests/run.mjs",
+    "check": "tsc --noEmit",
+    "build": "bun build src/index.ts --target browser --outdir dist",
+    "check:bundle": "wrangler deploy --dry-run --outdir .wrangler-bundle"
+  },
+  "dependencies": {
+    "@libsql/client": "0.18.0",
+    "@noble/hashes": "2.5.0",
+    "@simplewebauthn/server": "14.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261208.1",
+    "@types/bun": "1.4.5",
+    "miniflare": "5.20261207.1",
+    "typescript": "7.0.2",
+    "wrangler": "4.172.1"
+  }
+}
