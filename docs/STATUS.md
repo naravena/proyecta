@@ -1,6 +1,6 @@
 # Estado de integración
 
-Arquitectura 1.0 documentada; F0–F7 pendientes. No se ha modificado código, ejecutado pruebas ni consultado Turso real.
+Arquitectura 1.0 documentada; F0 iniciada y bloqueada por continuidad de firma APK, F1–F7 pendientes. Línea base ejecutada abajo; sin cambios de código ni consultas a Turso real.
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
 Hallazgos: falta rehearsal.rs en main Desktop; Desktop JSON, Ensayo SQLite; sync solo canciones, token Turso local y actor dispositivo, repertorios solo locales aunque tablas existen; web depende de Tauri; LAN HTTP y QR existentes.
 Bloqueos/validaciones: esquema real Turso, firma APK, compatibilidad WASM, límites Workers, Safari físico, reglas de autoaprobación/arreglos y purga histórica. No secretos en documentación.
