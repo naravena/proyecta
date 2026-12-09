@@ -1,12 +1,26 @@
 # Estado de integración
 
-F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 validada en consumidores nativos, con evaluación WASM bloqueada documentada; F2+ no ejecutadas. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
+F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 validada en consumidores nativos, con evaluación WASM bloqueada documentada. Hilo 2: F2 bloqueada en la puerta de ratificación de reglas; sin implementación ni cierre de F2; F3 no iniciada. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
 
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
 Hallazgos: falta rehearsal.rs en main Desktop; Desktop JSON, Ensayo SQLite; sync solo canciones, token Turso local y actor dispositivo, repertorios solo locales aunque tablas existen; web depende de Tauri; LAN HTTP y QR existentes.
 Bloqueos/validaciones: esquema real Turso, firma APK, compatibilidad WASM, límites Workers, Safari físico, reglas de autoaprobación/arreglos y purga histórica. No secretos en documentación.
-Siguiente acción: recuperar la clave original antes de distribuir APK y validar WASM cuando se disponga del target/entorno browser. Hilo cerrado sin avanzar a F2; registros anteriores históricos.
+Siguiente acción H2: ratificación de reglas pendientes antes de cerrar contratos F2; véase el bloqueo siguiente. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
+
+## 2026-12-09 — Hilo 2: bloqueo previo a contratos F2
+
+- Objetivo autorizado: F2 y F3 secuenciales, exclusivamente en `feat/ecosystem-h2`, desde `e7958d11bfaf2e2aed66db3bdf8f31f40ae4b551`. Rama local y ambas ramas remotas H2/integración comprobadas en esa base al iniciar. No se reabren F0/F0.1/F1 ni se avanza a F4.
+- Lecturas: `AGENTS.md`, STATUS, REPO_MAP, DEV_ENVIRONMENT, F2/F3 del roadmap, ARCHITECTURE, ADR-003/004/005/008; esquema inicial, migrador, pruebas y filtros CI existentes. `rg` fue suficiente; no se ejecutó Graphify ni Cargo/RTK, al no haber cambios Rust.
+- Puerta explícita: F2 exige «Ratificar reglas pendientes de ARCHITECTURE antes de cerrar contrato». ARCHITECTURE, sección Identidad y permisos, conserva provisionales los permisos de repertorios/bandas y pendientes de ratificar autoaprobación y arreglos. No se encontró una ratificación posterior en la documentación consultada. No se interpreta la aprobación general de F0/F1 como ratificación de estas reglas.
+- Decisiones que debe ratificar arquitectura: (1) si el autor administrador puede aprobar su propia propuesta o necesita otro aprobador; (2) si los arreglos son revisiones oficiales o variantes por banda y quién puede modificarlos/publicarlos; (3) confirmar los permisos provisionales de director/admin para repertorios oficiales y gestión de banda. Afectan modelo, permisos y contratos; no se fija una política unilateralmente.
+- Antes de implementar F3 también debe concretarse el mecanismo de autenticación reforzada administrativa, bootstrap y recuperación del propietario (identidad/verificador confiable, caducidad y revocación del refuerzo). ADR-004 exige refuerzo pero no especifica ese mecanismo. Esta es una dependencia de diseño de seguridad identificada, no una prohibición explícita del ADR contra elegir una biblioteca. PIN permanece exclusivamente local; no se propone usarlo como credencial remota.
+- Esquema real Turso: no comprobado. No hay herramienta Turso/libSQL conectada disponible, ni URL/token configurados en el entorno del proceso. Solo se comprobaron indicadores de presencia, sin imprimir valores ni leer archivos de secretos. No se solicitaron credenciales por chat ni se intentó acceso remoto. Esta limitación condicional no es por sí sola el motivo de detenerse.
+- Cambios: únicamente `docs/STATUS.md` y `docs/REPO_MAP.md`. Se preservan los cambios preexistentes en `apps/desktop/src-tauri/gen/schemas/{desktop-schema,windows-schema}.json`, sin incluirlos en el commit. Ningún otro worktree modificado, ninguna migración aplicada alterada, ninguna interfaz cambiada ni despliegue.
+- Validación de este registro: comprobaciones Git de rama/base/remoto, `git diff --check` y revisión del diff documental. No se ejecutan pruebas de migraciones nuevas, Bun frozen, workerd, staging ni seguridad: no existe implementación nueva que validar. Bun/RTK no disponibles en PATH en esta sesión; no se atribuyen resultados de CI anteriores a H2.
+- CI: los workflows actuales filtran pushes a `main`/`feat/ecosystem-integration` y rutas de código, no este push documental H2. No se modifica CI para ejecutar compilaciones sin cambios funcionales. No se declara CI nueva aprobada.
+- Commit de bloqueo (no cierre de fase): identificable por `docs(h2): record contract and security decision blockers`; push solo a `feat/ecosystem-h2`, sin merge, amend ni force push.
+- Siguiente paso: revisión del arquitecto y ratificación explícita de las reglas anteriores en ARCHITECTURE/ADR pertinentes; después reanudar F2 reutilizando `tools/turso/migrations.mjs`, crear migraciones incrementales y contratos, validar vacío/anterior sintético y recuperación. Cerrar F2 con pruebas/CI/commit/push antes de iniciar F3. F2 y F3 NO completas.
 
 ## 2026-12-09 — F0 iniciada, bloqueada antes de importar
 

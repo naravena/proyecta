@@ -1,5 +1,14 @@
 # Mapa de repositorio
 
+## Hilo 2 — Puerta F2 bloqueada (2026-12-09)
+
+- Base y rama: `e7958d1`, `feat/ecosystem-h2`; no se modifica integración ni otros worktrees.
+- `docs/STATUS.md`: evidencia y decisiones pendientes de ratificación de F2 y seguridad F3; ninguna fase nueva implementada ni validada.
+- `docs/ARCHITECTURE.md` (Identidad y permisos), `docs/ECOSYSTEM_ROADMAP.md` (F2), `docs/adr/ADR-004.md`: fuentes de la puerta de ratificación y autenticación reforzada aún por concretar; no modificadas.
+- `database/migrations/0001_initial.sql` y `tools/turso/{migrations,migrate}.mjs`: esquema y migrador existentes reutilizables; sin modificaciones ni ejecución remota. Contratos y API siguen siendo objetivos futuros, no entregables de esta revisión.
+- `.github/workflows/{core-tests,ensayo-android}.yml`: filtros existentes no ejecutan este push documental en H2. Sin cambios de workflows ni nueva evidencia CI.
+- Cambios generados Desktop preexistentes en este worktree se dejan intactos y fuera del commit documental. Detalles de pruebas no ejecutadas y reanudación en STATUS.
+
 ## F1 — Núcleo/persistencia actuales (CI validada en cb9e8f4)
 
 - `crates/core-engine/src/rehearsal.rs`: transposición, ChordPro, biblioteca y repertorios recuperados de `77ca5dd`; reglas de canción reutilizadas por Desktop/Ensayo sin agregado de proyección en música.
