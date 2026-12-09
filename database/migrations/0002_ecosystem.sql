@@ -19,7 +19,7 @@ CREATE TRIGGER members_protect_delete BEFORE DELETE ON workspace_members
  WHEN OLD.role='admin' AND OLD.deleted_at IS NULL AND (
  EXISTS(SELECT 1 FROM workspace_owners WHERE workspace_id=OLD.workspace_id AND user_id=OLD.user_id)
  OR NOT EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=OLD.workspace_id AND user_id<>OLD.user_id AND role='admin' AND deleted_at IS NULL))
- 
+
  BEGIN SELECT RAISE(ABORT,'Protected owner or last administrator'); END;
 -- statement-breakpoint
 CREATE TABLE bands (
