@@ -1,10 +1,10 @@
 # Estado de integración
 
-Arquitectura 1.0 documentada; F0 iniciada y bloqueada por continuidad de firma APK, F1–F7 pendientes. Línea base ejecutada abajo; sin cambios de código ni consultas a Turso real.
+F0 completada según la instrucción del usuario que asigna F0.1. Esta copia sigue en la revisión anterior `ac9ec7c`: los registros de F0 que siguen son históricos, no una nueva auditoría ni una reapertura. F0.1 evaluada abajo; F1 no iniciada.
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
 Hallazgos: falta rehearsal.rs en main Desktop; Desktop JSON, Ensayo SQLite; sync solo canciones, token Turso local y actor dispositivo, repertorios solo locales aunque tablas existen; web depende de Tauri; LAN HTTP y QR existentes.
 Bloqueos/validaciones: esquema real Turso, firma APK, compatibilidad WASM, límites Workers, Safari físico, reglas de autoaprobación/arreglos y purga histórica. No secretos en documentación.
-Siguiente acción: resolver el bloqueo de firma APK indicado abajo y reanudar F0. F1 no iniciada. No tocar producción.
+Siguiente acción: revisar la configuración mínima de F0.1; sin activación automática ni avance a F1. No tocar producción.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
 ## 2026-12-09 — F0 iniciada, bloqueada antes de importar
@@ -43,3 +43,14 @@ Los conectores disponibles no permiten recuperar la clave privada de esa caché 
 Recuperar mediante un canal seguro la clave original (o su backup duradero), provisionarla como secreto/almacenamiento protegido accesible por Actions de `naravena/proyecta` y verificar su certificado contra la huella anterior. No adjuntar ni versionar la clave. Reanudar importación Git sin squash, workspaces y CI con fallo explícito ante ausencia/discrepancia de la firma, nunca generación silenciosa; subsanar fmt/clippy, validar ambos productos, commit/push y CI antes de F1. No hace falta rediseñar la arquitectura.
 
 Commit de esta subfase: identificable por `docs(f0): record baseline and APK signing blocker`; no es el commit de cierre de F0.
+
+## 2026-12-09 — F0.1: evaluación local del entorno
+
+- Archivos: una regla incremental en `AGENTS.md`, `.graphifyignore`, `docs/DEV_ENVIRONMENT.md`, este estado y `docs/REPO_MAP.md`. Sin cambios de aplicaciones, dependencias de producto, workflows, hooks, perfiles, PATH global o Turso.
+- Fuentes oficiales: Ponytail `ebd8654`, Graphify `0.9.129` y RTK **OSS** `1.3.0`; revisiones, licencias, digest, telemetría y límites en [DEV_ENVIRONMENT](./DEV_ENVIRONMENT.md).
+- Pruebas: Git corto sin ahorro útil; Cargo core 10 PASS con/sin RTK, 1.167→40 caracteres. Fixture fallida mantiene exit 101, diagnóstico y recuperación recall. Log público de Actions 64.932→957 caracteres, pero falsos errores: no recomendarlo como veredicto CI.
+- Graphify: 13 exclusiones PASS, 343 nodos/826 relaciones en 1,745 s; cero conexiones observadas bajo instrumentación, `pip check` PASS. Consulta ambigua exit 3, cualificada exit 0 con truncamiento explícito. Venv temporal ~171 MiB, sin instalar integración del agente.
+- Medición: antes/después del benchmark RTK 14:43:18.882/14:43:45.222 UTC; estimaciones por caracteres, no factura ni cuota real. No se exponen tokens disponibles ni presupuesto de tiempo restante. Sin afirmar ahorro global de sesión.
+- Recomendación: RTK por prefijo manual solo donde aporta (Cargo); Graphify opcional; Git acotado y conector Actions por defecto. Conservar salida original, errores, tests y recuperación. Caveman Proxy y Headroom no instalados.
+- Limitación: el árbol disponible aún no representa el monorepo cuya F0 declara completada el usuario. No extrapolar medidas a otra revisión. F1 no ejecutada.
+- Validación documental: `git diff --check`; commit de subfase identificable por `chore(dev): evaluate local structural indexing and output filters`. Próxima acción: revisar la propuesta, no instalar globalmente ni activar hooks.

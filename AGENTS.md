@@ -13,6 +13,7 @@
 - CI selectiva según dependencias transitivas, versiones fijadas, caché y jobs independientes; publicación solo tras controles obligatorios.
 - Commit y push por fase/subfase validada en rama autorizada; no force push. Coordina cambios de contratos/IPC y evita agentes simultáneos sobre los mismos archivos.
 - Lee rutas y rangos relevantes; respuestas concisas, sin volcar logs/código. Subagentes solo si aportan valor. Tras dos intentos fallidos sobre la misma hipótesis, documenta bloqueo.
+- Antes de modificar una interfaz, localiza consumidores, exports, fixtures y configuración afectados. Prefiere funciones de la plataforma/biblioteca estándar antes de añadir una dependencia; un diff breve debe seguir siendo legible.
 - Cierra cada fase actualizando STATUS con cambios, archivos, pruebas/resultados, riesgos y siguiente acción. No declares completa una función no verificada.
 - Para reiniciar contexto: objetivo, estado, archivos, decisiones, pruebas, bloqueos y siguiente paso.
 - Roadmap histórico de Desktop: docs/ROADMAP.md; preservar sus capacidades y pendientes, priorizar integración según nuevo roadmap.

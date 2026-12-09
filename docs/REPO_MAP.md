@@ -1,5 +1,13 @@
 # Mapa de repositorio
 
+## F0.1 — Herramientas de desarrollo, sin cambios de producto
+
+- `AGENTS.md`: una regla incremental de consumidores y preferencia por plataforma/biblioteca estándar, contrastada con Ponytail.
+- `.graphifyignore`: exclusiones para un eventual índice estructural local; no activa Graphify ni instala hooks.
+- `docs/DEV_ENVIRONMENT.md`: versiones/procedencia, configuración manual reversible, pruebas y límites de medición de Graphify/RTK.
+- Venv, binario RTK, grafos, fixtures, logs y bases de evaluación permanecen fuera del repositorio en almacenamiento temporal. No añadirlos a apps ni a los workspaces.
+- F0 se declara completada por el usuario; el árbol consultado todavía refleja la revisión anterior. El mapa histórico siguiente no acredita una integración nueva. F1 no iniciada.
+
 ## Estado auditado (no es estructura ya migrada)
 Verificación F0 del 2026-12-09: Desktop local/remoto `837043e60c2cd5f6a1ff5027c9846136977cfc0a` (incluye la documentación de arquitectura); Ensayo local descargado/remoto `fbdd2c79224fbdbd1d7cd3690887f66c05ecb166`. Rama `feat/ecosystem-integration`; sin importación ni reorganización todavía por bloqueo crítico de continuidad de firma APK. Véase [STATUS](./STATUS.md) para pruebas y reanudación. Los SHA siguientes describen la auditoría histórica, no sustituyen estos HEAD verificados.
 
