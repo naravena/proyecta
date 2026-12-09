@@ -1,5 +1,12 @@
 # Mapa de repositorio
 
+## H3 — F4.3 candidato a validación integral
+
+- `apps/api/src/sync/collaboration.ts`: drafts/publicaciones con música fijada, eventos/participantes y confirmación/anulación inmutable por interpretación.
+- `database/migrations/0005_collaboration_documents.sql`: ámbitos banda/evento, drafts, metadata publicada y hash por interpretación; formatos previos preservados.
+- `apps/api/src/sync/read.ts`: snapshot/feed por iglesia/banda, publicaciones históricas y orden explícito; `songbook-store/src/api.rs` conserva caches de cada revisión y drafts tras ACK.
+- CI completa por workflow_dispatch o marcador `[full-ci]`; estado y límites de activación en STATUS. F4 no declarada cerrada todavía.
+
 ## H3 — F4.2
 
 - `apps/api/src/sync/songbook.ts`: decisiones/aprobación/revisiones oficiales/papelera/restauración/purga restringida.

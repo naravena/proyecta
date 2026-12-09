@@ -371,3 +371,57 @@ test('workerd songbook: explicit audited self-approval, stale proposals, decisio
   assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_purge_guard')).rows[0].n,0);
  }finally{await s.close();}
 });
+
+test('workerd collaboration: member versioned publishing fixes order/repetitions/revisions; pending proposals and key escalation denied',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),b=await band(s,a),songId=await official(s,a),member=(await accept(s,await invite(s,a,b))).body;
+  const setlist=crypto.randomUUID(),entries=Array.from({length:2},()=>({id:crypto.randomUUID(),songId,revision:1,proposalId:null,targetKey:null}));
+  const write=action('setlist.write',setlist,0,{bandId:b,name:'Set',date:'2026-12-10',entries});
+  assert.equal((await operations(s,member,[write])).status,200);
+  assert.equal((await operations(s,member,[action('setlist.write',setlist,1,{...write.document,entries:[{...entries[0],targetKey:'D'}]})])).status,403);
+  const publish=()=>operations(s,member,[action('setlist.publish',setlist,1,{bandId:b})]);
+  assert.deepEqual((await Promise.all([publish(),publish()])).map(r=>r.status).sort(),[200,409]);
+  const fixed=(await s.g.db.execute('SELECT * FROM setlist_revision_items ORDER BY position')).rows;
+  assert.equal(fixed.length,2);assert.equal(fixed[0].song_id,fixed[1].song_id);assert.notEqual(fixed[0].entry_id,fixed[1].entry_id);
+  const original=JSON.parse(String((await s.g.db.execute({sql:'SELECT song_json FROM song_revisions WHERE song_id=? AND revision=1',args:[songId]})).rows[0].song_json));
+  const edit={...proposal(songId),baseVersion:1,document:{baseRevision:1,song:{...original,title:'Later official version'}}};
+  assert.equal((await operations(s,member,[edit])).status,200);assert.equal((await approve(s,a,edit)).status,200);
+  const draftProposal=proposal();assert.equal((await operations(s,member,[draftProposal])).status,200);
+  const pending=action('setlist.write',setlist,2,{...write.document,entries:[{...entries[0],id:crypto.randomUUID(),songId:draftProposal.document.song.id,revision:null,proposalId:draftProposal.entityId}]});
+  assert.equal((await operations(s,member,[pending])).status,200);
+  assert.equal((await operations(s,member,[action('setlist.publish',setlist,3,{bandId:b})])).body.code,'PENDING_PROPOSAL');
+  const snapshot=await s.request('/sync/snapshot?bandId='+b,'GET',member.session);assert.equal(snapshot.status,200,JSON.stringify(snapshot.body));
+  const publication=snapshot.body.documents.find(d=>d.entityType==='setlist_publication').document;
+  assert.equal(publication.entries.length,2);assert.deepEqual(publication.entries.map(e=>e.id),entries.map(e=>e.id));assert.equal(publication.entries[0].song.id,songId);assert.equal(publication.entries[0].song.title,original.title);assert.equal(publication.revision,1);
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM setlist_publications')).rows[0].n,1);
+  await assert.rejects(s.g.db.execute("UPDATE setlist_revision_items SET target_key='E'"));
+  const outsider=(await accept(s,await invite(s,a))).body;
+  assert.equal((await s.request('/sync/snapshot?bandId='+b,'GET',outsider.session)).status,403);
+ }finally{await s.close();}
+});
+
+test('workerd history: event participants, interpretation UUID idempotency, legitimate repetitions, immutable sealing and corrections',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),b=await band(s,a),songId=await official(s,a),member=(await accept(s,await invite(s,a,b))).body,eventId=crypto.randomUUID();
+  const people=[{userId:member.userId,part:'voice'}];
+  assert.equal((await operations(s,member,[action('event.write',eventId,0,{bandId:b,name:'Service',kind:'service',startsAt:'2026-12-10T10:00:00Z',timezone:'Europe/Madrid',participants:people})])).status,200);
+  assert.equal((await operations(s,member,[action('setlist.write',crypto.randomUUID(),0,{bandId:b,name:'Event repertoire',date:'2026-12-10',eventId,entries:[{id:crypto.randomUUID(),songId,revision:1,proposalId:null,targetKey:null}]})])).status,200);
+  const confirm=action('performance.confirm',crypto.randomUUID(),0,{bandId:b,eventId,songId,revision:1,performedKey:'C',performedAt:'2026-12-10T10:30:00Z',participants:people});
+  s.g.failAudit(true);assert.equal((await operations(s,member,[confirm])).status,500);s.g.failAudit(false);
+  const race=await Promise.all([operations(s,member,[confirm]),operations(s,a,[{...confirm,id:crypto.randomUUID()}])]);assert(race.every(r=>r.status===200),JSON.stringify(race));
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,1);
+  assert.equal((await operations(s,member,[{...confirm,id:crypto.randomUUID(),entityId:crypto.randomUUID()}])).status,200);
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,2);
+  assert.equal((await operations(s,member,[action('event.write',eventId,1,{bandId:b,name:'Later event name',kind:'service',startsAt:'2026-12-10T10:00:00Z',timezone:'Europe/Madrid',participants:people})])).status,200);
+  await assert.rejects(s.g.db.execute("UPDATE performances SET performed_key='D'"));
+  await assert.rejects(s.g.db.execute("DELETE FROM performance_participants"));
+  assert.equal((await operations(s,member,[action('performance.void',confirm.entityId,1,{bandId:b,eventId,reason:'Correction'})])).status,200);
+  const snapshot=await s.request('/sync/snapshot?bandId='+b,'GET',member.session);assert.equal(snapshot.status,200,JSON.stringify(snapshot.body));
+  assert.equal(snapshot.body.documents.filter(d=>d.entityType==='performance').length,2);
+  assert.equal(snapshot.body.documents.filter(d=>d.entityType==='performance_void').length,1);
+  assert.equal(snapshot.body.documents.find(d=>d.entityType==='performance').document.participants[0].displayName,'Member');
+  assert.equal(snapshot.body.documents.find(d=>d.entityType==='performance').document.eventName,'Service');
+  const outsider=(await accept(s,await invite(s,a))).body;
+  assert.equal((await operations(s,outsider,[{...confirm,id:crypto.randomUUID(),entityId:crypto.randomUUID()}])).status,403);
+ }finally{await s.close();}
+});

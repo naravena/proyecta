@@ -21,7 +21,12 @@
         "proposal.decide",
         "song.trash",
         "song.restore",
-        "song.purge"
+        "song.purge",
+        "setlist.write",
+        "setlist.publish",
+        "event.write",
+        "performance.confirm",
+        "performance.void"
       ]
     },
     "document": {
@@ -246,6 +251,313 @@
               "additionalProperties": false,
               "required": [],
               "properties": {}
+            }
+          },
+          "required": [
+            "action",
+            "document"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "setlist.write"
+              ]
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bandId",
+                "name",
+                "date",
+                "entries"
+              ],
+              "properties": {
+                "bandId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "date": {
+                  "type": "string"
+                },
+                "entries": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "songId",
+                      "revision",
+                      "proposalId",
+                      "targetKey"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "songId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "revision": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1
+                      },
+                      "proposalId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      },
+                      "targetKey": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 24
+                      }
+                    }
+                  }
+                },
+                "eventId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "required": [
+            "action",
+            "document"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "setlist.publish"
+              ]
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bandId"
+              ],
+              "properties": {
+                "bandId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "required": [
+            "action",
+            "document"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "event.write"
+              ]
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bandId",
+                "name",
+                "kind",
+                "startsAt",
+                "timezone",
+                "participants"
+              ],
+              "properties": {
+                "bandId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "rehearsal",
+                    "service",
+                    "other"
+                  ]
+                },
+                "startsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "timezone": {
+                  "type": "string"
+                },
+                "participants": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "userId",
+                      "part"
+                    ],
+                    "properties": {
+                      "userId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "part": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": [
+            "action",
+            "document"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "performance.confirm"
+              ]
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bandId",
+                "eventId",
+                "songId",
+                "revision",
+                "performedKey",
+                "performedAt",
+                "participants"
+              ],
+              "properties": {
+                "bandId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "eventId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "songId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "performedKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "performedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "participants": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "userId",
+                      "part"
+                    ],
+                    "properties": {
+                      "userId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "part": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": [
+            "action",
+            "document"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "performance.void"
+              ]
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bandId",
+                "eventId",
+                "reason"
+              ],
+              "properties": {
+                "bandId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "eventId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              }
             }
           },
           "required": [

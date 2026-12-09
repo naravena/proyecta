@@ -31,6 +31,7 @@ export async function songbook(tx:Transaction,a:Identity,op:Operation){
   if(op.action==='song.purge'){
     ensure(song.deleted_at!==null,409,'CONFLICT');
     // Query references explicitly for a stable error; FK checks still guard COMMIT.
+    ensure(!await row(tx,"SELECT 1 FROM setlist_drafts d,json_each(d.document_json,'$.entries') e WHERE d.workspace_id=? AND json_extract(e.value,'$.songId')=? LIMIT 1",a.workspace,op.entityId),409,'HISTORY_PROTECTED');
     for(const table of ['setlist_items','setlist_revision_items','performances'])ensure(!await row(tx,`SELECT 1 FROM ${table} WHERE workspace_id=? AND song_id=? LIMIT 1`,a.workspace,op.entityId),409,'HISTORY_PROTECTED');
     ensure(!await row(tx,'SELECT 1 FROM song_proposals WHERE workspace_id=? AND song_id=? AND base_revision IS NOT NULL LIMIT 1',a.workspace,op.entityId),409,'HISTORY_PROTECTED');
     await tx.execute(statement('INSERT INTO song_purge_guard(workspace_id,song_id,operation_id) VALUES (?,?,?)',a.workspace,op.entityId,op.id));

@@ -4,6 +4,7 @@ import {authenticate,audit,row,statement,write,type Identity} from '../database'
 import {authorizeMusic} from '../permissions';
 import {body,ensure,id,digest} from '../security';
 import {songbook} from './songbook';
+import {collaboration} from './collaboration';
 
 export type Operation={id:string;action:string;entityId:string;baseVersion:number;document:Record<string,unknown>};
 export function object(value:unknown,keys:string[],optional:string[]=[]):Record<string,unknown>{
@@ -39,10 +40,13 @@ export async function authorizeOperation(tx:Transaction,a:Identity,op:Operation)
   if(op.action==='song.propose'){await authorizeMusic(tx,a,'propose');return;}
   if(['proposal.decide','song.trash','song.restore'].includes(op.action)){await authorizeMusic(tx,a,'approve');return;}
   if(op.action==='song.purge'){await authorizeMusic(tx,a,'purge');return;}
+  if(['setlist.write','setlist.publish','event.write','performance.confirm','performance.void'].includes(op.action)){
+    const band=id(op.document.bandId);await authorizeMusic(tx,a,op.action==='setlist.publish'?'setlist.publish':'setlist.write',band);return;
+  }
   ensure(false);
 }
 export async function applyOperation(tx:Transaction,a:Identity,op:Operation):Promise<unknown>{
-  const handled=await songbook(tx,a,op);if(handled!==undefined)return handled;
+  const handled=await songbook(tx,a,op) ?? await collaboration(tx,a,op);if(handled!==undefined)return handled;
   const d=object(op.document,['song','baseRevision']);const song=validateSong(d.song),songId=id(song.id);
   ensure(!await row(tx,"SELECT 1 FROM sync_changes WHERE workspace_id=? AND entity_type='song' AND entity_id=? AND json_extract(document_json,'$.purged')=1 LIMIT 1",a.workspace,songId),409,'HISTORY_PROTECTED');
   const current=await row(tx,'SELECT * FROM songs WHERE workspace_id=? AND id=?',a.workspace,songId);
@@ -60,6 +64,8 @@ export async function syncOperations(req:Request,db:Client,path:string,hash:stri
   const b=await body(req,['operations']);ensure(Array.isArray(b.operations) && b.operations.length>0 && b.operations.length<=20);
   const operations=b.operations.map(value=>{const op=object(value,['id','action','entityId','baseVersion','document']);id(op.id);id(op.entityId);version(op.baseVersion);ensure(typeof op.action==='string');ensure(op.document && typeof op.document==='object' && !Array.isArray(op.document));return op as Operation;});
   ensure(new Set(operations.map(o=>o.id)).size===operations.length);
+  ensure(operations.reduce((n,o)=>n+(Array.isArray(o.document.entries)?o.document.entries.length:0)+(Array.isArray(o.document.participants)?o.document.participants.length:0),0)<=100);
+  if(operations.some(o=>['setlist.publish','performance.confirm'].includes(o.action)))ensure(operations.length===1);
   return write(db,async tx=>{
     const a=await authenticate(tx,hash),results=[];
     for(const op of operations){

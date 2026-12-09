@@ -14,7 +14,10 @@ function decode(env:Env,value:string):Cursor{
   }catch{ensure(false,409,'CURSOR_RESET');}
 }
 async function access(db:DB,a:Identity,band:string){
-  if(band)await bandMember(db,a,band); // Admin sessions do not implicitly bypass scope membership.
+  if(band){
+    if(a.role==='admin')ensure(await row(db,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',a.workspace,band),403,'FORBIDDEN');
+    else await bandMember(db,a,band);
+  }
   const membership=await row(db,'SELECT role,version,deleted_at FROM workspace_members WHERE workspace_id=? AND user_id=?',a.workspace,a.user);
   const bands=(await db.execute(statement(`SELECT m.band_id,m.version,m.role,m.deleted_at,b.version AS band_version,b.deleted_at AS band_deleted
     FROM band_members m JOIN bands b ON b.workspace_id=m.workspace_id AND b.id=m.band_id
@@ -27,19 +30,26 @@ async function watermark(db:DB,workspace:string){return String((await row(db,'SE
 // between pages explicitly resets the snapshot instead of mixing revisions.
 // This also includes legacy data that predates the incremental feed.
 const churchTables=[
-  {type:'song',sql:`SELECT s.id AS key,json_object('id',s.id,'version',s.version,'revision',s.current_revision,'deleted',s.deleted_at IS NOT NULL,'song',json(r.song_json)) AS document FROM songs s JOIN song_revisions r ON r.workspace_id=s.workspace_id AND r.song_id=s.id AND r.revision=s.current_revision WHERE s.workspace_id=? AND s.id>? ORDER BY s.id LIMIT ?`},
+  {type:'song',sql:`SELECT s.id AS key,json_object('id',s.id,'version',s.version,'revision',s.current_revision,'deleted',json(CASE WHEN s.deleted_at IS NULL THEN 'false' ELSE 'true' END),'song',json(r.song_json)) AS document FROM songs s JOIN song_revisions r ON r.workspace_id=s.workspace_id AND r.song_id=s.id AND r.revision=s.current_revision WHERE s.workspace_id=? AND s.id>? ORDER BY s.id LIMIT ?`},
   {type:'proposal',sql:`SELECT id AS key,json_object('id',id,'songId',song_id,'baseRevision',base_revision,'authorUserId',author_user_id,'song',json(song_json)) AS document FROM song_proposals WHERE workspace_id=? AND id>? ORDER BY id LIMIT ?`},
   {type:'proposal_decision',sql:`SELECT proposal_id AS key,json_object('id',proposal_id,'decision',decision,'actorUserId',actor_user_id) AS document FROM proposal_decisions WHERE workspace_id=? AND proposal_id>? ORDER BY proposal_id LIMIT ?`},
 ];
 const bandTables=[
-  {type:'setlist',sql:`SELECT s.id AS key,json_object('id',s.id,'name',s.name,'version',s.version,'date',s.scheduled_date,'eventId',s.event_id,'deleted',s.deleted_at IS NOT NULL) AS document FROM setlists s JOIN band_setlists b ON b.workspace_id=s.workspace_id AND b.setlist_id=s.id WHERE s.workspace_id=? AND b.band_id=? AND s.id>? ORDER BY s.id LIMIT ?`},
-  {type:'setlist_item',sql:`SELECT i.id AS key,json_object('id',i.id,'setlistId',i.setlist_id,'songId',i.song_id,'revision',i.pinned_revision,'position',i.position,'targetKey',i.target_key,'version',i.version,'deleted',i.deleted_at IS NOT NULL) AS document FROM setlist_items i JOIN band_setlists b ON b.workspace_id=i.workspace_id AND b.setlist_id=i.setlist_id WHERE i.workspace_id=? AND b.band_id=? AND i.id>? ORDER BY i.id LIMIT ?`},
+  {type:'setlist',sql:`SELECT s.id AS key,json_patch(coalesce(d.document_json,'{}'),json_object('id',s.id,'name',s.name,'version',s.version,'date',s.scheduled_date,'eventId',s.event_id,'deleted',json(CASE WHEN s.deleted_at IS NULL THEN 'false' ELSE 'true' END))) AS document FROM setlists s LEFT JOIN setlist_drafts d ON d.workspace_id=s.workspace_id AND d.setlist_id=s.id JOIN band_setlists b ON b.workspace_id=s.workspace_id AND b.setlist_id=s.id WHERE s.workspace_id=? AND b.band_id=? AND s.id>? ORDER BY s.id LIMIT ?`},
+  {type:'setlist_item',sql:`SELECT i.id AS key,json_object('id',i.id,'setlistId',i.setlist_id,'songId',i.song_id,'revision',i.pinned_revision,'position',i.position,'targetKey',i.target_key,'version',i.version,'deleted',json(CASE WHEN i.deleted_at IS NULL THEN 'false' ELSE 'true' END)) AS document FROM setlist_items i JOIN band_setlists b ON b.workspace_id=i.workspace_id AND b.setlist_id=i.setlist_id WHERE i.workspace_id=? AND b.band_id=? AND i.id>? ORDER BY i.id LIMIT ?`},
+  {type:'setlist_publication',sql:`SELECT r.setlist_id||':'||r.revision AS key,json_object('id',r.setlist_id||':'||r.revision,'setlistId',r.setlist_id,'version',coalesce(m.source_version,0),'revision',r.revision,'name',r.name,'date',coalesce(m.scheduled_date,''),'eventId',m.event_id,'entries',json((SELECT coalesce(json_group_array(json_object('id',i.entry_id,'position',i.position,'songId',i.song_id,'revision',i.pinned_revision,'proposalId',null,'targetKey',i.target_key,'song',json(s.song_json))),'[]') FROM setlist_revision_items i JOIN song_revisions s ON s.workspace_id=i.workspace_id AND s.song_id=i.song_id AND s.revision=i.pinned_revision WHERE i.workspace_id=r.workspace_id AND i.setlist_id=r.setlist_id AND i.revision=r.revision))) AS document FROM setlist_revisions r LEFT JOIN setlist_revision_metadata m ON m.workspace_id=r.workspace_id AND m.setlist_id=r.setlist_id AND m.revision=r.revision JOIN setlist_publications p ON p.workspace_id=r.workspace_id AND p.setlist_id=r.setlist_id AND p.revision=r.revision JOIN band_setlists b ON b.workspace_id=r.workspace_id AND b.setlist_id=r.setlist_id WHERE r.workspace_id=? AND b.band_id=? AND r.setlist_id||':'||r.revision>? ORDER BY key LIMIT ?`},
+  {type:'event',sql:`SELECT e.id AS key,json_object('id',e.id,'name',e.name,'kind',e.kind,'startsAt',e.starts_at,'timezone',e.timezone,'version',e.version,'deleted',json(CASE WHEN e.deleted_at IS NULL THEN 'false' ELSE 'true' END),'participants',json((SELECT coalesce(json_group_array(json_object('personId',p.id,'displayName',p.display_name,'part',x.part)),'[]') FROM event_assignments x JOIN people p ON p.workspace_id=x.workspace_id AND p.id=x.person_id WHERE x.workspace_id=e.workspace_id AND x.event_id=e.id AND x.deleted_at IS NULL))) AS document FROM events e JOIN band_events b ON b.workspace_id=e.workspace_id AND b.event_id=e.id WHERE e.workspace_id=? AND b.band_id=? AND e.id>? ORDER BY e.id LIMIT ?`},
+  {type:'performance',sql:`SELECT p.id AS key,json_object('id',p.id,'eventId',p.event_id,'eventName',p.event_name_snapshot,'eventKind',p.event_kind,'timezone',p.event_timezone,'songId',p.song_id,'revision',p.song_revision,'performedKey',p.performed_key,'performedAt',p.performed_at,'participants',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',x.display_name_snapshot,'part',x.part)),'[]') FROM performance_participants x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id))) AS document FROM performances p JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE p.workspace_id=? AND b.band_id=? AND p.sealed_at IS NOT NULL AND p.id>? ORDER BY p.id LIMIT ?`},
+  {type:'performance_void',sql:`SELECT v.performance_id AS key,json_object('id',v.performance_id,'eventId',p.event_id,'reason',v.reason) AS document FROM performance_voids v JOIN performances p ON p.workspace_id=v.workspace_id AND p.id=v.performance_id JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE v.workspace_id=? AND b.band_id=? AND v.performance_id>? ORDER BY v.performance_id LIMIT ?`},
+
 ];
 async function visible(db:DB,a:Identity,band:string,type:string,entity:string){
   if(!band)return ['song','proposal','proposal_decision'].includes(type);
   if(type==='band')return entity===band;
   if(type==='setlist' || type==='setlist_publication')return Boolean(await row(db,'SELECT 1 FROM band_setlists WHERE workspace_id=? AND band_id=? AND setlist_id=?',a.workspace,band,entity));
   if(type==='setlist_item')return Boolean(await row(db,'SELECT 1 FROM setlist_items i JOIN band_setlists b ON b.workspace_id=i.workspace_id AND b.setlist_id=i.setlist_id WHERE i.workspace_id=? AND b.band_id=? AND i.id=?',a.workspace,band,entity));
+  if(type==='event')return Boolean(await row(db,'SELECT 1 FROM band_events WHERE workspace_id=? AND band_id=? AND event_id=?',a.workspace,band,entity));
+  if(type==='performance' || type==='performance_void')return Boolean(await row(db,'SELECT 1 FROM performances p JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE p.workspace_id=? AND b.band_id=? AND p.id=?',a.workspace,band,entity));
   return false; // New entity types fail closed until an explicit scope rule exists.
 }
 export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:string){
@@ -63,7 +73,9 @@ export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:st
         for(const r of rows){const raw=String(r.document);ensure(raw.length<=MAX_BYTES,413,'DOCUMENT_TOO_LARGE');
           const size=new TextEncoder().encode(raw).length;ensure(size<=MAX_BYTES,413,'DOCUMENT_TOO_LARGE');
           if(bytes+size>MAX_BYTES){stopped=true;break;}bytes+=size;
-          documents.push({entityType:table.type,document:JSON.parse(raw)});c.after=String(r.key);
+          const document=JSON.parse(raw);
+          if(table.type==='setlist_publication')document.entries.sort((left:{position:number},right:{position:number})=>left.position-right.position);
+          documents.push({entityType:table.type,document});c.after=String(r.key);
         }
         if(stopped || documents.length===PAGE)break;
         c.table++;c.after='';

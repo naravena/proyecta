@@ -33,16 +33,16 @@ impl SongbookStore {
             return Err("Operación demasiado grande".into());
         }
         let tx = self.connection.transaction().map_err(error)?;
-        let prior: Option<String> = tx
+        let prior: Option<(String, String)> = tx
             .query_row(
-                "SELECT operation FROM api_outbox WHERE id=?",
+                "SELECT operation,scope FROM api_outbox WHERE id=?",
                 [operation.id.to_string()],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
             .map_err(error)?;
-        if let Some(prior) = prior {
-            if prior != encoded {
+        if let Some((prior, prior_scope)) = prior {
+            if prior != encoded || prior_scope != scope {
                 return Err("No se puede cambiar una operación pendiente".into());
             }
         } else {
@@ -127,9 +127,9 @@ impl SongbookStore {
         let tx = self.connection.transaction().map_err(error)?;
         for doc in documents {
             let kind = doc["entityType"].as_str().ok_or("Entidad no válida")?;
-            let id = doc["entityId"]
+            let id = doc["document"]["id"]
                 .as_str()
-                .or_else(|| doc["document"]["id"].as_str())
+                .or_else(|| doc["entityId"].as_str())
                 .ok_or("Identificador no válido")?;
             let sql = if snapshot {
                 "INSERT INTO api_snapshot(scope,kind,id,document) VALUES(?,?,?,?) ON CONFLICT(scope,kind,id) DO UPDATE SET document=excluded.document"
@@ -247,6 +247,16 @@ impl ApiSync {
             if result["results"].as_array().map(Vec::len) != Some(operations.len()) {
                 return Err("Confirmación incompleta; se reintentará la misma operación".into());
             }
+            for (operation, result) in operations.iter().zip(result["results"].as_array().unwrap())
+            {
+                if result["entityId"].as_str() != Some(operation.entity_id.to_string().as_str())
+                    || result["version"].as_u64().is_none()
+                {
+                    return Err(
+                        "Confirmación no corresponde a la cola; conserva los borradores".into(),
+                    );
+                }
+            }
             store.acknowledge_api(&scope, &operations)?;
         }
         // Bounded cycle: persisted pages resume after interruption/reopening.
@@ -315,11 +325,20 @@ mod tests {
         db.reset_api_snapshot("scope").unwrap();
         assert_eq!(db.api_pending("scope").unwrap()[0].id, op.id);
         assert!(db.api_pending("other").unwrap().is_empty());
+        assert!(db.queue_api("other", &op, &serde_json::json!({})).is_err());
         db.accept_api_page("scope",&serde_json::json!({"cursor":"last","complete":true,"documents":[{"entityType":"song","document":{"id":"new"}}]}),true).unwrap();
         assert!(!db.api_position("scope").unwrap().1);
         assert_eq!(
             db.connection
                 .query_row("SELECT count(*) FROM api_cache", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        db.acknowledge_api("scope", &[op]).unwrap();
+        assert_eq!(
+            db.connection
+                .query_row("SELECT count(*) FROM api_drafts", [], |r| r
+                    .get::<_, i64>(0))
                 .unwrap(),
             1
         );

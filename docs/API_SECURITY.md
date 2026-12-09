@@ -1,8 +1,8 @@
-# F3 — API de seguridad, arquitectura 1.1
+# API de seguridad F3 y motor F4 opt-in, arquitectura 1.2
 
 ## Alcance y ejecución
 
-[Worker](../apps/api/src/index.ts) TS sobre APIs web de workerd. Bun 1.4.5 instala, compila y ejecuta pruebas; no es el runtime de producción. Cliente oficial `@libsql/client/web` 0.18.0, Noble Hashes 2.5.0 y SimpleWebAuthn 14.2.0. Tipos/compilador y Miniflare/workerd fijados en [manifest](../apps/api/package.json) y lockfile. Sin framework, cookies, UI ni transporte colaborativo F4. Los endpoints `/sync/*` no existen en el Worker; solo se reservan en OpenAPI.
+[Worker](../apps/api/src/index.ts) TS sobre APIs web de workerd. Bun 1.4.5 instala, compila y ejecuta pruebas; no es el runtime de producción. Cliente oficial `@libsql/client/web` 0.18.0, Noble Hashes 2.5.0 y SimpleWebAuthn 14.2.0. Tipos/compilador y Miniflare/workerd fijados en [manifest](../apps/api/package.json) y lockfile. Sin framework, cookies ni UI nueva. F4 añade `/sync/operations`, `/sync/snapshot` y `/sync/changes` opt-in, conservando clientes/transporte antiguos hasta F5.
 
 Desde la raíz, con Bun 1.4.5:
 
@@ -53,3 +53,11 @@ Límites distribuidos en Turso con UPSERT atómico, claves HMAC en vez de IP/ide
 Incidencias del ejecutor resueltas sin rebajar controles: libSQL retiene handles Windows hasta salir (runner hijo conserva exit y limpia TEMP después); Miniflare 5 usa su conversor de opciones v4 y carga el bundle como texto porque el cargador por ruta fallaba incluso con Worker mínimo en Windows. Tras dos fallos de arranque se aisló esa causa con un fixture mínimo, no se cambió la biblioteca criptográfica. Miniflare RPC filtra Origin de su propio puente: el fixture de pruebas reconstruye ese header dentro de workerd; el entrypoint de producto no contiene ese bypass ni la sonda de política. Ningún test usa Turso real.
 
 Antes de despliegue autorizado: inspección real del esquema solo lectura; backup/restauración; staging separado con autenticadores físicos; medición cloud CPU/memoria/subrequests/latencia/coste y timeouts/reintentos libSQL; secreto bootstrap seguro y retirado de operación tras consumo, registro de recuperación; controles de borde y retención; revisión arquitectónica y corte de clientes/token antiguo en la fase autorizada. **Nada de lo anterior se declara ejecutado.** No habilitar producción ni purga mientras falte esa evidencia.
+
+## Motor F4 (sin despliegue)
+
+Operaciones específicas, nunca upsert oficial genérico; máximo 20/16 KiB por transacción, acciones complejas aisladas y conjuntos acotados. Revalidar sesión/permisos antes de replay; hash canónico/actor/resultados, datos, auditoría y feed atómicos. Propuestas/aprobaciones y purga propietario reforzado; referencias protegen repertorio/historial. Guard de purga transaccional no es un permiso del cliente; revisiones/auditoría/feed permanecen inmutables salvo eliminación de revisiones oficiales sin referencias autorizada.
+
+Cursores MAC por sujeto/iglesia/banda/estado de acceso, 15 minutos; páginas 100/256 KiB. Snapshot fija watermark y se reinicia si cambia entre páginas; evita inconsistencias sin retener transacciones largas, a costa de reinicios bajo escritura continua. Cache/staging/cola/drafts SQLite atómicos; cambio de acceso exige recuperar snapshot y nunca autoriza con un cursor viejo. HTTPS WebPKI nativo, sin redirects, timeout 30 s y respuesta 512 KiB. Backoff/gate/lifecycle disponibles en el motor; conexión de perfiles/UI/productos pertenece a F5.
+
+Canciones/documentos que excedan los límites se rechazan explícitamente sin perder borrador; no se fragmentan silenciosamente. No se han medido límites/latencias cloud, ni ejecutado staging ni aplicado migraciones a Turso real.
