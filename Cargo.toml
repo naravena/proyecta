@@ -14,8 +14,7 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
-# F0: preserve Ensayo core until the deliberate F1 reconciliation.
-lumenstage-core = { git = "https://github.com/naravena/proyecta.git", rev = "77ca5dd212d72dc4c33cf0adb72dea6ec0e10348" }
+lumenstage-core = { path = "crates/core-engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }

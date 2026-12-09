@@ -1,5 +1,6 @@
 //! Transactional on-device storage. A failed edit never changes the saved library.
 pub mod cloud;
+mod legacy;
 use lumenstage_core::rehearsal::RehearsalLibrary;
 use rusqlite::{Connection, OptionalExtension};
 use std::path::Path;
@@ -31,20 +32,7 @@ impl SongbookStore {
     }
 
     pub fn load(&self) -> Result<RehearsalLibrary, String> {
-        let data: Option<String> = self
-            .connection
-            .query_row(
-                "SELECT document FROM rehearsal_state WHERE id=1",
-                [],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| error.to_string())?;
-        match data {
-            Some(data) => serde_json::from_str(&data)
-                .map_err(|error| format!("No se puede leer el cancionero guardado: {error}")),
-            None => Ok(RehearsalLibrary::default()),
-        }
+        read_library(&self.connection)
     }
 
     pub fn update<T>(
@@ -63,19 +51,7 @@ impl SongbookStore {
             .connection
             .transaction()
             .map_err(|error| error.to_string())?;
-        let data: Option<String> = transaction
-            .query_row(
-                "SELECT document FROM rehearsal_state WHERE id=1",
-                [],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| error.to_string())?;
-        let mut library = match data {
-            Some(data) => serde_json::from_str(&data)
-                .map_err(|error| format!("No se puede leer el cancionero guardado: {error}"))?,
-            None => RehearsalLibrary::default(),
-        };
+        let mut library = read_library(&transaction)?;
         let before = library.clone();
         let result = action(&mut library)?;
         cloud::track_edits(&transaction, &before, &library)?;
@@ -87,6 +63,22 @@ impl SongbookStore {
             .map_err(|error| error.to_string())?;
         transaction.commit().map_err(|error| error.to_string())?;
         Ok((library, result))
+    }
+}
+
+fn read_library(connection: &Connection) -> Result<RehearsalLibrary, String> {
+    let data: Option<String> = connection
+        .query_row(
+            "SELECT document FROM rehearsal_state WHERE id=1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    match data {
+        Some(data) => serde_json::from_str(&data)
+            .map_err(|error| format!("No se puede leer el cancionero guardado: {error}")),
+        None => Ok(RehearsalLibrary::default()),
     }
 }
 

@@ -2429,16 +2429,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lumenstage-core"
-version = "0.1.0"
-source = "git+https://github.com/naravena/proyecta.git?rev=77ca5dd212d72dc4c33cf0adb72dea6ec0e10348#77ca5dd212d72dc4c33cf0adb72dea6ec0e10348"
-dependencies = [
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
 name = "markup5ever"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3193,7 +3183,8 @@ name = "proyecta-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "lumenstage-core 0.1.0",
+ "lumenstage-core",
+ "proyecta-songbook-store",
  "qrcode",
  "rfd 0.15.4",
  "serde",
@@ -3208,7 +3199,7 @@ dependencies = [
 name = "proyecta-mobile"
 version = "0.2.0"
 dependencies = [
- "lumenstage-core 0.1.0 (git+https://github.com/naravena/proyecta.git?rev=77ca5dd212d72dc4c33cf0adb72dea6ec0e10348)",
+ "lumenstage-core",
  "proyecta-songbook-store",
  "proyecta-turso-sync",
  "reqwest 0.12.28",
@@ -3226,7 +3217,7 @@ dependencies = [
 name = "proyecta-songbook-store"
 version = "0.2.0"
 dependencies = [
- "lumenstage-core 0.1.0 (git+https://github.com/naravena/proyecta.git?rev=77ca5dd212d72dc4c33cf0adb72dea6ec0e10348)",
+ "lumenstage-core",
  "proyecta-turso-sync",
  "rusqlite",
  "serde",
@@ -3240,7 +3231,7 @@ version = "0.2.0"
 dependencies = [
  "hyper-rustls",
  "libsql",
- "lumenstage-core 0.1.0 (git+https://github.com/naravena/proyecta.git?rev=77ca5dd212d72dc4c33cf0adb72dea6ec0e10348)",
+ "lumenstage-core",
  "serde",
  "serde_json",
  "sha2",

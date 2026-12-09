@@ -4,9 +4,9 @@
 
 - Aplicación Android complementaria de Proyecta, construida con Tauri 2 y Rust.
 - Las canciones y los repertorios deben funcionar sin conexión. Rust es la fuente de verdad para las reglas de negocio.
-- El núcleo compartido es `lumenstage-core`, del repositorio `naravena/proyecta`, fijado a un SHA completo en el `Cargo.toml` raíz. No copiar su código dentro de este repositorio.
+- El núcleo compartido es `lumenstage-core`, dependencia local del workspace raíz. El módulo musical se reconcilió con `77ca5dd`; no duplicar lógica en los adaptadores.
 - Todos los crates que consuman `lumenstage-core` deben heredar la misma dependencia del workspace.
-- Actualizar la revisión del núcleo deliberadamente y guardar `Cargo.lock` después de validar el cambio.
+- Validar ambos consumidores al cambiar el núcleo compartido y guardar `Cargo.lock`.
 - La persistencia SQLite pertenece a `crates/songbook-store`; los adaptadores Tauri, a `src-tauri`; la interfaz, a `web`.
 
 ## Datos y credenciales

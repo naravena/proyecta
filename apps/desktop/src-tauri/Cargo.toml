@@ -13,7 +13,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 base64 = "0.23.1"
-lumenstage-core = { path = "../../../crates/core-engine" }
+lumenstage-core.workspace = true
+proyecta-songbook-store = { path = "../../../crates/songbook-store" }
 rfd = "0.15"
 serde.workspace = true
 serde_json.workspace = true

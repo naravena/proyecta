@@ -1,3 +1,5 @@
+pub mod rehearsal;
+
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -15,7 +17,7 @@ pub enum ItemKind {
     Video,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Slide {
     pub id: EntityId,
@@ -39,7 +41,7 @@ impl Slide {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Song {
     pub id: EntityId,
@@ -489,6 +491,46 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
     Ok(songs)
 }
 
+pub(crate) fn upsert_music_song(
+    songs: &mut Vec<Song>,
+    draft: SongDraft,
+) -> Result<EntityId, String> {
+    let title = draft.title.trim();
+    if title.is_empty() {
+        return Err("El título de la canción es obligatorio".into());
+    }
+    if draft
+        .slides
+        .iter()
+        .all(|slide| slide.body.trim().is_empty())
+    {
+        return Err("La canción debe tener al menos una diapositiva con texto".into());
+    }
+
+    let id = draft.id.unwrap_or_else(Uuid::new_v4);
+    let song = Song {
+        id,
+        title: title.to_owned(),
+        author: draft.author.trim().to_owned(),
+        slides: draft.slides,
+        chords: draft.chords,
+        artist: draft.artist.trim().to_owned(),
+        key: draft.key.trim().to_owned(),
+        bpm: draft.bpm.filter(|value| value.is_finite() && *value > 0.0),
+        time_signature: draft.time_signature.trim().to_owned(),
+        notes: draft.notes.trim().to_owned(),
+        source_id: draft.source_id,
+        source_format: draft.source_format,
+        source_metadata: draft.source_metadata,
+    };
+    if let Some(existing) = songs.iter_mut().find(|item| item.id == id) {
+        *existing = song;
+    } else {
+        songs.push(song);
+    }
+    Ok(id)
+}
+
 impl AppSnapshot {
     pub fn import_songbook(&mut self, songs: Vec<Song>) -> SongbookImportSummary {
         let mut summary = SongbookImportSummary {
@@ -522,39 +564,7 @@ impl AppSnapshot {
     }
 
     pub fn upsert_song(&mut self, draft: SongDraft) -> Result<EntityId, String> {
-        let title = draft.title.trim();
-        if title.is_empty() {
-            return Err("El título de la canción es obligatorio".into());
-        }
-        if draft
-            .slides
-            .iter()
-            .all(|slide| slide.body.trim().is_empty())
-        {
-            return Err("La canción debe tener al menos una diapositiva con texto".into());
-        }
-
-        let id = draft.id.unwrap_or_else(Uuid::new_v4);
-        let song = Song {
-            id,
-            title: title.to_owned(),
-            author: draft.author.trim().to_owned(),
-            slides: draft.slides,
-            chords: draft.chords,
-            artist: draft.artist.trim().to_owned(),
-            key: draft.key.trim().to_owned(),
-            bpm: draft.bpm.filter(|value| value.is_finite() && *value > 0.0),
-            time_signature: draft.time_signature.trim().to_owned(),
-            notes: draft.notes.trim().to_owned(),
-            source_id: draft.source_id,
-            source_format: draft.source_format,
-            source_metadata: draft.source_metadata,
-        };
-        if let Some(existing) = self.songs.iter_mut().find(|item| item.id == id) {
-            *existing = song;
-        } else {
-            self.songs.push(song);
-        }
+        let id = upsert_music_song(&mut self.songs, draft)?;
         self.bump_version();
         Ok(id)
     }

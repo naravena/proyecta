@@ -5,6 +5,7 @@ use std::{
 };
 
 mod lan;
+mod persistence;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use lumenstage_core::{
@@ -26,7 +27,7 @@ use winreg::{
 
 struct AppStore {
     snapshot: Mutex<AppSnapshot>,
-    data_file: PathBuf,
+    persistence: Mutex<persistence::DesktopPersistence>,
     assets_dir: PathBuf,
     lan_server: Mutex<Option<lan::LanServer>>,
 }
@@ -274,12 +275,13 @@ fn persist_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
     let snapshot = store
         .snapshot
         .lock()
-        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
-        .clone();
-    let data = serde_json::to_vec_pretty(&snapshot).map_err(|error| error.to_string())?;
-    fs::write(&store.data_file, data)
-        .map_err(|error| format!("No se pudieron guardar los datos: {error}"))?;
-    Ok(snapshot)
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+    store
+        .persistence
+        .lock()
+        .map_err(|_| "El almacén musical quedó bloqueado".to_owned())?
+        .save(&snapshot)?;
+    Ok(snapshot.clone())
 }
 
 fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
@@ -980,10 +982,8 @@ pub fn run() {
             let assets_dir = data_dir.join("media");
             fs::create_dir_all(&assets_dir)?;
             let data_file = data_dir.join("library.json");
-            let mut snapshot = fs::read(&data_file)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<AppSnapshot>(&bytes).ok())
-                .unwrap_or_default();
+            let (persistence, mut snapshot) =
+                persistence::DesktopPersistence::open(&data_file).map_err(std::io::Error::other)?;
             for entry in &mut snapshot.service {
                 entry.media_missing = entry
                     .media_path
@@ -992,7 +992,7 @@ pub fn run() {
             }
             app.manage(AppStore {
                 snapshot: Mutex::new(snapshot),
-                data_file,
+                persistence: Mutex::new(persistence),
                 assets_dir,
                 lan_server: Mutex::new(None),
             });

@@ -1,11 +1,11 @@
 # Estado de integración
 
-F0: integración estructural implementada y en validación. F0.1 validada en `4b35087`. F1 pendiente de validar F0; F2+ fuera de alcance. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
+F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 implementada y en validación final; F2+ fuera de alcance. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
 
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
 Hallazgos: falta rehearsal.rs en main Desktop; Desktop JSON, Ensayo SQLite; sync solo canciones, token Turso local y actor dispositivo, repertorios solo locales aunque tablas existen; web depende de Tauri; LAN HTTP y QR existentes.
 Bloqueos/validaciones: esquema real Turso, firma APK, compatibilidad WASM, límites Workers, Safari físico, reglas de autoaprobación/arreglos y purga histórica. No secretos en documentación.
-Siguiente acción: verificar CI de F0 y después ejecutar F1 según la continuación autorizada. Los registros anteriores se conservan como históricos.
+Siguiente acción: verificar CI de F1 y cerrar el hilo sin avanzar a F2. Los registros anteriores se conservan como históricos.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
 ## 2026-12-09 — F0 iniciada, bloqueada antes de importar
@@ -67,3 +67,20 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - CI: checks Rust/ambos productos en Windows; tests separados libSQL local/store + Playwright/Bun + pruebas SQL locales; Android ARM64 sin firma. Filtros transitivos para apps/crates/locks/workflows. La entrega Windows mantiene sus tags históricos, añade desktop-v* y requiere fmt/Clippy/tests antes de publicar.
 - Validación local: Cargo Metadata (cinco miembros), fmt y Clippy workspace all-targets PASS; tests workspace 24 PASS, tests libSQL local separados 2 PASS, ambos productos compilan en Windows. Warning preexistente de colisión PDB entre bin/lib mobile; no se renombraron identidades para ocultarlo. Bun no está instalado en este ejecutor: no se instala herramienta nueva; frozen/smoke y Android se validan en CI.
 - Commit previsto: `chore(monorepo): consolidate desktop and ensayo workspaces`. Siguiente acción: CI de la integración y después F1. Riesgo pendiente de distribución: clave APK original.
+
+## F0 — Cierre verificado
+
+- Commits: merge `4404e01` (segundo padre Ensayo `fbdd2c7`) y corrección de orden de argumentos Bun `aa3c6f6`. `git merge-base --is-ancestor fbdd2c7 HEAD` PASS.
+- CI en `aa3c6f6`: [Windows 48333360909](https://github.com/naravena/proyecta/actions/runs/48333360909) PASS; [Ensayo 48333360946](https://github.com/naravena/proyecta/actions/runs/48333360946) PASS (dominio, UI/Playwright, SQL local, Android ARM64 unsigned verificada). Ninguna APK publicada; original key pendiente solo para distribución.
+- Herramientas locales adicionales no instaladas. Bun frozen y scripts de los tres workspaces verificados en CI. Historial original, identificadores y datos preservados.
+
+## F1 — Núcleo local y persistencia musical
+
+- `rehearsal.rs` recuperado del SHA aprobado, con sus cinco pruebas musicales. Core actual de Desktop conservado; validación musical canónica reutilizada sin depender de un agregado de proyección. `Song`/`Slide` mantienen su serialización y añaden igualdad para evitar escrituras musicales durante navegación.
+- Core Git sustituido por dependencia local del workspace en ambos consumidores. Cargo Metadata: un único `lumenstage-core` local y dominio transitivamente libre de Tauri/SQLite/Turso.
+- Reutilizado `songbook-store`: importación JSON con backup inmutable, validación de IDs/repertorios y marcador atómico junto a datos/cola. No se cambia ninguna migración cloud aplicada. Preservación de UUID, metadatos, repertorios, orden/repeticiones y transposición.
+- Desktop conserva ruta `library.json`/`media`; música en `songbook.sqlite3`, producción en JSON sin biblioteca musical. Nuevos módulos: `crates/songbook-store/src/legacy.rs`, `apps/desktop/src-tauri/src/persistence.rs`. Diagnósticos sin resets silenciosos; pending JSON recuperable y reemplazo atómico, servicio activo estable al editar música.
+- Recuperación, rollback y límites en [SQLITE_MIGRATION](./SQLITE_MIGRATION.md). Backup previo no incluye ediciones posteriores; una SQLite corrupta no se recrea vacía. Datos privados de producción no entran en la biblioteca musical ni se proyectan por nuevos canales.
+- Pruebas locales: core 15 PASS; workspace 39 PASS, libSQL local separado 2 PASS, fmt y Clippy all-targets estricto PASS. Tests nuevos: migración/rollback/reintento/corrupción/backup/conflicto/instalación nueva y regresión de directo/preview/blank/servicio completo; fallo de confirmación con pendiente y retry; otra conexión no es sobrescrita al navegar y una edición obsoleta falla sin perder cambios guardados. Ambos productos compilan en Windows; warning PDB preexistente documentado en F0. CI final al cierre.
+- WASM: prueba real bloqueada por target ausente (E0463), sin instalar componentes nuevos. Core Android `cargo check` PASS. No se declara paridad/ejecución WASM; falta validar target y bindings UUID/entorno browser en la fase correspondiente. No se duplica lógica JS.
+- Firma APK original sigue pendiente solo para distribución; Turso sin consultar/modificar. F2 no ejecutada. Commit previsto: `refactor(core): unify music domain and local persistence`.
