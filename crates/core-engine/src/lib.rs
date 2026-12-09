@@ -491,21 +491,23 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
     Ok(songs)
 }
 
+/// Canonical musical content invariant shared by native editors and sync validation.
+pub fn validate_music_content(title: &str, slides: &[Slide]) -> Result<(), String> {
+    if title.trim().is_empty() {
+        return Err("El título de la canción es obligatorio".into());
+    }
+    if slides.iter().all(|slide| slide.body.trim().is_empty()) {
+        return Err("La canción debe tener al menos una diapositiva con texto".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn upsert_music_song(
     songs: &mut Vec<Song>,
     draft: SongDraft,
 ) -> Result<EntityId, String> {
     let title = draft.title.trim();
-    if title.is_empty() {
-        return Err("El título de la canción es obligatorio".into());
-    }
-    if draft
-        .slides
-        .iter()
-        .all(|slide| slide.body.trim().is_empty())
-    {
-        return Err("La canción debe tener al menos una diapositiva con texto".into());
-    }
+    validate_music_content(title, &draft.slides)?;
 
     let id = draft.id.unwrap_or_else(Uuid::new_v4);
     let song = Song {

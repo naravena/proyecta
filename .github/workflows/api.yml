@@ -1,7 +1,7 @@
 name: Data and API validation (no deploy)
 on:
   push:
-    branches: [main, feat/ecosystem-integration, feat/ecosystem-h2]
+    branches: [main, feat/ecosystem-integration, feat/ecosystem-h2, feat/ecosystem-h3]
     paths: ['database/**', 'tools/turso/**', 'contracts/**', 'apps/api/**', 'package.json', 'bun.lock', '.github/workflows/api.yml']
   pull_request:
     paths: ['database/**', 'tools/turso/**', 'contracts/**', 'apps/api/**', 'package.json', 'bun.lock', '.github/workflows/api.yml']

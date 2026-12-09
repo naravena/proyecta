@@ -49,7 +49,7 @@ test('workerd: one-time bootstrap, explicit step-up, profile, secret-free errors
     const denied=await s.request('/profile','GET',secret());assert.equal(denied.status,401);assert.deepEqual(Object.keys(denied.body).sort(),['code','requestId']);assert.equal(denied.headers.get('cache-control'),'no-store');
     assert.equal((await s.request('/profile','GET',a.session,undefined,{'X-Proyecta-Test-Origin':'https://evil.test'})).status,403);
     assert.equal((await s.request('/profile','GET',a.session,undefined,{Cookie:'session='+a.session})).status,400);
-    assert.equal((await s.request('/sync/changes','GET',a.session)).status,404);
+    assert.equal((await s.request('/sync/changes','GET',a.session)).status,409);
     assert.equal((await s.request('/sessions/current','DELETE',a.session)).status,200);
     assert.equal((await s.request('/profile','GET',a.session)).status,401);
     const login=await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password,deviceLabel:'New device'});assert.equal(login.status,200,JSON.stringify(login.body));
@@ -273,4 +273,155 @@ test('workerd: API writes reuse operation registry; lost-response retry binds ac
     assert.equal((await s.request('/sessions/current','DELETE',a.session)).status,200);
     assert.equal((await s.request('/bands','POST',a.session,{name:'Idempotent'},headers)).status,401);
   }finally{await s.close();}
+});
+
+function proposal(songId=crypto.randomUUID()){
+  return {id:crypto.randomUUID(),action:'song.propose',entityId:crypto.randomUUID(),baseVersion:0,document:{baseRevision:null,song:{id:songId,title:'Synthetic',author:'Test',slides:[{id:crypto.randomUUID(),body:'Text',imagePath:null,label:'',chordsBody:''}],chords:''}}};
+}
+async function operations(s,a,ops){return s.request('/sync/operations','POST',a.session,{operations:ops});}
+
+test('workerd sync: transactional batches, concurrent replay, lost responses and authorization before replay',async()=>{
+  const s=await setup();try{
+    const a=await s.owner(),op=proposal();
+    const results=await Promise.all([operations(s,a,[op]),operations(s,a,[op])]);
+    assert(results.every(r=>r.status===200),JSON.stringify(results));assert.deepEqual(results[0].body,results[1].body);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_proposals')).rows[0].n,1);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM sync_changes')).rows[0].n,1);
+    assert.equal((await operations(s,a,[{...op,document:{...op.document,song:{...op.document.song,title:'Different'}}}])).status,409);
+    const one=proposal(),invalid={...proposal(),action:'song.upsert'};
+    assert.equal((await operations(s,a,[one,invalid])).status,400);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_proposals')).rows[0].n,1);
+    s.g.failAudit(true);assert.equal((await operations(s,a,[one])).status,500);s.g.failAudit(false);
+    assert.equal((await operations(s,a,[one])).status,200);
+    const member=(await accept(s,await invite(s,a))).body,own=proposal();
+    assert.equal((await operations(s,member,[own])).status,200);
+    await s.g.db.execute({sql:'UPDATE workspace_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=?',args:[new Date().toISOString(),a.workspaceId,member.userId]});
+    assert.equal((await operations(s,member,[own])).status,401);
+  }finally{await s.close();}
+});
+
+test('workerd sync: consistent snapshot, cursor scope isolation, tampering and newly granted visibility',async()=>{
+  const s=await setup();try{
+    const a=await s.owner(),b=await band(s,a),member=(await accept(s,await invite(s,a))).body;
+    const initial=await s.request('/sync/snapshot','GET',a.session);assert.equal(initial.status,200);assert(initial.body.complete);
+    const op=proposal();assert.equal((await operations(s,a,[op])).status,200);
+    const delta=await s.request('/sync/changes?cursor='+encodeURIComponent(initial.body.cursor),'GET',a.session);assert.equal(delta.status,200);assert.equal(delta.body.documents.length,1);
+    assert.equal(delta.body.documents[0].entityType,'proposal');
+    assert.equal((await s.request('/sync/changes?cursor='+encodeURIComponent(delta.body.cursor)+'x','GET',a.session)).status,409);
+    assert.equal((await s.request('/sync/changes?cursor='+encodeURIComponent(delta.body.cursor),'GET',member.session)).status,409);
+    assert.equal((await s.request('/sync/snapshot?bandId='+b,'GET',member.session)).status,403);
+    const old=(await s.request('/sync/snapshot','GET',member.session)).body.cursor;
+    assert.equal((await s.request(`/bands/${b}/members`,'POST',a.session,{userId:member.userId})).status,200);
+    assert.equal((await s.request('/sync/changes?cursor='+encodeURIComponent(old),'GET',member.session)).body.code,'CURSOR_RESET');
+    assert.equal((await s.request('/sync/snapshot?bandId='+b,'GET',member.session)).status,200);
+    const second=await setup();try{const other=await second.owner();assert.equal((await second.request('/sync/changes?cursor='+encodeURIComponent(delta.body.cursor),'GET',other.session)).status,409);}finally{await second.close();}
+  }finally{await s.close();}
+});
+
+test('workerd: shared Rust/TS song boundary fixtures',async()=>{
+ const s=await setup();try{
+  const fixtures=JSON.parse(await readFile(new URL('../../../contracts/fixtures/songs.json',import.meta.url),'utf8'));
+  for(const f of fixtures){const r=await(await s.mf.getWorker()).fetch('https://local.test/__validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f.song)});assert.equal((await r.json()).valid,f.valid,f.name);}
+ }finally{await s.close();}
+});
+
+test('workerd sync: page watermark rejects mixed snapshots, no proposal data crosses bands',async()=>{
+ const s=await setup();try{
+  const a=await s.owner();
+  for(let n=0;n<6;n++){const batch=Array.from({length:20},()=>proposal());assert.equal((await operations(s,a,batch)).status,200);}
+  const first=await s.request('/sync/snapshot','GET',a.session);assert.equal(first.body.complete,false);assert.equal(first.body.documents.length,100);
+  assert.equal((await operations(s,a,[proposal()])).status,200);
+  assert.equal((await s.request('/sync/snapshot?cursor='+encodeURIComponent(first.body.cursor),'GET',a.session)).body.code,'CURSOR_RESET');
+  const restart=await s.request('/sync/snapshot','GET',a.session);
+  const last=await s.request('/sync/snapshot?cursor='+encodeURIComponent(restart.body.cursor),'GET',a.session);assert.equal(last.status,200);assert.equal(last.body.complete,true);assert.equal(last.body.documents.length,21);
+ }finally{await s.close();}
+});
+function action(action,entityId,baseVersion,document={}){return {id:crypto.randomUUID(),action,entityId,baseVersion,document};}
+async function approve(s,a,op,autoApprove=true){return operations(s,a,[action('proposal.decide',op.entityId,1,{decision:'approve',autoApprove})]);}
+async function official(s,a){const op=proposal();assert.equal((await operations(s,a,[op])).status,200);assert.equal((await approve(s,a,op)).status,200);return op.document.song.id;}
+
+test('workerd songbook: explicit audited self-approval, stale proposals, decisions, trash/restore and restricted purge',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),op=proposal();assert.equal((await operations(s,a,[op])).status,200);
+  assert.equal((await approve(s,a,op,false)).body.code,'EXPLICIT_AUTOAPPROVAL_REQUIRED');
+  assert.equal((await approve(s,a,op)).status,200);
+  assert.equal((await s.g.db.execute("SELECT count(*) AS n FROM audit_events WHERE action='proposal.autoapprove'")).rows[0].n,1);
+  const songId=op.document.song.id;
+  const edits=Array.from({length:2},()=>({...proposal(songId),baseVersion:1,document:{baseRevision:1,song:{...op.document.song,title:crypto.randomUUID()}}}));
+  for(const edit of edits)assert.equal((await operations(s,a,[edit])).status,200);
+  const race=await Promise.all(edits.map(e=>approve(s,a,e)));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_revisions')).rows[0].n,2);
+  const returned=proposal();assert.equal((await operations(s,a,[returned])).status,200);
+  assert.equal((await operations(s,a,[action('proposal.decide',returned.entityId,1,{decision:'return',autoApprove:false})])).status,200);
+  assert.equal((await approve(s,a,returned)).status,409);
+  const member=(await accept(s,await invite(s,a))).body;
+  assert.equal((await operations(s,member,[action('song.trash',songId,2)])).status,403);
+  assert.equal((await operations(s,a,[action('song.trash',songId,2)])).status,200);
+  assert.equal((await operations(s,a,[action('song.restore',songId,3)])).status,200);
+  assert.equal((await operations(s,a,[action('song.trash',songId,4)])).status,200);
+  assert.equal((await operations(s,a,[action('song.purge',songId,5)])).body.code,'HISTORY_PROTECTED');
+  const unreferenced=await official(s,a);
+  assert.equal((await operations(s,a,[action('song.trash',unreferenced,1)])).status,200);
+  const purge=action('song.purge',unreferenced,2);
+  s.g.failAudit(true);assert.equal((await operations(s,a,[purge])).status,500);s.g.failAudit(false);
+  assert.equal((await operations(s,a,[purge])).status,200);
+  assert.equal((await operations(s,a,[purge])).status,200);
+  assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM songs WHERE id=?',args:[unreferenced]})).rows[0].n,0);
+  assert.equal((await operations(s,a,[proposal(unreferenced)])).body.code,'HISTORY_PROTECTED');
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_purge_guard')).rows[0].n,0);
+ }finally{await s.close();}
+});
+
+test('workerd collaboration: member versioned publishing fixes order/repetitions/revisions; pending proposals and key escalation denied',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),b=await band(s,a),songId=await official(s,a),member=(await accept(s,await invite(s,a,b))).body;
+  const setlist=crypto.randomUUID(),entries=Array.from({length:2},()=>({id:crypto.randomUUID(),songId,revision:1,proposalId:null,targetKey:null}));
+  const write=action('setlist.write',setlist,0,{bandId:b,name:'Set',date:'2026-12-10',entries});
+  assert.equal((await operations(s,member,[write])).status,200);
+  assert.equal((await operations(s,member,[action('setlist.write',setlist,1,{...write.document,entries:[{...entries[0],targetKey:'D'}]})])).status,403);
+  const publish=()=>operations(s,member,[action('setlist.publish',setlist,1,{bandId:b})]);
+  assert.deepEqual((await Promise.all([publish(),publish()])).map(r=>r.status).sort(),[200,409]);
+  const fixed=(await s.g.db.execute('SELECT * FROM setlist_revision_items ORDER BY position')).rows;
+  assert.equal(fixed.length,2);assert.equal(fixed[0].song_id,fixed[1].song_id);assert.notEqual(fixed[0].entry_id,fixed[1].entry_id);
+  const original=JSON.parse(String((await s.g.db.execute({sql:'SELECT song_json FROM song_revisions WHERE song_id=? AND revision=1',args:[songId]})).rows[0].song_json));
+  const edit={...proposal(songId),baseVersion:1,document:{baseRevision:1,song:{...original,title:'Later official version'}}};
+  assert.equal((await operations(s,member,[edit])).status,200);assert.equal((await approve(s,a,edit)).status,200);
+  const draftProposal=proposal();assert.equal((await operations(s,member,[draftProposal])).status,200);
+  const pending=action('setlist.write',setlist,2,{...write.document,entries:[{...entries[0],id:crypto.randomUUID(),songId:draftProposal.document.song.id,revision:null,proposalId:draftProposal.entityId}]});
+  assert.equal((await operations(s,member,[pending])).status,200);
+  assert.equal((await operations(s,member,[action('setlist.publish',setlist,3,{bandId:b})])).body.code,'PENDING_PROPOSAL');
+  const snapshot=await s.request('/sync/snapshot?bandId='+b,'GET',member.session);assert.equal(snapshot.status,200,JSON.stringify(snapshot.body));
+  const publication=snapshot.body.documents.find(d=>d.entityType==='setlist_publication').document;
+  assert.equal(publication.entries.length,2);assert.deepEqual(publication.entries.map(e=>e.id),entries.map(e=>e.id));assert.equal(publication.entries[0].song.id,songId);assert.equal(publication.entries[0].song.title,original.title);assert.equal(publication.revision,1);
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM setlist_publications')).rows[0].n,1);
+  await assert.rejects(s.g.db.execute("UPDATE setlist_revision_items SET target_key='E'"));
+  const outsider=(await accept(s,await invite(s,a))).body;
+  assert.equal((await s.request('/sync/snapshot?bandId='+b,'GET',outsider.session)).status,403);
+ }finally{await s.close();}
+});
+
+test('workerd history: event participants, interpretation UUID idempotency, legitimate repetitions, immutable sealing and corrections',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),b=await band(s,a),songId=await official(s,a),member=(await accept(s,await invite(s,a,b))).body,eventId=crypto.randomUUID();
+  const people=[{userId:member.userId,part:'voice'}];
+  assert.equal((await operations(s,member,[action('event.write',eventId,0,{bandId:b,name:'Service',kind:'service',startsAt:'2026-12-10T10:00:00Z',timezone:'Europe/Madrid',participants:people})])).status,200);
+  assert.equal((await operations(s,member,[action('setlist.write',crypto.randomUUID(),0,{bandId:b,name:'Event repertoire',date:'2026-12-10',eventId,entries:[{id:crypto.randomUUID(),songId,revision:1,proposalId:null,targetKey:null}]})])).status,200);
+  const confirm=action('performance.confirm',crypto.randomUUID(),0,{bandId:b,eventId,songId,revision:1,performedKey:'C',performedAt:'2026-12-10T10:30:00Z',participants:people});
+  s.g.failAudit(true);assert.equal((await operations(s,member,[confirm])).status,500);s.g.failAudit(false);
+  const race=await Promise.all([operations(s,member,[confirm]),operations(s,a,[{...confirm,id:crypto.randomUUID()}])]);assert(race.every(r=>r.status===200),JSON.stringify(race));
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,1);
+  assert.equal((await operations(s,member,[{...confirm,id:crypto.randomUUID(),entityId:crypto.randomUUID()}])).status,200);
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,2);
+  assert.equal((await operations(s,member,[action('event.write',eventId,1,{bandId:b,name:'Later event name',kind:'service',startsAt:'2026-12-10T10:00:00Z',timezone:'Europe/Madrid',participants:people})])).status,200);
+  await assert.rejects(s.g.db.execute("UPDATE performances SET performed_key='D'"));
+  await assert.rejects(s.g.db.execute("DELETE FROM performance_participants"));
+  assert.equal((await operations(s,member,[action('performance.void',confirm.entityId,1,{bandId:b,eventId,reason:'Correction'})])).status,200);
+  const snapshot=await s.request('/sync/snapshot?bandId='+b,'GET',member.session);assert.equal(snapshot.status,200,JSON.stringify(snapshot.body));
+  assert.equal(snapshot.body.documents.filter(d=>d.entityType==='performance').length,2);
+  assert.equal(snapshot.body.documents.filter(d=>d.entityType==='performance_void').length,1);
+  assert.equal(snapshot.body.documents.find(d=>d.entityType==='performance').document.participants[0].displayName,'Member');
+  assert.equal(snapshot.body.documents.find(d=>d.entityType==='performance').document.eventName,'Service');
+  const outsider=(await accept(s,await invite(s,a))).body;
+  assert.equal((await operations(s,outsider,[{...confirm,id:crypto.randomUUID(),entityId:crypto.randomUUID()}])).status,403);
+ }finally{await s.close();}
 });

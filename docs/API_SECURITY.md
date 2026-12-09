@@ -1,8 +1,8 @@
-# F3 — API de seguridad, arquitectura 1.1
+# API de seguridad F3 y motor F4 opt-in, arquitectura 1.2
 
 ## Alcance y ejecución
 
-[Worker](../apps/api/src/index.ts) TS sobre APIs web de workerd. Bun 1.4.5 instala, compila y ejecuta pruebas; no es el runtime de producción. Cliente oficial `@libsql/client/web` 0.18.0, Noble Hashes 2.5.0 y SimpleWebAuthn 14.2.0. Tipos/compilador y Miniflare/workerd fijados en [manifest](../apps/api/package.json) y lockfile. Sin framework, cookies, UI ni transporte colaborativo F4. Los endpoints `/sync/*` no existen en el Worker; solo se reservan en OpenAPI.
+[Worker](../apps/api/src/index.ts) TS sobre APIs web de workerd. Bun 1.4.5 instala, compila y ejecuta pruebas; no es el runtime de producción. Cliente oficial `@libsql/client/web` 0.18.0, Noble Hashes 2.5.0 y SimpleWebAuthn 14.2.0. Tipos/compilador y Miniflare/workerd fijados en [manifest](../apps/api/package.json) y lockfile. Sin framework, cookies ni UI nueva. F4 añade `/sync/operations`, `/sync/snapshot` y `/sync/changes` opt-in, conservando clientes/transporte antiguos hasta F5.
 
 Desde la raíz, con Bun 1.4.5:
 
@@ -33,7 +33,7 @@ El último comando usa **deploy --dry-run**, sin enviar despliegue. La configura
 
 `viewer` y `editor` heredados son miembros, sin autoridad administrativa. Miembro solo gestiona miembros ordinarios de su banda; no puede nombrar director, eliminar director/protegido/admin ni operar en otra iglesia. Admin reforzado concede roles/directores. El propietario y último admin tienen también guardas SQL. El endpoint genérico no elimina responsabilidades protegidas: no hay transferencia de propietario ni bypass para eliminar el último admin.
 
-La política musical está centralizada en [permissions.ts](../apps/api/src/permissions.ts): miembros escriben/publican repertorios de su banda, pero solo director/admin modifica tonos globales; admin/propietario aprueba explícitamente (puede autoaprobar); purga solo propietario reforzado. **No implementa** aprobar/publicar/sincronizar/purgar documentos en F3. F4 deberá llamar a esa política, validar dominio Rust y conservar FK/revisiones/historial, no usarla como permiso de borrar referencias.
+La política musical está centralizada en [permissions.ts](../apps/api/src/permissions.ts): miembros escriben/publican repertorios de su banda, pero solo director/admin modifica tonos globales; admin/propietario aprueba explícitamente (puede autoaprobar); purga solo propietario reforzado. F3 no implementaba mutaciones musicales. F4 reutiliza esa política y conserva FK/revisiones/historial; nunca la interpreta como permiso de romper referencias.
 
 Toda escritura sensible y auditoría se confirma junta. Crear banda exige Idempotency-Key UUID y reutiliza sync_operations: autorización vigente antes de replay, mismo actor/hash, resultado persistido y feed de banda junto con dominio/auditoría; 409 para reutilización incompatible. No añade transporte sync F4. Los cambios con versión esperada no duplican efectos; los tokens de un uso rechazan reenvío deliberadamente en vez de persistir sus secretos para reproducir una respuesta. Las rutas mutables reautentican en `transaction('write')`; se comprueba `PRAGMA foreign_keys=1` en el stream real (activar PRAGMA después de BEGIN no funciona). Fallo de auditoría revierte alta/consumo/revocación. Invitación comprueba también permiso actual del emisor al consumirse; no congela privilegios. SQL de auditoría solo almacena acción, sujeto y actor UUID; nunca token/hash de sesión, contraseña, PIN, IP ni documento musical privado.
 
@@ -53,3 +53,11 @@ Límites distribuidos en Turso con UPSERT atómico, claves HMAC en vez de IP/ide
 Incidencias del ejecutor resueltas sin rebajar controles: libSQL retiene handles Windows hasta salir (runner hijo conserva exit y limpia TEMP después); Miniflare 5 usa su conversor de opciones v4 y carga el bundle como texto porque el cargador por ruta fallaba incluso con Worker mínimo en Windows. Tras dos fallos de arranque se aisló esa causa con un fixture mínimo, no se cambió la biblioteca criptográfica. Miniflare RPC filtra Origin de su propio puente: el fixture de pruebas reconstruye ese header dentro de workerd; el entrypoint de producto no contiene ese bypass ni la sonda de política. Ningún test usa Turso real.
 
 Antes de despliegue autorizado: inspección real del esquema solo lectura; backup/restauración; staging separado con autenticadores físicos; medición cloud CPU/memoria/subrequests/latencia/coste y timeouts/reintentos libSQL; secreto bootstrap seguro y retirado de operación tras consumo, registro de recuperación; controles de borde y retención; revisión arquitectónica y corte de clientes/token antiguo en la fase autorizada. **Nada de lo anterior se declara ejecutado.** No habilitar producción ni purga mientras falte esa evidencia.
+
+## Motor F4 (sin despliegue)
+
+Operaciones específicas, nunca upsert oficial genérico; máximo 20/16 KiB por transacción, acciones complejas aisladas y conjuntos acotados. Revalidar sesión/permisos antes de replay; hash canónico/actor/resultados, datos, auditoría y feed atómicos. Propuestas/aprobaciones y purga propietario reforzado; referencias protegen repertorio/historial. Guard de purga transaccional no es un permiso del cliente; revisiones/auditoría/feed permanecen inmutables salvo eliminación de revisiones oficiales sin referencias autorizada.
+
+Cursores MAC por sujeto/iglesia/banda/estado de acceso, 15 minutos; páginas 100/256 KiB. Snapshot fija watermark y se reinicia si cambia entre páginas; evita inconsistencias sin retener transacciones largas, a costa de reinicios bajo escritura continua. Cache/staging/cola/drafts SQLite atómicos; cambio de acceso exige recuperar snapshot y nunca autoriza con un cursor viejo. HTTPS WebPKI nativo, sin redirects, timeout 30 s y respuesta 512 KiB. Backoff/gate/lifecycle disponibles en el motor; conexión de perfiles/UI/productos pertenece a F5.
+
+Canciones/documentos que excedan los límites se rechazan explícitamente sin perder borrador; no se fragmentan silenciosamente. No se han medido límites/latencias cloud, ni ejecutado staging ni aplicado migraciones a Turso real.

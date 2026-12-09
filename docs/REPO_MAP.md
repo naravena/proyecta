@@ -1,5 +1,41 @@
 # Mapa de repositorio
 
+Estado actual: motor opt-in F4.1–F4.3 en código 2646c24, regresión local completa PASS; cierre F4 pendiente de CI integral Core/Ensayo/Android. Detalles, commits y runs en STATUS. UI/activación de perfiles continúa fuera de alcance (F5).
+
+## H3 — recuperación manual del motor
+
+- `crates/songbook-store/src/api.rs`: un 409 de escritura no impide pull; resolución manual transaccional conserva drafts y genera otro UUID. Lectura cache acotada para adaptadores.
+
+## H3 — lifecycle del motor
+
+- `crates/songbook-store/src/api.rs`: ApiSync.spawn con conexión dedicada, timer/signales/estado observable; UI/perfiles se conectarán en F5.
+
+## H3 — F4.3 candidato a validación integral
+
+- `apps/api/src/sync/collaboration.ts`: drafts/publicaciones con música fijada, eventos/participantes y confirmación/anulación inmutable por interpretación.
+- `database/migrations/0005_collaboration_documents.sql`: ámbitos banda/evento, drafts, metadata publicada y hash por interpretación; formatos previos preservados.
+- `apps/api/src/sync/read.ts`: snapshot/feed por iglesia/banda, publicaciones históricas y orden explícito; `songbook-store/src/api.rs` conserva caches de cada revisión y drafts tras ACK.
+- CI completa por workflow_dispatch o marcador `[full-ci]`; estado y límites de activación en STATUS. F4 no declarada cerrada todavía.
+
+## H3 — F4.2
+
+- `apps/api/src/sync/songbook.ts`: decisiones/aprobación/revisiones oficiales/papelera/restauración/purga restringida.
+- `database/migrations/0004_restricted_song_purge.sql`: guard transaccional para purga sin referencias; protección ordinaria de revisiones intacta.
+
+## H3 — motor F4.1 opt-in
+
+- `apps/api/src/sync/{operations,read}.ts`: acciones transaccionales/replay y feed/snapshot con autorización vigente, cursores MAC y límites.
+- `crates/turso-sync/src/api.rs`: HTTPS WebPKI/timeout/bounds sin redirects; validación y fixtures compartidas. `crates/songbook-store/src/api.rs`: borradores/cola/caches/cursor/staging atómicos y lifecycle Open/Save/Reconnect/ForegroundTick. UI y activación de perfiles quedan para F5.
+- `contracts/fixtures/songs.json`, esquema sync y `tools/turso/generate-sync-contract.mjs`: paridad Rust/workerd y OpenAPI 3.0 generado reproduciblemente.
+- `.github/scripts/{scope,retry_maven,test_validation}.py`: selección por dependencias y retries Maven restringidos.
+
+## Histórico — comienzo F4.1, base F2/F3 integrada en 9814c25
+
+- `crates/turso-sync/src/reconciliation.rs`: merge de tres versiones conservador, gate single-flight y cálculo de jitter; pruebas nativas. No contiene lógica musical duplicada ni transporte HTTPS todavía.
+- `crates/songbook-store/src/cloud.rs`: rebase compatible atómico con biblioteca/base/versión/cola; prueba rollback/replay. El transporte heredado permanece.
+- `docs/ARCHITECTURE.md`, ADR-004/005/006 y roadmap: ratificación 1.2.
+- Workflows api/core-tests/ensayo-android: filtros admiten H3 sin modificar despliegues ni checkout. F4.1 no completa; pendientes y evidencia en STATUS.
+
 ## F3 — API de seguridad (sin despliegue ni F4)
 
 - `apps/api/src/{index,security,database}.ts`: Worker HTTP, validación/criptografía y libSQL web/transacciones/autorización.

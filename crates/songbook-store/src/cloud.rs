@@ -446,6 +446,24 @@ impl SongbookStore {
                         );
                         clean(&tx, record)?;
                     } else if m.version != record.version || m.conflict.is_some() {
+                        if record.version > m.version && m.conflict.is_none() {
+                            if let Ok(Some(merged)) =
+                                proyecta_turso_sync::reconciliation::merge_song(
+                                    m.base.as_ref(),
+                                    local,
+                                    record.song.as_ref().filter(|_| !record.deleted),
+                                )
+                            {
+                                // Rebase and replace the pending operation atomically with
+                                // the merged library. A new payload needs a new operation UUID.
+                                tx.execute(
+                                    "UPDATE cloud_songs SET server_version=?,base_json=?,operation_id=?,conflict_json=NULL,dirty=1 WHERE id=?",
+                                    params![record.version, record.song.as_ref().map(encode).transpose()?, Uuid::new_v4().to_string(), record.id.to_string()],
+                                ).map_err(error)?;
+                                apply_song(&mut data, record.id, Some(merged));
+                                continue;
+                            }
+                        }
                         tx.execute(
                             "UPDATE cloud_songs SET conflict_json=? WHERE id=?",
                             params![encode(record)?, record.id.to_string()],
@@ -656,6 +674,46 @@ mod tests {
         })
         .unwrap();
         assert_eq!(db.cloud_status().unwrap().pending, 1);
+    }
+    #[test]
+    fn compatible_pull_rebases_pending_atomically_and_survives_replay() {
+        let mut db = store();
+        let r = remote();
+        db.accept_cloud(&config(), std::slice::from_ref(&r))
+            .unwrap();
+        db.update(|l| {
+            l.songs[0].title = "Local title".into();
+            Ok(())
+        })
+        .unwrap();
+        let original = db.pending_songs().unwrap().remove(0).operation_id;
+        let mut newer = r.clone();
+        newer.version = 2;
+        newer.song.as_mut().unwrap().notes = "Remote note".into();
+        db.connection.execute_batch("CREATE TRIGGER reject_rebase BEFORE UPDATE ON cloud_songs WHEN NEW.server_version=2 BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;").unwrap();
+        assert!(db.merge_cloud(std::slice::from_ref(&newer)).is_err());
+        assert_eq!(
+            db.load().unwrap().songs[0].notes,
+            r.song.as_ref().unwrap().notes
+        );
+        assert_eq!(db.pending_songs().unwrap()[0].operation_id, original);
+        db.connection
+            .execute_batch("DROP TRIGGER reject_rebase")
+            .unwrap();
+        db.merge_cloud(std::slice::from_ref(&newer)).unwrap();
+        let pending = db.pending_songs().unwrap().remove(0);
+        assert_eq!(pending.expected_version, 2);
+        assert_ne!(pending.operation_id, original);
+        let merged = pending.song.as_ref().unwrap();
+        assert_eq!(merged.title, "Local title");
+        assert_eq!(merged.notes, "Remote note");
+        assert_eq!(merged.id, r.id);
+        db.merge_cloud(&[newer]).unwrap();
+        assert_eq!(
+            db.pending_songs().unwrap()[0].operation_id,
+            pending.operation_id
+        );
+        assert!(db.cloud_status().unwrap().conflicts.is_empty());
     }
     #[test]
     fn stale_open_editor_becomes_a_conflict_if_a_background_pull_advanced_the_version() {

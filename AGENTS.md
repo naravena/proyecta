@@ -12,8 +12,15 @@
 - Rust fmt/clippy/tests; JS/TS módulos cohesivos, validación externa, DOM seguro y accesibilidad. Añade pruebas pertinentes; no rebajes controles para pasar CI.
 - CI selectiva según dependencias transitivas, versiones fijadas, caché y jobs independientes; publicación solo tras controles obligatorios.
 - Commit y push por fase/subfase validada en rama autorizada; no force push. Coordina cambios de contratos/IPC y evita agentes simultáneos sobre los mismos archivos.
-- Lee rutas y rangos relevantes; respuestas concisas, sin volcar logs/código. Subagentes solo si aportan valor. Tras dos intentos fallidos sobre la misma hipótesis, documenta bloqueo.
+- Lee rutas y rangos relevantes; respuestas concisas, sin volcar logs/código. Sin subagentes por defecto; solo por solicitud explícita. Tras dos intentos fallidos sobre la misma hipótesis, documenta bloqueo.
 - Antes de modificar una interfaz, localiza consumidores, exports, fixtures y configuración afectados. Prefiere funciones de la plataforma/biblioteca estándar antes de añadir una dependencia; un diff breve debe seguir siendo legible.
 - Cierra cada fase actualizando STATUS con cambios, archivos, pruebas/resultados, riesgos y siguiente acción. No declares completa una función no verificada.
 - Para reiniciar contexto: objetivo, estado, archivos, decisiones, pruebas, bloqueos y siguiente paso.
 - Roadmap histórico de Desktop: docs/ROADMAP.md; preservar sus capacidades y pendientes, priorizar integración según nuevo roadmap.
+
+## Eficiencia permanente
+
+- Ponytail: reutilizar, KISS/YAGNI y mínimo código necesario; sin abstracciones prematuras. Priorizar producto funcional, posponer refinamientos no esenciales.
+- Caveman: respuestas, informes y comentarios concisos sin reducir claridad del código. Búsquedas, diffs y lecturas acotados; no volcar logs ni repetir auditorías cerradas.
+- RTK manual para Cargo si está disponible; conservar exit code y diagnóstico original. Graphify solo si rg y REPO_MAP no bastan. Sin instalaciones globales ni proxies.
+- CI pertinente por dependencias transitivas; no empaquetar APK/EXE para backend/documentación. Regresión completa al cerrar F4, integrar o publicar (antes si cambia el destino). No duplicar suites equivalentes; cancelar runs obsoletos. Estado resumido y logs solo de fallos, sin polling repetitivo. Tras pruebas locales y push se puede avanzar registrando CI pendiente; revisar todos los resultados antes del cierre. Mantener gates obligatorios de integración/publicación.

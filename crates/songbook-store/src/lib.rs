@@ -1,4 +1,5 @@
 //! Transactional on-device storage. A failed edit never changes the saved library.
+pub mod api;
 pub mod cloud;
 mod legacy;
 use lumenstage_core::rehearsal::RehearsalLibrary;
@@ -24,7 +25,7 @@ impl SongbookStore {
             CREATE TABLE IF NOT EXISTS rehearsal_state (id INTEGER PRIMARY KEY CHECK(id=1), document TEXT NOT NULL);
             PRAGMA user_version=2;").map_err(|error| error.to_string())?;
         connection
-            .execute_batch(cloud::SCHEMA)
+            .execute_batch(&format!("{}{}", cloud::SCHEMA, api::SCHEMA))
             .map_err(|error| error.to_string())?;
         let store = Self { connection };
         store.load()?; // Do not conceal a malformed library by replacing it with an empty one.

@@ -3,6 +3,8 @@ import {ApiError,ensure,uuid,digest} from './security';
 import {accounts} from './accounts';
 import {resources} from './resources';
 import {recovery} from './recovery';
+import {syncRead} from './sync/read';
+import {syncOperations} from './sync/operations';
 
 export default {
   async fetch(req:Request,env:Env):Promise<Response>{
@@ -22,7 +24,6 @@ export default {
       ensure(url.pathname.startsWith('/v1/'),404,'NOT_FOUND');
       const path=url.pathname.slice(3);
       if(path==='/health' && req.method==='GET')return Response.json({ok:true,apiVersion:1},{headers});
-      ensure(!path.startsWith('/sync/'),404,'NOT_FOUND'); // F4 deliberately absent.
       db=connect(env);
       const ip=req.headers.get('cf-connecting-ip') || 'unknown'; // Only trusted Cloudflare header, never X-Forwarded-For.
       await rate(db,env,'request',ip,120,60000);
@@ -31,7 +32,7 @@ export default {
       const publicPath=['/bootstrap','/admin/login','/invitations/accept','/recovery/options','/recovery/code','/recovery/passkey'].includes(path);
       ensure(publicPath || bearer,401,'UNAUTHENTICATED');
       const hash=bearer?digest(bearer):'';
-      const result=await accounts(req,env,db,path,hash) ?? await recovery(req,env,db,path,hash) ?? await resources(req,db,path,hash);
+      const result=await syncOperations(req,db,path,hash) ?? await syncRead(req,env,db,path,hash) ?? await accounts(req,env,db,path,hash) ?? await recovery(req,env,db,path,hash) ?? await resources(req,db,path,hash);
       ensure(result!==undefined,404,'NOT_FOUND');
       return Response.json(result,{headers});
     }catch(error){

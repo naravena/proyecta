@@ -2,9 +2,13 @@ import worker from '../src/index';
 import {connect,authenticate,write} from '../src/database';
 import {authorizeMusic,type MusicAction} from '../src/permissions';
 import {digest} from '../src/security';
+import {validateSong} from '../src/sync/operations';
 // Only the test bundle has this internal policy probe, never the deployed entry.
 export default {
   async fetch(req:Request,env:Parameters<typeof worker.fetch>[1]){
+    if(new URL(req.url).pathname==='/__validate'){
+      try{validateSong(await req.json());return Response.json({valid:true});}catch{return Response.json({valid:false});}
+    }
     if(new URL(req.url).pathname==='/__policy'){
       const db=connect(env);
       try {
