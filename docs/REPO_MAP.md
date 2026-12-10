@@ -1,6 +1,6 @@
 # Mapa de repositorio
 
-Estado actual H6: F0–F6 validadas; F7 validación automatizada y preparación de candidatos/transición en curso. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
+Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
 
 
 ## H4 — preparación F5.1 (parcial)
@@ -185,3 +185,5 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - tools/turso/test/ecosystem.test.mjs: ensayo backup/restauración sintético.
 - .github/workflows/release-windows.yml, candidate-android.yml, web.yml: candidatos manuales/checksums, sin publicación.
 - docs/DISTRIBUTION.md y STAGING.md: firma, instalación, transición, rollback y aceptación pendiente.
+
+- H6 cierre: icono bundle Desktop declarado en tauri.conf.json para MSI; NSIS/MSI/PWA construidos localmente. Core/Ensayo-Android/Web/API PASS; evidencia en STATUS. Sin despliegue.

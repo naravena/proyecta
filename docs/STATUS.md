@@ -1,6 +1,6 @@
 # Estado de integración
 
-Estado actual H6: F0–F6 validadas; F7 validación automatizada y preparación de candidatos/transición en curso. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
+Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
 
 
 ## Registros históricos (no representan el estado actual)
@@ -333,3 +333,11 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Build real encontró MSI bloqueado: faltaba declarar icono ICO existente. apps/desktop/src-tauri/tauri.conf.json ahora referencia icons/icon.ico; consumidores NSIS/WiX, bundle y ejecutable revisados; sin modificar identificador/versiones/formatos. Validación editor sin errores y build Tauri NSIS+MSI PASS tras corrección.
 - Artefactos locales target/release/bundle: EXE NSIS 4,18 MiB, MSI 6,04 MiB, SHA256SUMS calculados. No instalados, firmados Authenticode ni publicados. PWA tar.gz y checksum en target/release-candidates. Ningún APK firmado generado.
 - Pruebas posteriores de CI requeridas por cambio de destino; marcador integral conserva gates nativos/Android. No repetir backend idéntico ya PASS en 18a784c. Web con componentes corregidos se verifica por su run independiente.
+
+## H6 — cierre técnico verificado (2026-12-10)
+
+- HEAD funcional 83d1437, rama exclusiva feat/ecosystem-h6, ascendencia 3d43a2e preservada. Core Windows [48534183861](https://github.com/naravena/proyecta/actions/runs/48534183861) PASS y Ensayo/UI/Android ARM64 unsigned [48534183983](https://github.com/naravena/proyecta/actions/runs/48534183983) PASS, integral tras arreglo MSI. Web [48533794918](https://github.com/naravena/proyecta/actions/runs/48533794918) PASS (su código no cambia después). Datos/API [48532519492](https://github.com/naravena/proyecta/actions/runs/48532519492) PASS; backend sin cambios posteriores. Resultados revisados, no CI pendiente para estos cambios.
+- Candidatos locales construidos: NSIS Proyecta_0.1.0_x64-setup.exe 4383296 bytes, MSI Proyecta_0.1.0_x64_en-US.msi 6332416 bytes, PWA ensayo-web.tar.gz 193669 bytes. SHA256SUMS junto a cada grupo bajo target/release/bundle y target/release-candidates. Son candidatos técnicos locales, sin instalación física, Authenticode, hosting ni publicación.
+- Correcciones reales: MSI ahora reutiliza ICO existente; Windows no publica automáticamente por tags; estructura del workflow Android y componentes de toolchain Web corregidos y CI pertinente revisada. Formatos/datos/IDs/firma original preservados, sin migraciones SQL nuevas ni cambios productivos.
+- Documentación actualizada: STATUS, REPO_MAP, TESTING, README, ENSAYO_WEB, DISTRIBUTION y STAGING. Ruta concreta de recuperación de firma original desde caché del repositorio Ensayo documentada, sin acceder/exportar claves ni crear sustitutos.
+- Desarrollo previo F0–F6 no reabierto. Preparación técnica F7 realizada hasta el acceso disponible; NO aceptación completa F7 ni producción validada. Próxima acción del propietario: recuperar firma, habilitar entorno protegido y acceso staging/Turso solo lectura, completar matriz física y autorizar explícitamente cada despliegue/corte/publicación. Plan de rollback y conservación de pendientes en DISTRIBUTION/STAGING; no revocaciones ni migraciones productivas ejecutadas.

@@ -37,7 +37,14 @@ certificado y evidencia de actualización antes de declarar candidato distribuib
 ## Recuperación de firma APK
 
 No existe clave en la ruta local esperada. Buscar primero en el equipo y backups
- del propietario, antiguo ejecutor CI o almacén seguro que produjo las APK. No
+ del propietario, antiguo ejecutor CI o almacén seguro que produjo las APK. La evidencia F0 identifica la caché del repositorio Ensayo original:
+`proyecta-ensayo-preview-explicit-key-v1-Linux` (no se comparte entre repositorios).
+El propietario puede ejecutar allí un workflow manual protegido que use
+`actions/cache/restore` con `fail-on-cache-miss: true`, compruebe el certificado y
+transfiera la clave por canal cifrado al almacén de secretos del monorepo. No ejecutar
+el configurador legado si hay cache miss: genera sustituto. No subir la clave sin
+cifrar como artifact; si la caché expiró, recurrir al backup/equipo original. Esta
+recuperación no se ha ejecutado y requiere acceso al repositorio de origen. No
 imprimir/exportar claves al chat ni subirlas a Git. Comparar certificado de APK
 anterior con `apksigner verify --print-certs`: SHA256 esperado
 `ec7beffe8f363dd048d0ae2a8d2980d35663d844d16884cf8107e143044e1128`.
