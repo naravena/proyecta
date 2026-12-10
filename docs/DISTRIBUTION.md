@@ -107,3 +107,17 @@ publicación. El paquete PWA corregido se sirve en Pages de staging. Para
 Android la caché original no se transfiere como artifact: recuperar desde
 equipo/backup o en workflow manual protegido del repositorio original con
 verificación del certificado y traslado a release-candidate.
+
+### D4: recuperación de la firma original
+
+Búsqueda acotada en .android, Descargas, los worktrees y WSL sin el JKS
+esperado. Cache exacta presente en el inventario del repo original en main;
+no demuestra que se pueda extraer o que el certificado sea correcto. El
+workflow Android existente usa cache con posible generación en un miss; no
+usarlo para recuperar material privado. El propietario debe localizar el
+backup original o habilitar una ejecución protegida de restauración exacta
+y fail-on-cache-miss en el repo original. No copiar JKS en issues, artifacts
+sin cifrar ni salida CI. Entregar el JKS verificado al almacén de secretos del
+entorno release-candidate y después ejecutar el workflow Android ARM64
+existente; verificar el certificado y SHA256 antes de instalar encima.
+No se ha producido APK firmada ni se detectó dispositivo ADB listo.

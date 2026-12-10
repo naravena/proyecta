@@ -424,3 +424,24 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Próximo: validar plan/uso Supabase desde dashboard, renovar token staging de
   7 días si se sigue probando, recuperar firma por canal protegido y completar
   dispositivos. No se repitió D1 ni se ejecutaron CI manuales.
+
+## 2026-12-10 — D4–D6: margen, restauración y entrega física
+
+- b416d39: cuatro pipelines PASS confirmados por propietario; sin repetir suites.
+  Supabase Free, spend cap activo y Vercel Marketplace según Billing del
+  propietario; Usage All projects 25 nov–25 dic leído: 0/500.000 invocaciones
+  y 0,00/5 GB egress, sobreuso 0 (panel con retraso). Máximo 10 simultáneos,
+  coste adicional 0 €; sin cambios de plan.
+- Restauración alojada proyecta-staging-restore-check desde staging, protegida:
+  88 objetos, 40 recuentos idénticos y cinco checksums exactos; integridad OK,
+  cero FK inválidas, escritura revertida solo en el clon y fuente intacta.
+  El clon no recibe tráfico; no equivale a un failover de clientes.
+- EXE/MSI a92378b siguen vigentes: sin cambios Desktop/Rust respecto de
+  b416d39; SHA256 recalculados y coincidentes. Firma original no disponible
+  en equipo ni WSL; inventario cache original presente, falta recuperación
+  protegida. Sin APK nueva ni dispositivo Android listo.
+- STAGING contiene enlace y secuencia de vinculación segura, aceptación
+  física, rollback y carga de 87 tras autorización. Staging conserva 0
+  canciones reales. Sin producción, sin tocar proyecta-dev ni publicar
+  instaladores. Siguiente: iniciar vínculo propietario al tener equipo,
+  conseguir firma original y completar pruebas físicas antes de cargar.

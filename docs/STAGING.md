@@ -278,3 +278,96 @@ No usar proyecta-ecosystem ni proyecta-dev en staging.
   dispositivos físicos ni validación de cola nativa contra staging aún.
 - Las 87 canciones se verificaron en importación local anterior; staging sigue
   sintético. No se activó producción, no se cambió proyecta-dev ni otro proyecto.
+
+### Aceptación D4–D6: dispositivos (máximo 10 simultáneos)
+
+- Instalar un solo candidato Windows (EXE o MSI, no ambos), tras verificar
+  SHA256 y respaldar perfil/datos con la app cerrada. La PWA de pruebas es
+  https://proyecta-ensayo-staging.pages.dev/ ; en iPhone/iPad usar Safari →
+  Compartir → Añadir a pantalla de inicio. Abrir online hasta activar el SW.
+  No desinstalar Android previo: esperar APK con certificado original y
+  entonces actualizar con adb install -r, conservando datos y perfil.
+- Base para vincular: https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1
+  En Perfiles → Vincular otro perfil o dispositivo, introducir la URL exacta,
+  nombre sintético y etiqueta diferenciada (PC A/B, Android, iPhone/iPad).
+  El propietario se vincula primero con un enlace de su identidad y refuerza
+  su sesión en Seguridad y sesiones. Para probadores: seleccionar Banda
+  sintética → Invitar a la banda seleccionada; un enlace por participante.
+  Para añadir otro dispositivo al mismo usuario usar Vincular otro dispositivo
+  a mi identidad. Invitación 24 h; vínculo de identidad 5 min; ambos de un
+  uso. Mostrar solo al receptor por canal privado, nunca en chat, logs o
+  captura. No usar la cuenta propietaria en dispositivos de probadores.
+- Si no hay ningún perfil propietario vinculado aún, emitir el primer vínculo
+  justo antes de instalar. En el mismo Windows que custodia la prueba, abrir
+  PowerShell 7 y ejecutar el bloque de abajo. Usa el archivo DPAPI existente;
+  copia solo el vínculo de 5 minutos al portapapeles. Pegar en el campo oculto
+  del dispositivo propietario, vincular y limpiar el portapapeles con
+  Set-Clipboard -Value ''. Para iPhone/Android generar después una invitación
+  no administrativa y entregarla mediante gestor de contraseñas/canal privado.
+
+```powershell
+$base = 'https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1'
+$secret = Import-Clixml (Join-Path $env:LOCALAPPDATA 'Proyecta-Staging/owner.xml')
+$owner = [System.Net.NetworkCredential]::new('', $secret).Password | ConvertFrom-Json
+$login = Invoke-RestMethod "$base/admin/login" -Method Post -ContentType 'application/json' -Body (
+  @{userId=$owner.userId; workspaceId=$owner.workspaceId; password=$owner.password; deviceLabel='Operador de staging'} | ConvertTo-Json -Compress
+)
+$auth = @{Authorization="Bearer $($login.session)"}
+try {
+  $null = Invoke-RestMethod "$base/admin/reinforce" -Headers $auth -Method Post -ContentType 'application/json' -Body (
+    @{password=$owner.password} | ConvertTo-Json -Compress
+  )
+  $link = Invoke-RestMethod "$base/devices/link" -Headers $auth -Method Post
+  Set-Clipboard -Value $link.token
+} finally {
+  $null = Invoke-RestMethod "$base/sessions/current" -Headers $auth -Method Delete
+  Remove-Variable owner,secret,login,auth,link -ErrorAction SilentlyContinue
+}
+```
+
+- Aceptación física (anotar versión, equipo y PASS/FAIL): comprobar actualización
+  sin pérdida, abrir la misma banda y un repertorio sintético en dos clientes,
+  producir una edición offline, reiniciar, reconectar y verificar convergencia
+  sin duplicados. Revocar un dispositivo y comprobar que la cola rechazada
+  queda recuperable. En Windows con segundo monitor, comprobar preview/directo,
+  negro, multimedia y LAN sin Internet; una revisión remota no cambia el
+  servicio activo ni publica notas privadas. Confirmar instalación/offline
+  desde la pantalla de inicio en Safari físico. No ampliar de 10 simultáneos.
+
+### Usage y ensayo de recuperación alojada
+
+Usage de la organización (All projects, 25 nov–25 dic 2026): Free, 0 de
+500.000 invocaciones y 0,00 de 5 GB de egress no cacheado (también 0,00 de 5 GB
+cacheado), sobreuso 0 según el panel al consultar. Puede tardar hasta una hora
+en reflejar actividad; no equivale a cero solicitudes reales. Billing confirmado
+por propietario: Free, spend cap activo, Marketplace Vercel, sin cobro por
+exceso; sin cambios. Con 10 equipos estimación de 72.000–216.000 invocaciones/
+mes y hasta 0,88 GB del modelo, antes de otros proyectos.
+
+Backup/restauración: rama alojada proyecta-staging-restore-check desde
+proyecta-staging en el grupo existente, aislada y con protección de borrado;
+sin conectar a Supabase. Coincidieron 88 objetos de esquema, checksums 0001–0005,
+recuentos de 40 tablas (1 iglesia, 11 usuarios sintéticos, 1 banda, 0 canciones);
+integrity_check OK y cero infracciones FK en ambas. Escritura y rollback de
+prueba solo en la rama; recuentos intactos en origen y destino. Tokens de
+verificación exclusivos y de un día, fuente solo lectura, no persistidos.
+No se probó apuntar tráficos de dispositivos al clon. Si hay incidente, pausar
+sync, conservar colas, validar un clon antes de cambiar el destino de staging,
+no sobrescribir origen y reconciliar revisiones posteriores.
+
+### Preparar las 87 canciones — no ejecutar hasta aceptación y autorización
+
+Fuente canónica: database/imports/proyecta-inicial.sql, SHA256 de este checkout
+6e59575b978bf134d09586258e14f2eefdb4a0e7450eaae5145368ca0a05c1c, 87 UUID y
+689 bloques ya validados. Tras aceptación y autorización separada: confirmar
+por escrito origen SHA, host proyecta-ecosystem y UUID de iglesia; hacer
+backup consistente, bootstrap del propietario y crear banda/perfiles antes de
+la carga. Debe haber exactamente esa iglesia activa y estar sin sincronización
+de clientes durante el lote. Usar readInitialSongs/executeImport del importador
+compartido con una credencial temporal restringida al destino confirmado;
+no usar el launcher legado, fijado a proyecta-dev. Antes de escribir comprobar
+las cinco migraciones, 87 UUID distintos y ausencia de colisiones por UUID,
+origen o título/artista. Después comparar los 87 UUID y todo el Song JSON,
+comprobar FK/integridad, una segunda ejecución sin nuevas revisiones y el
+snapshot completo en un perfil nuevo. Si falla, detener la activación y
+restaurar en copia. Ningún dato real cargado en esta fase.
