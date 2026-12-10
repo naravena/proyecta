@@ -4,6 +4,13 @@ import {ensure,now,uuid,token,digest,body,id,name} from './security';
 
 export async function resources(req:Request,db:Client,path:string,hash:string):Promise<unknown|undefined>{
   const method=req.method;
+  if(path==='/bands' && method==='GET')return write(db,async tx=>{
+    const a=await authenticate(tx,hash);
+    return {bands:(await tx.execute(statement(`SELECT b.id,b.name FROM bands b
+      WHERE b.workspace_id=? AND b.deleted_at IS NULL AND (?='admin' OR EXISTS
+        (SELECT 1 FROM band_members m WHERE m.workspace_id=b.workspace_id AND m.band_id=b.id
+          AND m.user_id=? AND m.deleted_at IS NULL)) ORDER BY b.name,b.id`,a.workspace,a.role,a.user))).rows};
+  });
   const simple=(path==='/profile' && ['GET','PATCH'].includes(method)) || (path==='/sessions' && method==='GET') || (path==='/audit' && method==='GET');
   if(simple){
     const b=method==='PATCH'?await body(req,['displayName']):undefined;

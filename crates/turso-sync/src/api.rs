@@ -61,6 +61,14 @@ impl ApiClient {
     }
 
     async fn request(&self, path: &str, body: Option<Value>) -> Result<Value, ApiFailure> {
+        self.request_method(path, body, None).await
+    }
+    async fn request_method(
+        &self,
+        path: &str,
+        body: Option<Value>,
+        method: Option<Method>,
+    ) -> Result<Value, ApiFailure> {
         let encoded = body
             .as_ref()
             .map(serde_json::to_vec)
@@ -71,11 +79,11 @@ impl ApiClient {
             return Err(ApiFailure::InvalidRequest);
         }
         let request = Request::builder()
-            .method(if body.is_some() {
+            .method(method.unwrap_or(if body.is_some() {
                 Method::POST
             } else {
                 Method::GET
-            })
+            }))
             .uri(format!("{}{path}", self.base))
             .header("Authorization", format!("Bearer {}", self.session))
             .header("Content-Type", "application/json")
@@ -111,6 +119,49 @@ impl ApiClient {
 
     pub async fn profile(&self) -> Result<Value, ApiFailure> {
         self.request("/profile", None).await
+    }
+
+    /// Invitation/device-link tokens are used only for this one-time exchange.
+    pub async fn link(
+        base: &str,
+        token: &str,
+        display_name: &str,
+        device_label: &str,
+    ) -> Result<Value, ApiFailure> {
+        let client = Self::new(base, "0".repeat(64))?;
+        client
+            .request(
+                "/invitations/accept",
+                Some(serde_json::json!({
+                    "token":token,"displayName":display_name,"deviceLabel":device_label
+                })),
+            )
+            .await
+    }
+
+    pub async fn bands(&self) -> Result<Value, ApiFailure> {
+        self.request("/bands", None).await
+    }
+    pub async fn reinforce(&self, password: String) -> Result<Value, ApiFailure> {
+        self.request(
+            "/admin/reinforce",
+            Some(serde_json::json!({"password":password})),
+        )
+        .await
+    }
+    pub async fn sessions(&self) -> Result<Value, ApiFailure> {
+        self.request("/sessions", None).await
+    }
+    pub async fn revoke(&self, device: Option<Uuid>) -> Result<Value, ApiFailure> {
+        self.request_method(
+            &format!(
+                "/sessions/{}",
+                device.map(|id| id.to_string()).unwrap_or("current".into())
+            ),
+            None,
+            Some(Method::DELETE),
+        )
+        .await
     }
 
     pub async fn push(&self, operations: &[ApiOperation]) -> Result<Value, ApiFailure> {

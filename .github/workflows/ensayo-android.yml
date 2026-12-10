@@ -1,7 +1,7 @@
 name: Ensayo validation (no APK distribution)
 on:
   push:
-    branches: [main, feat/ecosystem-integration, feat/ecosystem-h2, feat/ecosystem-h3]
+    branches: [main, 'feat/ecosystem-*']
     paths:
       - 'apps/desktop/**'
       - 'apps/ensayo/**'

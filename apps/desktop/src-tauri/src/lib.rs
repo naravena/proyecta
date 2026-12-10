@@ -30,6 +30,7 @@ struct AppStore {
     persistence: Mutex<persistence::DesktopPersistence>,
     assets_dir: PathBuf,
     lan_server: Mutex<Option<lan::LanServer>>,
+    collaboration: Mutex<proyecta_songbook_store::collaboration::Collaboration>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -286,6 +287,9 @@ fn persist_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
 
 fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
     let snapshot = persist_snapshot(store)?;
+    if let Ok(shared) = store.collaboration.lock() {
+        shared.signal(proyecta_songbook_store::api::SyncSignal::Save);
+    }
     app.emit("engine-state", snapshot.clone())
         .map_err(|error| error.to_string())?;
     Ok(snapshot)
@@ -463,6 +467,11 @@ fn delete_song(
 
 #[tauri::command]
 fn create_service(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
+    store
+        .persistence
+        .lock()
+        .map_err(|_| "Almacén bloqueado")?
+        .clear_publication();
     {
         let mut snapshot = store
             .snapshot
@@ -886,6 +895,11 @@ fn open_service_dialog(
     let mut file: ServiceFile = serde_json::from_slice(&bytes)
         .map_err(|error| format!("El archivo no es un servicio Proyecta válido: {error}"))?;
     materialize_service_assets(&store.assets_dir, &mut file.service)?;
+    store
+        .persistence
+        .lock()
+        .map_err(|_| "Almacén bloqueado")?
+        .clear_publication();
     for entry in &mut file.service {
         entry.media_missing = entry
             .media_path
@@ -974,6 +988,117 @@ fn get_lan_status(store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
     lan::status(&store)
 }
 
+#[tauri::command]
+async fn shared_action(
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    request: proyecta_songbook_store::collaboration::Command,
+) -> Result<serde_json::Value, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
+    let status = matches!(
+        &request,
+        proyecta_songbook_store::collaboration::Command::Status
+    );
+    let mut result =
+        proyecta_songbook_store::collaboration::dispatch(&store.collaboration, request).await?;
+    if status {
+        if let Some(pinned) = store
+            .persistence
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .pinned_publication()
+        {
+            let shared = store
+                .collaboration
+                .lock()
+                .map_err(|_| "Almacén bloqueado")?;
+            let mut after = String::new();
+            let mut newer = false;
+            while let Ok(rows) = shared.documents("setlist_publication", &after) {
+                newer |= rows.iter().any(|row| {
+                    row["document"]["setlistId"] == pinned["setlistId"]
+                        && row["document"]["revision"].as_u64() > pinned["revision"].as_u64()
+                });
+                if rows.len() < 100 {
+                    break;
+                }
+                after = rows
+                    .last()
+                    .and_then(|row| row["document"]["id"].as_str())
+                    .ok_or("Publicación no válida")?
+                    .into();
+            }
+            result["newPublicationAvailable"] = serde_json::json!(newer);
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+fn open_shared_publication(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: String,
+) -> Result<AppSnapshot, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
+    let shared = store
+        .collaboration
+        .lock()
+        .map_err(|_| "Almacén bloqueado")?;
+    let mut after = String::new();
+    let publication = loop {
+        let rows = shared.documents("setlist_publication", &after)?;
+        if let Some(row) = rows
+            .iter()
+            .find(|row| row["document"]["id"].as_str() == Some(&id))
+        {
+            break row["document"].clone();
+        }
+        if rows.len() < 100 {
+            return Err("Publicación no disponible en este perfil y banda".into());
+        }
+        after = rows
+            .last()
+            .and_then(|row| row["document"]["id"].as_str())
+            .ok_or("Publicación no válida")?
+            .into();
+    };
+    let pinned: lumenstage_core::publication::PublishedSetlist =
+        serde_json::from_value(publication.clone()).map_err(|_| "Publicación no válida")?;
+    let file = pinned.service_file()?;
+    drop(shared);
+    {
+        let mut snapshot = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+        if snapshot.live.is_some() {
+            return Err("El directo está activo. Crea o abre un servicio local antes de sustituirlo explícitamente".into());
+        }
+        let previous = snapshot.clone();
+        snapshot.service = file.service;
+        snapshot.service_name = file.service_name;
+        snapshot.service_date = file.service_date;
+        snapshot.preview = None;
+        snapshot.version = snapshot.version.saturating_add(1);
+        if let Err(error) = store
+            .persistence
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .save_publication(&snapshot, publication)
+        {
+            *snapshot = previous;
+            return Err(error);
+        }
+    }
+    let snapshot = get_snapshot(store)?;
+    app.emit("engine-state", snapshot.clone())
+        .map_err(|_| "No se pudo actualizar la vista")?;
+    Ok(snapshot)
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -995,6 +1120,9 @@ pub fn run() {
                 persistence: Mutex::new(persistence),
                 assets_dir,
                 lan_server: Mutex::new(None),
+                collaboration: Mutex::new(
+                    proyecta_songbook_store::collaboration::Collaboration::new(data_dir.clone()),
+                ),
             });
             Ok(())
         })
@@ -1004,6 +1132,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            shared_action,
+            open_shared_publication,
             get_snapshot,
             get_installed_fonts,
             split_lyrics,
@@ -1047,6 +1177,9 @@ pub fn run() {
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             if let Some(store) = handle.try_state::<AppStore>() {
+                if let Ok(mut shared) = store.collaboration.lock() {
+                    shared.lock();
+                }
                 let _ = lan::stop(&store);
             }
         }

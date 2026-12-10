@@ -1,7 +1,9 @@
 //! Transactional on-device storage. A failed edit never changes the saved library.
 pub mod api;
 pub mod cloud;
+pub mod collaboration;
 mod legacy;
+pub mod profiles;
 use lumenstage_core::rehearsal::RehearsalLibrary;
 use rusqlite::{Connection, OptionalExtension};
 use std::path::Path;

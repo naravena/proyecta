@@ -12,10 +12,21 @@ pub(super) struct DesktopPersistence {
     music: SongbookStore,
     data_file: PathBuf,
     last_music: Vec<Song>,
+    publication: Option<serde_json::Value>,
 }
 
 impl DesktopPersistence {
+    pub(super) fn pinned_publication(&self) -> Option<serde_json::Value> {
+        self.publication.clone()
+    }
+    pub(super) fn clear_publication(&mut self) {
+        self.publication = None;
+    }
     pub(super) fn open(data_file: &Path) -> Result<(Self, AppSnapshot), String> {
+        let publication = fs::read(data_file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|value| value.get("sharedPublication").cloned());
         let mut snapshot = match fs::read(data_file) {
             Ok(bytes) => serde_json::from_slice::<AppSnapshot>(&bytes).map_err(|error| {
                 format!("Estado JSON no válido; conserva el archivo y su backup: {error}")
@@ -31,6 +42,7 @@ impl DesktopPersistence {
                 music,
                 data_file: data_file.to_owned(),
                 last_music: snapshot.songs.clone(),
+                publication,
             },
             snapshot,
         ))
@@ -39,7 +51,11 @@ impl DesktopPersistence {
     pub(super) fn save(&mut self, snapshot: &AppSnapshot) -> Result<(), String> {
         let mut production = snapshot.clone();
         production.songs.clear();
-        let bytes = serde_json::to_vec_pretty(&production).map_err(|error| error.to_string())?;
+        let mut document = serde_json::to_value(&production).map_err(|error| error.to_string())?;
+        if let Some(publication) = &self.publication {
+            document["sharedPublication"] = publication.clone();
+        }
+        let bytes = serde_json::to_vec_pretty(&document).map_err(|error| error.to_string())?;
         // A crash cannot truncate the last committed projection file. Preserve failed
         // pending files for explicit recovery; never apply them automatically to live.
         let pending = self
@@ -95,6 +111,19 @@ impl DesktopPersistence {
                 pending.display()
             )
         })?;
+        Ok(())
+    }
+
+    pub(super) fn save_publication(
+        &mut self,
+        snapshot: &AppSnapshot,
+        publication: serde_json::Value,
+    ) -> Result<(), String> {
+        let previous = self.publication.replace(publication);
+        if let Err(error) = self.save(snapshot) {
+            self.publication = previous;
+            return Err(error);
+        }
         Ok(())
     }
 }
@@ -204,6 +233,52 @@ mod tests {
         assert_eq!(second.music.load().unwrap().songs[0].title, "First");
         drop(first);
         drop(second);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod publication_persistence_tests {
+    use super::*;
+    #[test]
+    fn publication_provenance_and_stable_production_survive_save_restart_and_other_connections() {
+        let root = std::env::temp_dir().join(format!("desktop-shared-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("library.json");
+        let (mut disk, mut state) = DesktopPersistence::open(&path).unwrap();
+        let id = state
+            .add_custom_text("Servicio fijado".into(), "Texto estable".into())
+            .unwrap();
+        state.select_preview(id, 0).unwrap();
+        state.go_live().unwrap();
+        state.set_blank_mode(true);
+        let publication = serde_json::json!({"setlistId":Uuid::new_v4(),"revision":2,"entries":[]});
+        disk.save_publication(&state, publication.clone()).unwrap();
+        let (mut other, mut separate) = DesktopPersistence::open(&path).unwrap();
+        separate.songs.push(
+            lumenstage_core::rehearsal::parse_chordpro("{title: Remota}\n[C]Nueva", "new.cho")
+                .unwrap(),
+        );
+        other.save(&separate).unwrap();
+        disk.save(&state).unwrap();
+        let (reopened, loaded) = DesktopPersistence::open(&path).unwrap();
+        assert_eq!(reopened.pinned_publication(), Some(publication));
+        assert_eq!(
+            serde_json::to_value(&loaded.service).unwrap(),
+            serde_json::to_value(&state.service).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&loaded.live).unwrap(),
+            serde_json::to_value(&state.live).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&loaded.preview).unwrap(),
+            serde_json::to_value(&state.preview).unwrap()
+        );
+        assert_eq!(loaded.blank_mode, state.blank_mode);
+        drop(reopened);
+        drop(other);
+        drop(disk);
         fs::remove_dir_all(root).unwrap();
     }
 }

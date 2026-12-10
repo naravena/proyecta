@@ -126,3 +126,11 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - En el árbol original de Ensayo: `.github/workflows/android.yml` conserva una clave preview en caché del repositorio; `scripts/configure-android.py` la genera si falta. No son archivos ya importados al monorepo.
 - Identidades comprobadas y sin modificar: Desktop `org.lumenstage.desktop`; Ensayo `es.proyecta.ensayo`, APK preview `es.proyecta.ensayo.preview`.
 - Referencias de respaldo locales: `backup/ecosystem-desktop-20261209`, `backup/ecosystem-ensayo-20261209`; historia original de Ensayo en `refs/remotes/ensayo/main`. No hay todavía merge de esa historia en la rama de integración.
+
+## H4 — F5.1 Desktop
+
+- `crates/songbook-store/src/profiles.rs`: almacén cifrado de perfiles/sesiones y clave local, separado de exportaciones musicales.
+- `crates/songbook-store/src/collaboration.rs`: adaptador nativo reusable, vínculo HTTPS, scopes, ApiSync y acciones de producto; sin Tauri ni lógica musical nueva.
+- `apps/desktop/src-tauri/src/{lib,persistence}.rs`: comandos restringidos a operador, lifecycle y copia publicada/procedencia estable sin tocar directo por sync.
+- `apps/desktop/web/collaboration.js`: diálogo sobre UI existente (perfiles, propuestas, repertorios, pendientes/conflictos y sesiones); `tests/collaboration.mjs` valida flujos/DOM en Chromium.
+- `apps/api/src/resources.ts`, `contracts/openapi.yaml`: GET bandas autorizadas; workflows de validación admiten `feat/ecosystem-*`. Gates/release intactos.
