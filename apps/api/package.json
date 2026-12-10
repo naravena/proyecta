@@ -5,8 +5,8 @@
   "scripts": {
     "test": "bun tests/run.mjs",
     "check": "tsc --noEmit",
-    "build": "bun build src/index.ts --target browser --outdir dist",
-    "check:bundle": "wrangler deploy --dry-run --outdir .wrangler-bundle"
+    "build": "bun build src/index.ts --target node --outdir dist",
+    "check:bundle": "wrangler deploy --env staging --dry-run --outdir .wrangler-bundle"
   },
   "dependencies": {
     "@libsql/client": "0.18.0",

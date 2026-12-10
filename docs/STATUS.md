@@ -364,3 +364,18 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - OAuth Wrangler 4.172.1 comprobado. Inventario de solo lectura: Free, cero Workers/Pages y subdominio workers.dev existente; única zona activa ajena al despliegue. Paid desde USD 5/mes más excesos; autorización de contratación y staging solicitada. Sin activar recursos, subir secretos ni modificar Turso.
 - Configuración Wrangler separa staging y production; dry-run de ambos PASS. STAGING refleja inventario y paso operativo. Prueba workerd dirigida nueva PASS: bootstrap → dos importaciones de cancionero → snapshot con los 87 UUID y JSON intactos. Las otras 16 pruebas no se repitieron localmente.
 - Artefactos Windows/PWA anteriores siguen disponibles. Recuperación APK sigue pendiente del original verificable en el equipo/backup o traslado seguro desde repositorio original con acceso autorizado. Sin APK nueva, pruebas físicas, métricas cloud o publicación. Siguiente: autorización de pago/despliegue staging y acceso seguro a firma; sin modificar proyecta-dev ni activar producción.
+
+## 2026-12-10 — decisión 0 € (sustituye el plan Paid)
+
+- Workers Free no aprobado por CPU del KDF. Siguiente candidato Supabase Edge
+  Free, pendiente de staging real; Render solo si falla. ADR-003 registra
+  evidencia y compatibilidad pendiente. No se contrató ni desplegó nada.
+- KDF intacto; comparación nativa constante en workerd y Deno. Deno 2.9.9
+  local: tres hashes y tres verificaciones, 235–313 ms CPU de proceso y
+  261–332 ms de pared, /v1/health PASS. No son mediciones alojadas.
+- Bun frozen, TS, dry-run Free y 17 pruebas workerd PASS (incluidas seguridad,
+  sync, transacciones y bootstrap/importación/snapshot). Pages: cabeceras
+  preparadas, sin hosting creado; distribución sin cambios de firma.
+- STAGING registra escenarios 5/10/20 y pausa offline antes de cuota. Pendiente:
+  acceso Supabase Free, confirmar Turso/consumo compartido sin overages, staging
+  sintético, firma original y equipos físicos. No se tocó proyecta-dev.

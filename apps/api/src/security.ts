@@ -2,6 +2,7 @@ import {scryptAsync} from '@noble/hashes/scrypt.js';
 import {sha256} from '@noble/hashes/sha2.js';
 import {hmac} from '@noble/hashes/hmac.js';
 import {bytesToHex,hexToBytes} from '@noble/hashes/utils.js';
+import {timingSafeEqual} from 'node:crypto';
 
 export class ApiError extends Error {
   constructor(public status:number,public code:string){super(code);}
@@ -15,10 +16,10 @@ export const token=()=>bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 export const digest=(value:string)=>bytesToHex(sha256(new TextEncoder().encode(value)));
 export const bucket=(key:string,value:string)=>bytesToHex(hmac(sha256,new TextEncoder().encode(key),new TextEncoder().encode(value)));
 export function equal(a:string,b:string):boolean {
-  // Fixed-size digests; native workerd constant-time comparison.
+  // Fixed-size digests; native constant-time comparison on both runtimes.
   return equalBytes(sha256(new TextEncoder().encode(a)),sha256(new TextEncoder().encode(b)));
 }
-function equalBytes(a:Uint8Array,b:Uint8Array){return crypto.subtle.timingSafeEqual(a,b);}
+function equalBytes(a:Uint8Array,b:Uint8Array){return timingSafeEqual(a,b);}
 
 const cost={N:2**15,r:8,p:3,dkLen:32,maxmem:40*1024*1024};
 let kdfBusy=false;

@@ -73,7 +73,7 @@ operativo y sus puertas de autorización siguen debajo.
    RATE_LIMIT_KEY en almacén Worker, nunca bundle. Clave de MAC estable y separada.
 4. Ejecutar dry-run y revisar bundle; autorizar despliegue staging por separado.
    Comprobar CORS origen permitido/denegado/preflight, TLS y ausencia de cache API.
-   Plan Paid requerido por KDF; medir CPU/RSS/p50/p95/errores/coste, filas leídas/
+   Paid descartado por presupuesto; medir CPU/RSS/p50/p95/errores, filas leídas/
    escritas/egress, límites 20 operaciones/16 KiB, páginas 100/256 KiB y concurrencia.
    Probar transacción rollback, replay tras ACK perdido, cortes y revocación real.
 5. Bootstrap un uso por canal seguro, step-up propietario, passkey y códigos de
@@ -155,8 +155,7 @@ los hosts HTTPS asignados antes de configurar ALLOWED_ORIGIN y RP_ID; no
 autorizar comodines ni URLs de preview para passkeys.
 
 Los entornos staging y production de Wrangler tienen nombres distintos y
-exposición pública deshabilitada por defecto. Ambos dry-run pasan. Solo tras
-autorización: habilitar Workers Paid si sigue en Free, crear staging, verificar
+exposición pública deshabilitada por defecto. Ambos dry-run pasan. Este plan anterior de Worker queda sustituido por la decisión de coste cero. En el proveedor validado, verificar
 host Pages exacto, configurar variables públicas por entorno y cargar en un
 lote los cuatro secretos del Worker por stdin desde un proceso de servidor.
 No usar la base reservada proyecta-ecosystem en staging. No habilitar producción.
@@ -170,3 +169,42 @@ durante la ventana sin clientes vinculados y comprobar el snapshot inicial.
 El importador histórico apuntado a proyecta-dev no se ejecuta. Solicitar al
 propietario el autenticador físico y custodiar la contraseña y recuperación
 sin imprimirlas; no reutilizar la credencial local de prueba.
+
+### Presupuesto obligatorio: 0 €/mes
+
+Ver [ADR-003](adr/ADR-003.md). Workers Free no se aprueba para el backend con
+el KDF existente; no contratar Paid. Pages Free estático, sin Functions,
+reutiliza el paquete y _headers para caché revalidable y MIME WASM/JS. Usar host
+pages.dev asignado, HTTPS y CORS exacto una vez conocido; validar en dispositivos
+solo tras staging. Supabase Free es el siguiente candidato, no seleccionado
+definitivamente; Render Free queda en reserva.
+
+Modelo de tráfico: 2 h/día en primer plano, 30 días, una ronda cada 30 s;
+1–3 invocaciones por ronda (pull, posible preflight y margen para push/reintento).
+Egress ilustrativo a 4 KiB/invocación; no son métricas cloud. Snapshots de
+reconexión y edición intensiva pueden superar esos supuestos.
+
+| Dispositivos | Invocaciones/día | Invocaciones/mes | Egress/mes máximo del modelo |
+| --- | ---: | ---: | ---: |
+| 5 | 1.200–3.600 | 36.000–108.000 | 0,44 GB |
+| 10 | 2.400–7.200 | 72.000–216.000 | 0,88 GB |
+| 20 | 4.800–14.400 | 144.000–432.000 | 1,77 GB |
+
+Supabase Free: 500.000 invocaciones/mes, 5 GB de egress; revisar margen real
+en el dashboard de la organización antes de habilitar sincronización. A 20
+dispositivos el extremo alto usa 86,4 % de la cuota sin otros proyectos.
+Workers 100.000 solicitudes/día compartidas; Pages estático no consume
+invocaciones. Turso Free publicado: 500 M filas leídas, 10 M escritas y 5 GB
+compartidos en el plan; verificar plan, uso y overages de la organización
+(Turso no confirmado para este paso). En la API cada petición autenticada
+puede escribir rate limits además de la operación; medir filas reales, no
+equiparar invocaciones a filas. No conectar si no se puede acreditar coste cero.
+
+Operación: medir a 5/10/20 con lotes y reconexiones; alertar al 70 % y pausar
+sync remoto antes del 80 % contando todos los proyectos y crecimiento hasta
+el siguiente control. A 20 equipos validar menos de 2 h/día o carga medida
+menor antes de admitir el escenario alto. No añadir keep-alives para esquivar
+suspensión. Preservar cola, caché y directo offline; cancelar reintentos
+operativos durante agotamiento, reanudar tras reset/restauración del proyecto,
+vincular de nuevo si se revocó sesión, usar snapshot si caduca cursor y
+repetir operaciones con sus UUID. Ninguna ampliación automática ni cobros.

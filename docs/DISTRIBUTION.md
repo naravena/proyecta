@@ -90,3 +90,11 @@ prevista y el certificado todavía no pudo verificarse. No recuperar mediante
 artifacts ni abrir una PR con material de firma. La transferencia, si se autoriza
 y existe acceso, debe ir al entorno protegido release-candidate; ningún candidato
 APK firmado hasta validar el certificado.
+
+## Restricción de distribución: 0 €/mes
+
+Conservar los candidatos Windows ya comprobados, sin contratar Authenticode.
+Para Android solo firma original comprobada; el bloqueo de acceso seguro
+continúa y no se genera sustituta. Pages Free solo estático, sin dominio
+comercial ni Functions; usar el paquete Ensayo con cabeceras de Pages y
+validar HTTPS y offline antes de entregar enlaces públicos.

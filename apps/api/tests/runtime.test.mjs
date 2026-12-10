@@ -18,7 +18,7 @@ async function setup(){
   const url=pathToFileURL(join(process.env.PROYECTA_TEST_TMP,`db-${index++}.sqlite`)).href;
   const g=gateway(url);await g.db.execute('PRAGMA foreign_keys=ON');await applyMigrations(g.db,await readMigrations());
   const bootstrap=secret();
-  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,routes:['api.proyecta.test/*'],script:await readFile(join(process.env.PROYECTA_TEST_TMP,'entry.js'),'utf8'),compatibilityDate:'2026-12-09',
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,routes:['api.proyecta.test/*'],script:await readFile(join(process.env.PROYECTA_TEST_TMP,'entry.js'),'utf8'),compatibilityDate:'2026-12-09',compatibilityFlags:['nodejs_compat'],
     bindings:{TURSO_DATABASE_URL:'https://synthetic.turso.io',TURSO_AUTH_TOKEN:secret(),BOOTSTRAP_TOKEN:bootstrap,RATE_LIMIT_KEY:secret(),ALLOWED_ORIGIN:'https://proyecta.test',RP_ID:'proyecta.test'},
     outboundService:req=>g.fetch(req),
   }));
