@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,copyFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -39,6 +39,30 @@ test('upgrade preserves previous identities, revisions, roles, feed and idempote
   assert.equal((await db.execute('SELECT max(sequence) AS n FROM sync_changes')).rows[0].n,42);
   await assert.rejects(db.execute('DELETE FROM sync_changes'));
   assert.deepEqual((await db.execute('PRAGMA foreign_key_check')).rows,[]);
+});
+
+test('closed synthetic backup restores and upgrades without changing the source',async t=>{
+  const dir=await mkdtemp(join(process.env.PROYECTA_TEST_TMP || tmpdir(),'proyecta-f7-'));
+  t.after(async()=>{if(!process.env.PROYECTA_TEST_TMP) await rm(dir,{recursive:true,force:true});});
+  const source=join(dir,'legacy.db');
+  let db=createClient({url:pathToFileURL(source).href});
+  await applyMigrations(db,migrations.slice(0,1));await seed(db);
+  const before=(await db.execute('SELECT * FROM song_revisions')).rows;
+  db.close();
+  const backup=join(dir,'backup.db'),restore=join(dir,'restore.db');
+  await copyFile(source,backup);await copyFile(backup,restore);
+  db=createClient({url:pathToFileURL(restore).href});
+  try {
+    await db.execute('PRAGMA foreign_keys=ON');
+    await applyMigrations(db,migrations);
+    assert.deepEqual((await db.execute('SELECT * FROM song_revisions')).rows,before);
+    assert.deepEqual(await applyMigrations(db,migrations),[]);
+    assert.deepEqual((await db.execute('PRAGMA foreign_key_check')).rows,[]);
+    assert.equal((await db.execute('PRAGMA integrity_check')).rows[0].integrity_check,'ok');
+  } finally {db.close();}
+  db=createClient({url:pathToFileURL(source).href});
+  try {assert.equal((await db.execute('SELECT count(*) AS n FROM schema_migrations')).rows[0].n,1);}
+  finally {db.close();}
 });
 
 test('failed upgrade rolls back expanded feed and registry, then retries safely',async t=>{
