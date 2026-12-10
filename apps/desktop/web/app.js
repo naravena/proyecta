@@ -1,3 +1,4 @@
+import {actBible, changeBible, loadBible, renderBiblePane} from './bible.js';
 import { openCollaboration } from './collaboration.js';
 const tauri = window.__TAURI__;
 const invoke = tauri?.core?.invoke;
@@ -268,7 +269,7 @@ function renderProjector() {
     ${!blank && entry?.kind === "video" && mediaSrc ? `<video class="projector-video" src="${esc(mediaSrc)}" controls autoplay playsinline></video>` : ""}
     ${!blank && entry?.kind === "audio" && mediaSrc ? `<div class="projector-audio"><strong>${esc(entry.title)}</strong><audio src="${esc(mediaSrc)}" controls autoplay></audio></div>` : ""}
     ${!blank && entry?.mediaMissing ? `<div class="projector-content media-missing">No se encuentra el archivo de medio: ${esc(entry.title)}</div>` : ""}
-    ${!blank && slide?.body && !["audio", "video"].includes(entry?.kind) ? `<div class="projector-content">${esc(slide.body)}</div>` : ""}
+    ${!blank && slide?.body && !["audio", "video"].includes(entry?.kind) ? `<div class="projector-content${entry?.kind === "bible" ? " bible-projection" : ""}">${esc(slide.body)}</div>` : ""}
     ${!blank && entry ? `<div class="projector-footer">${esc(entry.title)}</div>` : ""}
     ${!blank && alert ? `<div class="alert-banner">${esc(alert.text)}</div>` : ""}
   </main>`;
@@ -307,7 +308,7 @@ function renderOperator() {
     const haystack = searchScope === "all" ? [fields.title, fields.artist, fields.author, song.key, ...song.slides.map((slide) => slide.body)].join(" ") : fields[searchScope] || "";
     return haystack.toLocaleLowerCase("es").includes(q);
   });
-  const page = workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService();
+  const page = workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBiblePane(esc, renderLegacyBible()) : workspace === "reports" ? renderReports() : renderService();
   const active = (name) => workspace === name ? " active" : "";
   app.innerHTML = '<div class="shell v0-shell">' +
     '<header class="v0-titlebar"><div class="v0-brand"><div class="brand-mark">P</div><strong>Proyecta</strong><span class="v0-title-separator">/</span><span class="v0-document-name">' + esc(state.serviceName || "Servicio") + '</span></div><div class="v0-title-actions"><button class="btn" data-action="shared-library">Biblioteca compartida</button><button class="btn" data-action="open-service">Abrir</button><button class="btn primary" data-action="save-service">Guardar</button></div></header>' +
@@ -318,13 +319,11 @@ function renderOperator() {
     '<footer class="v0-statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin Internet</span><span>' + state.songs.length + ' canciones · ' + state.service.length + ' elementos</span></footer></div>';
 }
 
-function renderBible() {
+function renderLegacyBible() {
   const modules = state.bibleModules || [];
-  if (!modules.length) {
-    return `<div class="heading-row"><div><h1>Biblia sin conexión</h1><div class="subheading">Importa un módulo local en formato JSON. Proyecta no descarga ni distribuye traducciones.</div></div></div><div class="empty"><strong>No hay módulos importados</strong>Usa una traducción que tengas derecho a utilizar y que esté convertida al formato Proyecta.<p><button class="btn primary" data-action="import-bible">Importar módulo bíblico</button></p><span class="subheading">Formato JSON de importación: consulta docs/BIBLE-MODULE.md en el repositorio.</span></div>`;
-  }
-  const options = modules.map((module) => `<option value="${module.id}">${esc(module.name)}</option>`).join("");
-  return `<div class="heading-row"><div><h1>Biblia sin conexión</h1><div class="subheading">Busca una referencia y añádela al servicio sin depender de Internet.</div></div><button class="btn" data-action="import-bible">Importar módulo</button></div><div class="bible-search"><label for="bible-module">Traducción</label><select class="field" id="bible-module">${options}</select><label for="bible-reference">Referencia</label><div class="bible-reference-row"><input class="field" id="bible-reference" placeholder="Juan 3:16-18" /><button class="btn primary" data-action="add-bible-passage">Añadir al servicio</button></div><p class="subheading">Las referencias pueden incluir un libro, capítulo y versículo o rango dentro del mismo capítulo.</p></div><div class="service-detail"><h3>Módulos locales instalados</h3>${modules.map((module) => `<div class="report-row"><strong>${esc(module.name)}</strong><span>${module.books.length} libros</span></div>`).join("")}</div>`;
+  if (!modules.length) return "";
+  const options = modules.map(module => `<option value="${esc(module.id)}">${esc(module.name)}</option>`).join("");
+  return `<div class="bible-search"><h3>Módulos Proyecta anteriores</h3><label for="bible-module">Traducción</label><select class="field" id="bible-module">${options}</select><label for="bible-reference">Referencia</label><div class="bible-reference-row"><input class="field" id="bible-reference" placeholder="Juan 3:16-18" /><button class="btn" data-action="add-bible-passage">Añadir al servicio</button></div></div>`;
 }
 
 function renderReports() {
@@ -526,7 +525,14 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "song-search") { search = event.target.value; render(); const field = document.querySelector("#song-search"); field?.focus(); field?.setSelectionRange(search.length, search.length); }
 });
 
-document.addEventListener("change", (event) => {
+document.addEventListener("change", async (event) => {
+  const bibleField = event.target.dataset.bibleChange;
+  if (bibleField) {
+    try { await changeBible(call, bibleField, bibleField === "verse" ? event.target : event.target.value); }
+    catch { /* call already reports the error */ }
+    finally { render(); }
+    return;
+  }
   if (event.target.id === "search-scope") { searchScope = event.target.value; render(); }
   if (event.target.matches("[data-panel-toggle]")) {
     panelVisibilityDraft[event.target.dataset.panelToggle] = event.target.checked;
@@ -583,9 +589,15 @@ document.addEventListener("click", async (event) => {
       case "tab-library": workspace = "library"; render(); break;
       case "tab-service": workspace = "service"; render(); break;
       case "tab-reports": workspace = "reports"; render(); break;
-      case "tab-bible": workspace = "bible"; render(); break;
+      case "tab-bible": workspace = "bible"; render(); await loadBible(call); render(); break;
       case "new-song": showSongEditor(); break;
-      case "import-bible": workspace = "bible"; await call("import_bible_module"); render(); break;
+      case "import-bible": {
+        const result = await call("import_bible_module");
+        await loadBible(call, result?.translation); render(); break;
+      }
+      case "bible-search": case "bible-delete": case "bible-history": case "bible-add": case "bible-project":
+        try { await actBible(call, action, id); } finally { render(); }
+        break;
       case "add-bible-passage": { const moduleId = document.querySelector("#bible-module")?.value; const reference = document.querySelector("#bible-reference")?.value || ""; await call("add_bible_passage", { moduleId, reference }); workspace = "service"; render(); break; }
       case "import-songbook": { if (!confirm("Se añadirán las canciones del JSON a la biblioteca; no se borrará ni reemplazará ninguna. ¿Continuar?")) break; const result = await call("import_songbook_json"); if (result) notify("Importación terminada: " + result.imported + " nuevas; " + result.skipped + " duplicadas omitidas."); break; }
       case "add-demo-song": await call("add_demo_song"); notify("Demo song ready"); break;
@@ -653,6 +665,18 @@ document.addEventListener("click", async (event) => {
 
 window.addEventListener("keydown", async (event) => {
   if (!["operator", "projector"].includes(view) || event.altKey) return;
+  if (view === "operator" && workspace === "bible" && !overlay.firstElementChild) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+      event.preventDefault(); document.querySelector("#bible-text")?.focus(); return;
+    }
+    const project = (event.ctrlKey || event.metaKey) && event.key === "Enter";
+    const find = event.key === "Enter" && event.target.id === "bible-text";
+    if (project || find) {
+      event.preventDefault();
+      document.querySelector(project ? '[data-action="bible-project"]' : '[data-action="bible-search"]')?.click();
+      return;
+    }
+  }
   if (view === "operator" && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
     workspace = "library";

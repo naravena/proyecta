@@ -540,3 +540,24 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - D5–D6 siguen parciales (véase STAGING). NTV.json original inspeccionado
   aparte: 66 libros, 1040 capítulos, 28760 versículos, Ps.2–150 ausentes
   conforme a IDs; se conserva Ps.1 sin reinterpretarlo. No redistribuir.
+
+## 2026-12-10 — D8 Biblia local (rama apilada sobre D7)
+
+- OSIS JSON tipado en el dominio Rust; SQLite/FTS5 independiente en Desktop.
+  Importación transaccional e idempotente por contenido, IDs/textos intactos,
+  detección de duplicados e informe de cobertura. Ediciones, filtros, alias,
+  rangos, comparación, selección múltiple y historial local.
+- Biblia usa preview, servicio, temas, directo y LAN existentes. Dividir
+  versículos largos sin eliminar caracteres; no se modifican servicios al
+  borrar una traducción. Módulos Proyecta antiguos conservados.
+- NTV.json original: 66 libros, 1040 capítulos, 28760 versículos, sin
+  duplicados; faltan Ps.2–150 y hay 17 capítulos con huecos de versículos.
+  Importación real aislada SQLite en memoria y repetición PASS; archivo no
+  en Git, distribución o nube.
+- Validación: 18 Core y 11 Desktop PASS, 1 prueba local NTV PASS por separado,
+  repetición dirigida Biblia tras ajuste de digest PASS, fmt/Clippy PASS.
+  UI Chromium con IPC simulado pasó selección/rango/comparación/proyección.
+  Sin instalar candidato D8 ni verificar monitor/LAN físico; requiere
+  aceptación antes de distribución. CI selectiva de la rama pendiente.
+- D5–D6 parciales y producción intacta. D7 pendiente de aprobación de merge;
+  D8 se revisa separado sobre feat/ecosystem-deployment, no sobre main antiguo.

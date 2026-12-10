@@ -202,3 +202,12 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - Estado vigente: firma original y staging confirmados. D5–D6 parciales:
   Android/PWA verificaron lectura en staging; faltan aceptación física,
   enlace Desktop y offline/LAN integral. Sin activación productiva.
+
+## D8 — Biblia local Desktop
+
+- Dominio OSIS, referencias y partición de diapositivas en
+  crates/core-engine/src/bible.rs. SQLite/FTS5 independiente en
+  apps/desktop/src-tauri/src/bible_store.rs; adaptadores main-only y UI
+  Biblia existente, más apps/desktop/web/bible.js.
+- Sin dependencia de Turso/Supabase y sin copiar NTV.json. Módulos
+  históricos intactos. D5–D6 siguen parciales; no se toca producción.
