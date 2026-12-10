@@ -254,10 +254,6 @@ export function start() {
   root.innerHTML = loading('Abriendo tu cancionero…');
   installNavigation(render);
   applyTheme();
-  if (!hasTauri) {
-    root.innerHTML = message('Proyecta Ensayo', 'Abre la aplicación Android para acceder a tu cancionero local.');
-    return;
-  }
   Promise.all([invoke('get_mobile_library'), invoke('get_cloud_status')])
     .then(([data, status]) => {
       state.library = data;

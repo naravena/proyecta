@@ -264,3 +264,10 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - commands.js conserva firma/consumidores nativos y selecciona adaptador web por import dinámico. Persistencia web inicial en IndexedDB, pendiente de validación F6.2; UI todavía no activa arranque web.
 - Build reproducible tools/build-ensayo-web.mjs; binarios generados ignorados, CLI oficial temporal. Bun frozen PASS. Falta paridad exhaustiva nativo/browser y CI web al completar integración. F6 no cerrada.
 
+
+## H5 — F6.2 persistencia/sync web en validación
+
+- adapters/storage.js: IndexedDB transaccional, biblioteca con revisión optimista entre pestañas; perfiles AES-GCM/PBKDF2 WebCrypto (sal/IV aleatorios), sesión nunca en localStorage/SW/logs. Perfiles/iglesias/usuarios/bandas aíslan cola/borradores/cache/cursor/snapshot; conflicto conserva operación y borrador, resolución explícita cambia UUID. HTTPS Bearer sin credenciales ambientales/redirects, autorización al reconectar, revocación/caducidad detiene envío.
+- adapters/collaboration.js reutiliza UI shared-web y endpoints F4/F5, sincronización foreground 30s/guardar/reconectar, single-flight y backoff; snapshots persistidos por páginas con intercambio al completar. No promesa de almacenamiento absoluto: cuota/errores no confirman escrituras. No API ni Turso real modificados.
+- Local PASS en Chromium y WebKit: UI/WASM real, importar/transponer/repertorio, reapertura IndexedDB y lectura offline, vault cifrado/cierre/reapertura. Pendiente cobertura dirigida del transporte/idempotencia/conflictos/revocación y regresión UI nativa al cierre F6. No declarar F6 completa.
+- Próxima acción F6.3: manifest/SW/instalación offline/actualización y ampliar pruebas de sincronización antes de cierre. Dispositivos Safari/iPhone, staging y firma siguen pendientes de distribución.

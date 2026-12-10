@@ -10,6 +10,55 @@ fn dispatch(input: &str) -> Result<Value, String> {
     let args = &request["args"];
     let decode = |key: &str| args.get(key).cloned().ok_or_else(|| format!("Falta {key}"));
     let result = match request["command"].as_str().unwrap_or_default() {
+        "personal_view" => {
+            let mut song: lumenstage_core::Song =
+                serde_json::from_value(decode("song")?).map_err(|e| e.to_string())?;
+            if let Some(target) = args["targetKey"].as_str() {
+                song = lumenstage_core::rehearsal::song_in_key(&song, target)?;
+            }
+            let id = song.id;
+            library.songs = vec![song];
+            json!(library.rehearsal_view(
+                id,
+                serde_json::from_value(decode("semitones")?).map_err(|e| e.to_string())?
+            )?)
+        }
+        "prepare_song" => {
+            let chart = args["chart"].as_str().ok_or("Falta contenido")?;
+            if chart.len() > 15000 {
+                return Err("Canción demasiado grande".into());
+            }
+            let parsed = lumenstage_core::rehearsal::parse_chordpro(chart, "propuesta.cho")?;
+            let mut song = if args["original"].is_object() {
+                let mut original: lumenstage_core::Song =
+                    serde_json::from_value(args["original"].clone()).map_err(|e| e.to_string())?;
+                if args["id"]
+                    .as_str()
+                    .is_some_and(|id| id != original.id.to_string())
+                {
+                    return Err("La edición no corresponde a esta canción".into());
+                }
+                original.slides = parsed.slides;
+                original.chords = if original.chords.is_empty() {
+                    parsed.chords
+                } else {
+                    chart.into()
+                };
+                original
+            } else {
+                parsed
+            };
+            song.title = args["title"].as_str().ok_or("Falta título")?.into();
+            song.key = args["key"].as_str().ok_or("Falta tonalidad")?.into();
+            if song.title.trim().is_empty() || song.slides.iter().all(|s| s.body.trim().is_empty())
+            {
+                return Err("La canción necesita título y letra".into());
+            }
+            if !args["id"].is_null() {
+                song.id = serde_json::from_value(args["id"].clone()).map_err(|e| e.to_string())?;
+            }
+            json!(song)
+        }
         "save_mobile_song" => {
             let draft: EditableSong =
                 serde_json::from_value(decode("draft")?).map_err(|e| e.to_string())?;
