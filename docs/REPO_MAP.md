@@ -1,6 +1,6 @@
 # Mapa de repositorio
 
-Estado actual: F4 cerrada en desarrollo con los tres runs PASS confirmados por el usuario (STATUS). F5.1 Desktop enviada en 477b988 con tres CI PASS; F5.2 Ensayo enviada en 30faaf0; regresión integral local PASS, candidato de cierre [full-ci] pendiente de CI. Los apartados H3 siguientes son históricos.
+Estado actual: F4 cerrada en desarrollo con los tres runs PASS confirmados por el usuario (STATUS). F5.1 Desktop enviada en 477b988 con tres CI PASS; F5.2 Ensayo enviada en 30faaf0; regresión integral local PASS, candidato final 8c1feaf [full-ci]: API PASS sobre árbol backend idéntico, Core/Ensayo/Android en curso; cierre formal pendiente. Los apartados H3 siguientes son históricos.
 
 ## H4 — preparación F5.1 (parcial)
 
