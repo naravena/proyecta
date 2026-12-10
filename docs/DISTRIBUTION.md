@@ -80,3 +80,13 @@ antes de reactivar bundle anterior.
 
 No publicar hasta completar [checklist de staging y física](STAGING.md) y CI integral.
 No hay permiso implícito para producción por disponer de estos workflows.
+
+## Evidencia D4
+
+Los candidatos EXE y MSI de H6 tienen SHA256 verificado nuevamente; el código de
+distribución no cambió desde su construcción. La caché original figura en el
+inventario GitHub de main (solo metadatos); la clave no está en la ruta local
+prevista y el certificado todavía no pudo verificarse. No recuperar mediante
+artifacts ni abrir una PR con material de firma. La transferencia, si se autoriza
+y existe acceso, debe ir al entorno protegido release-candidate; ningún candidato
+APK firmado hasta validar el certificado.

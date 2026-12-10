@@ -108,3 +108,37 @@ restaurar backup compatible en entorno separado, reconciliar cambios posteriores
 aprobar retorno. Una credencial revocada no se reactiva silenciosamente. Publicación
 por productos independiente, progresiva a probadores antes de producción. No hay
 migración, revocación, deploy, hosting ni publicación realizados por este documento.
+
+## Puesta en marcha D1–D6 — estado operativo
+
+- **Destino limpio:** proyecta-ecosystem inicializada a 0005, checksums coincidentes,
+  integridad/FK sin errores y protección de eliminación activa. proyecta-dev queda
+  intacta. La comparación del esquema antiguo queda como antecedente no verificado,
+  no es la estrategia de inicialización seleccionada. No hay cancionero cargado.
+- **Worker:** el dry-run de la configuración existente pasa. Primero autenticar
+  Wrangler e identificar cuenta, plan y orígenes HTTPS disponibles; no hay dominios
+  decididos. Mantener Workers distintos para validación/producción y bases distintas:
+  validación sintética aislada; reservar proyecta-ecosystem para datos reales.
+  Usar ALLOWED_ORIGIN exacto de cada PWA y RP_ID de su host (o padre válido
+  deliberadamente elegido). No reutilizar claves ni sesiones. Mantener URL/token
+  Turso, BOOTSTRAP_TOKEN y RATE_LIMIT_KEY en secretos del Worker, distintos por entorno.
+  Bootstrap de un uso (token aleatorio de al menos 43 caracteres), MAC estable de al
+  menos 32 caracteres, passkey y recuperación bajo control del propietario. Reusar
+  sesiones, límites y autorización del código. No derivar secretos del token D1.
+- **Coste:** [Workers Standard](https://developers.cloudflare.com/workers/platform/pricing/)
+  desde USD 5/mes: incluye 10 M solicitudes y 30 M ms CPU; excesos USD 0,30/M y
+  USD 0,02/M respectivamente. Free limita a 10 ms CPU por solicitud y no es el
+  objetivo para el KDF existente; conservar el límite configurado y medir
+  autenticación en staging. Verificar plan activo y aprobación antes de contratar.
+- **PWA:** usar assets estáticos de Cloudflare sobre HTTPS, sin ejecutar un Worker
+  por archivo. Mantener /sw.js, /public-assets.js e /index.html revalidables;
+  respetar MIME application/wasm y text/javascript. Desplegar conjunto atómico;
+  confirmar cabeceras, origen autorizado y API sin caché antes de vincular equipos.
+- **Inicialización:** bootstrap propietario en staging sintético, luego iglesia,
+  banda y perfiles por API. El SQL en database/imports contiene JSON canónico
+  (87 canciones con UUID distintos y 689 bloques); confirmar que es el origen
+  elegido y elegir iglesia destino antes de cargar. No ejecutar el launcher legado
+  que fija proyecta-dev. Reusar parser y lógica de idempotencia; validar en copia
+  conservación de UUID, texto, acordes, tonos y metadatos, dos pasadas sin duplicados
+  y visibilidad por snapshot API. Mantener staging sintético; datos reales solo
+  tras validar origen/destino y las puertas de aceptación. No hay bootstrap ejecutado.
