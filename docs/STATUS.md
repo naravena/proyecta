@@ -461,3 +461,21 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - EXE/MSI existentes y staging siguen válidos. D5–D6 sin cambios: pruebas
   físicas y aprobación antes de carga real de 87 canciones. No producción,
   proyecta-dev, costes ni suites repetidas.
+
+## 2026-12-10 — D4: firma original recuperada y APK ARM64 lista
+
+- PR #2 del repo original ya fusionada (f20370a); se revisó el diff.
+  Entornos protegidos por revisor y rama exclusiva. Variante bba19b6
+  recuperó la caché exacta, verificó certificado y selló la clave con la
+  clave pública de release-candidate (run 48568484349 PASS). Sin PAT de
+  traslado ni descifrado local; se retiraron el artefacto cifrado y el
+  secreto fuente temporal. Solo queda el secreto final de firma protegida.
+- Candidato 293b460, run 48568655164 PASS: es.proyecta.ensayo.preview,
+  versionCode 2001, arm64-v8a, firma original verificada por apksigner.
+  APK y checksums descargados a target/release-candidates/android-2001;
+  verificación local de SHA256, manifest, ABI y certificado PASS.
+  EXE/MSI existentes con SHA256 coincidentes; no se recompilaron.
+- D5–D6: entrega para aceptación física, no instalada; comprobar versionCode
+  del dispositivo antes de adb install -r y seguir el plan de STAGING.
+  Sin nuevas suites, release, datos reales, producción, cambios en
+  proyecta-dev o servicios de pago.

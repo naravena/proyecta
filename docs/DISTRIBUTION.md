@@ -122,9 +122,9 @@ entorno release-candidate y después ejecutar el workflow Android ARM64
 existente; verificar el certificado y SHA256 antes de instalar encima.
 No se ha producido APK firmada ni se detectó dispositivo ADB listo.
 
-### Ejecutar la recuperación protegida (requiere al propietario)
+### Procedimiento previo de recuperación (histórico)
 
-La [PR borrador #2](https://github.com/naravena/Proyecta-Ensayo/pull/2) cambia
+La [PR #2](https://github.com/naravena/Proyecta-Ensayo/pull/2) cambia
 solo el workflow manual en el repositorio original. La caché exacta consta
 en main (ID 11668699194); no se ha restaurado todavía. El workflow falla si
 falta la caché o si el certificado difiere, y usa `gh secret set` con stdin
@@ -165,3 +165,29 @@ lee o sustituye un secreto existente.
    con apksigner, identificador y código con aapt, ABI ARM64 y SHA256 antes
    de exponer el APK firmado. Aprobar release-candidate y descargar APK y
    SHA256SUMS del run exitoso; no publicar release ni desinstalar la anterior.
+
+### Recuperación ejecutada (10 dic 2026)
+
+La PR #2 ya estaba fusionada por el propietario. La variante protegida de
+recuperación se ejecutó desde ops/recover-android-signature en el
+[run 48568484349](https://github.com/naravena/Proyecta-Ensayo/actions/runs/48568484349).
+Se verificó la caché exacta y el certificado antes de cifrar la clave con
+LibSodium para la clave pública de release-candidate. Solo se transportó
+el ciphertext; se cargó mediante la API de secretos de GitHub sin descifrarlo
+localmente. No se emitió un PAT de traslado ni se envió la credencial local
+a ningún workflow. El artefacto cifrado y ORIGINAL_STOREPASS se retiraron
+tras la transferencia; solo permanece el secreto de firma final en
+release-candidate. Ambos entornos tienen revisor obligatorio y rama explícita.
+
+La ruta de PAT temporal de la sección anterior no fue necesaria para esta
+recuperación. En Android físico, confirmar versionCode instalado antes de
+actualizar; el candidato 2001 está destinado a instalaciones hasta 2000.
+Usar adb install -r y no desinstalar ni forzar una bajada de versión.
+
+Candidato firmado: [run 48568655164](https://github.com/naravena/proyecta/actions/runs/48568655164)
+PASS, descargado y comprobado localmente: es.proyecta.ensayo.preview,
+versionCode 2001, arm64-v8a, certificado original. SHA256 APK:
+9ef246a649b5b69c9c9d785d92adc1647013ef9939fdc069b5bc32c2805e6fc4.
+El run verificó criptográficamente con apksigner; la comprobación local
+contrastó SHA256, manifest, ABI y certificado inscrito. No se instaló
+en un dispositivo físico ni se publicó un release.
