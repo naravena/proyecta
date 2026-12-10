@@ -1,6 +1,7 @@
 import {read, update} from './storage.js';
 import {music} from './music.js';
 let key, profiles = [], active, running, generation = 0, retryAt = 0, attempt = 0;
+let vaultRevision = 0;
 const encoder = new TextEncoder();
 const fresh = () => ({pending:[],drafts:{},documents:{},staging:{},cursor:null,snapshot:true});
 const scopeOf = (p, band) => `${p.id}:${p.workspaceId}:${p.userId}:${band || ''}`;
@@ -9,7 +10,11 @@ const requireScope = scope => { if (!active || active.scope !== scope) throw new
 async function vaultSave() {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encoder.encode(JSON.stringify(profiles)));
-  await update('vault', current => ({salt:current.salt,iv,ciphertext}));
+  const saved = await update('vault', current => {
+    if (!current || (current.revision || 0) !== vaultRevision) throw new Error('Los perfiles cambiaron en otra pestaña. Reabre el almacén antes de guardar.');
+    return {salt:current.salt,iv,ciphertext,revision:vaultRevision+1};
+  });
+  vaultRevision = saved.revision;
 }
 async function unlock(phrase) {
   if (typeof phrase !== 'string' || phrase.length < 12) throw new Error('La clave local necesita 12 caracteres');
@@ -21,7 +26,7 @@ async function unlock(phrase) {
     try { decoded = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:vault.iv},candidate,vault.ciphertext))); }
     catch { throw new Error('Clave incorrecta o almacén dañado; no se han borrado datos'); }
   }
-  generation++; active = null; profiles = decoded; key = candidate;
+  generation++; active = null; profiles = decoded; key = candidate; vaultRevision = vault.revision || 0;
   await vaultSave();
 }
 async function request(p,path,body,method) {

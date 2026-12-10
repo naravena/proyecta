@@ -1,0 +1,38 @@
+name: Ensayo web
+on:
+  push:
+    branches: [main, 'feat/ecosystem-*']
+    paths: ['apps/ensayo/web/**', 'apps/ensayo/tests/**', 'apps/shared-web/**', 'crates/core-engine/**', 'crates/ensayo-web/**', 'Cargo.*', 'bun.lock', 'package.json', 'tools/build-ensayo-web.mjs', '.github/workflows/web.yml']
+  pull_request:
+    paths: ['apps/ensayo/web/**', 'apps/ensayo/tests/**', 'apps/shared-web/**', 'crates/core-engine/**', 'crates/ensayo-web/**', 'Cargo.*', 'bun.lock', 'package.json', 'tools/build-ensayo-web.mjs', '.github/workflows/web.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: web-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Pinned official WASM bindings CLI
+        run: |
+          curl --fail --location https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/bindgen.tar.gz"
+          tar -xzf "$RUNNER_TEMP/bindgen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy -p proyecta-ensayo-web --all-targets --locked -- -D warnings
+      - run: bun tools/build-ensayo-web.mjs
+      - run: cargo build -p proyecta-ensayo-web --example music_bridge --locked
+      - run: bun apps/ensayo/tests/wasm.mjs
+      - run: bunx playwright install --with-deps chromium webkit
+      - run: bun apps/ensayo/tests/web.mjs

@@ -26,7 +26,7 @@ let bridge=startBridge();
 function invoke(command,args={}) {return new Promise((resolve,reject)=>{pending.push({resolve,reject,command});bridge.stdin.write(JSON.stringify({command,args})+'\n');});}
 const server=createServer(async(request,response)=>{
   const name=request.url==='/'?'index.html':request.url.slice(1);
-  if(name === 'adapters/tauri.js') {response.setHeader('content-type','text/javascript');response.end(await readFile(resolve(repo,'web',name)));return;}
+  if(['adapters/tauri.js','pwa.js'].includes(name)) {response.setHeader('content-type','text/javascript');response.end(await readFile(resolve(repo,'web',name)));return;}
   if(!['index.html','collaboration.js','app.js','controller.js','state.js','commands.js','format.js','components.js','shell.js','feedback.js','navigation.js','screens.js','styles.css','tokens.css','components.css','screens.css','layout.css','catalog.css','catalog.js','song-form.js','song-files.js','reader.js','charts.js','reader.css','setlists.js','setlists.css','connection-view.js','connections.js','connections.css'].includes(name)){response.writeHead(404).end();return;}
   response.setHeader('content-type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');
   try { response.end(await readFile(resolve(repo,'web',name))); }

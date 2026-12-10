@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { invoke } from './commands.js';
+import { invoke, hasTauri } from './commands.js';
 import { button } from './components.js';
 import { esc } from './format.js';
 import { showDialog, closeDialog, notify } from './feedback.js';
@@ -62,6 +62,13 @@ export async function saveExport() {
       document.songs = document.songs.filter(song => song.id === state.exportSongId);
       if (!document.songs.length) throw new Error('La canción ya no está disponible.');
       content = JSON.stringify(document, null, 2);
+    }
+    if (!hasTauri) {
+      const url = URL.createObjectURL(new Blob([content],{type:'application/json'}));
+      const link = document.createElement('a');link.href=url;link.download='cancionero-proyecta.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+      status.textContent='Exportación preparada. Comprueba el archivo descargado; no incluye repertorios.';
+      return;
     }
     const path = await invoke('plugin:dialog|save', { options: {
       defaultPath: state.exportSongId ? 'cancion-proyecta.json' : 'cancionero-proyecta.json',
