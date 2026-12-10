@@ -1,0 +1,11 @@
+import { initSync, execute } from '../web/wasm/proyecta_ensayo_web.js';
+import assert from 'node:assert/strict';
+initSync({module:await Bun.file(new URL('../web/wasm/proyecta_ensayo_web_bg.wasm',import.meta.url)).arrayBuffer()});
+const run = (command, library, args) => JSON.parse(execute(JSON.stringify({command,library,args})));
+const imported = run('import_mobile_songs',{songs:[],setlists:[]},{filename:'test.cho',content:'{title: Paridad}\n{key: C}\n[C]Hola [G/B]mundo'});
+assert.equal(imported.library.songs.length,1);
+const song = imported.library.songs[0];
+assert.match(run('mobile_rehearsal_view',imported.library,{id:song.id,semitones:2}).result.slides[0].chordsBody,/D/);
+assert.ok(run('mobile_rehearsal_view',imported.library,{id:song.id,semitones:30}).error);
+assert.ok(run('save_mobile_setlist',imported.library,{setlist:{id:crypto.randomUUID(),name:'',date:'',entries:[]}}).error);
+console.log('WASM real: importación ChordPro, UUID, transposición y validación PASS');

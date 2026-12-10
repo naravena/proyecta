@@ -148,3 +148,9 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - CI de integración consultada: Core 48445936368, API 48445936079 y Ensayo/Android 48445935957: todos sus jobs PASS. Sustituye el estado histórico pendiente/cancelado de H4; no se repiten pruebas F5.
 - F0–F5 implementadas y validadas en desarrollo. Firma original/actualización APK física, staging, Turso real e iPhone/Safari físico son pendientes de distribución, no bloquean F6 local. No producción ni F7.
 - Inicio F6.1: instalar target WASM y Bun 1.4.5 oficial en temporal; reutilizar core y UI. Cambios Desktop generados preexistentes excluidos.
+## H5 — F6.1 dominio WASM validado
+
+- Nuevo crates/ensayo-web: adaptador JSON/wasm-bindgen 0.2.130 del core existente; ninguna lógica musical JS. Build WASM release real PASS, ejecución Bun PASS (ChordPro/UUID/transposición/límites); fmt y Clippy estricto del adaptador PASS. Aserción inicial corregida a chordsBody, contrato real de Slide.
+- commands.js conserva firma/consumidores nativos y selecciona adaptador web por import dinámico. Persistencia web inicial en IndexedDB, pendiente de validación F6.2; UI todavía no activa arranque web.
+- Build reproducible tools/build-ensayo-web.mjs; binarios generados ignorados, CLI oficial temporal. Bun frozen PASS. Falta paridad exhaustiva nativo/browser y CI web al completar integración. F6 no cerrada.
+
