@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev:desktop": "bun run --cwd apps/desktop tauri dev",
-    "dev:android": "bun run --cwd apps/ensayo tauri android dev",
+    "dev:android": "bun tools/build-android-local.mjs --dev",
     "dev:web": "bun tools/build-ensayo-web.mjs --serve",
     "build:desktop": "bun run --cwd apps/desktop tauri build --bundles nsis,msi",
     "build:android": "bun tools/build-android-local.mjs",
