@@ -1,6 +1,7 @@
 # Mapa de repositorio
 
-Estado actual: arquitectura 1.2; F0–F6 implementadas y validadas en desarrollo. F5 integración de0eea0 PASS; F6 código 81086df y pruebas 3d68370 con CI Web/Ensayo/Core pertinente PASS. Rutas nuevas: crates/ensayo-web, apps/ensayo/web/adapters, manifest/SW, tools/build-ensayo-web.mjs y .github/workflows/web.yml. Distribución física/staging pendiente, sin producción ni F7. Cierre H5 al final; los apartados previos son históricos.
+Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
+
 
 ## H4 — preparación F5.1 (parcial)
 
@@ -179,3 +180,10 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - Validación local final: 56 tests Rust + doc-tests, fmt/Clippy workspace estrictos, UI nativa/shared con Rust/SQLite real y web Chromium/WebKit PASS. Actualización SW conserva estado de cola/borrador/cursor; ACK perdido conserva UUID y borrador; cuota simulada aborta sin perder cola; localStorage bloqueado no impide arranque. No se afirma instalación Safari física ni una prueba multidispositivo real: el transporte automatizado usa fixtures HTTPS y los contratos F4 existentes.
 - Guía de build/instalación y límites: docs/ENSAYO_WEB.md. F6 implementada en desarrollo; pendientes exclusivamente de distribución: iPhone/iPad/Safari y LAN físicos, instalación real, staging HTTPS con origen CORS autorizado/API y varios dispositivos reales, firma/upgrade APK original. Sin autorización para desplegar producción ni iniciar F7.
 - Generados Desktop preexistentes siguen intactos y fuera de commits. Build web generado localmente e ignorado, reproducible en CI. Siguiente acción: distribución solo tras las validaciones anteriores y autorización; no repetir fases F0–F6 cerradas.
+## H6 — preparación F7
+
+- tools/turso/test/ecosystem.test.mjs: ensayo backup/restauración sintético.
+- .github/workflows/release-windows.yml, candidate-android.yml, web.yml: candidatos manuales/checksums, sin publicación.
+- docs/DISTRIBUTION.md y STAGING.md: firma, instalación, transición, rollback y aceptación pendiente.
+
+- H6 cierre: icono bundle Desktop declarado en tauri.conf.json para MSI; NSIS/MSI/PWA construidos localmente. Core/Ensayo-Android/Web/API PASS; evidencia en STATUS. Sin despliegue.

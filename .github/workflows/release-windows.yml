@@ -1,17 +1,14 @@
-name: Publicar Proyecta para Windows
+name: Windows candidate (manual, no publication)
 
 on:
-  push:
-    tags:
-      - "v*"
-      - "desktop-v*"
-
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release-windows:
     name: Compilar instaladores de Windows
+    environment: release-candidate
     runs-on: windows-latest
     steps:
       - name: Descargar el código
@@ -32,22 +29,23 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-      - name: Compilar y publicar la Release
-        uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: oven-sh/setup-bun@v2
         with:
-          projectPath: apps/desktop/src-tauri
-          tagName: ${{ github.ref_name }}
-          releaseName: Proyecta ${{ github.ref_name }}
-          releaseBody: |
-            Instaladores de Proyecta para Windows.
-
-            - `Proyecta-*-setup.exe`: instalador recomendado.
-            - `.msi`: instalador alternativo.
-
-            Las funciones principales de la aplicación no requieren Internet.
-          releaseDraft: false
-          prerelease: false
-          releaseAssetNamePattern: Proyecta-[version]-[arch][setup].[ext]
-          args: --bundles nsis,msi
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd apps/desktop tauri build --bundles nsis,msi
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem target/release/bundle -Recurse -File | Where-Object { $_.Extension -in '.exe','.msi' }
+          if (!$files) { throw 'No installers' }
+          $files | ForEach-Object { "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content target/release/bundle/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-candidate-${{ github.sha }}
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+            target/release/bundle/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

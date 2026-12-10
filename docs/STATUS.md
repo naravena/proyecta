@@ -1,6 +1,7 @@
 # Estado de integración
 
-Estado actual (2026-12-10): arquitectura 1.2; F0–F6 implementadas y validadas en desarrollo. F5 integración de0eea0: Core/API/Ensayo-Android PASS. F6: Web 48516306880 y Ensayo/UI 48516306969 PASS; Core selectivo 48516306897 PASS. Rama feat/ecosystem-h5. Distribución física/staging/firma pendientes; no producción ni F7. Evidencia y commits en el cierre H5 al final.
+Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
+
 
 ## Registros históricos (no representan el estado actual)
 
@@ -299,3 +300,44 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Validación local final: 56 tests Rust + doc-tests, fmt/Clippy workspace estrictos, UI nativa/shared con Rust/SQLite real y web Chromium/WebKit PASS. Actualización SW conserva estado de cola/borrador/cursor; ACK perdido conserva UUID y borrador; cuota simulada aborta sin perder cola; localStorage bloqueado no impide arranque. No se afirma instalación Safari física ni una prueba multidispositivo real: el transporte automatizado usa fixtures HTTPS y los contratos F4 existentes.
 - Guía de build/instalación y límites: docs/ENSAYO_WEB.md. F6 implementada en desarrollo; pendientes exclusivamente de distribución: iPhone/iPad/Safari y LAN físicos, instalación real, staging HTTPS con origen CORS autorizado/API y varios dispositivos reales, firma/upgrade APK original. Sin autorización para desplegar producción ni iniciar F7.
 - Generados Desktop preexistentes siguen intactos y fuera de commits. Build web generado localmente e ignorado, reproducible en CI. Siguiente acción: distribución solo tras las validaciones anteriores y autorización; no repetir fases F0–F6 cerradas.
+## H6 — F7.1 y F7.2 en curso
+
+- Base 8af4b3b y ascendencia 3d43a2e verificadas. Consulta CI del merge por SHA completo: cero runs devueltos; no se afirma integración validada. Commit 18a784c publicado: backup sintético cerrado/restauración separada/upgrade/FK/integridad/origen intacto; 20 pruebas datos/contratos PASS y Bun frozen PASS.
+- F7.2: candidatos manuales sin publicación Windows/PWA/Android; Android exige secreto de clave original y certificado conocido, nunca genera sustituto. Firma ausente en ruta local esperada. Regresión integral pendiente de concluir. Generados Desktop excluidos.
+
+## H6 — F7.2 candidatos preparados / F7.3 plan preparado
+
+- Workflows manuales Windows EXE/MSI, Android ARM64 con certificado original obligatorio y PWA tar.gz: artefactos Actions/checksums por SHA, sin release/deploy. Eliminada publicación automática por tags Windows. Android usa entorno release-candidate y secreto original, no nueva clave. No se afirma APK firmado generado.
+- Guías DISTRIBUTION/STAGING: versiones independientes, instalación/upgrade, firma/recuperación, backup/rollback, comparación SQL real solo lectura pendiente, CORS/secretos/hosting y aceptación física.
+- Regresión local hasta aquí: 20 datos/contratos y 16 Worker workerd PASS, TS check PASS, cargo test workspace/doc-tests PASS, 4 tests selección/retry y 2 guards Android PASS. Diagnósticos Maven de esa prueba son fixtures esperados, no descargas fallidas reales.
+- Bloqueos externos: firma local ausente, dispositivos físicos no conectados, base/conector Turso y dominios/cuenta staging no disponibles. No producción, despliegue ni revocación. Más regresión/CI pendiente antes de cierre técnico.
+
+## H6 — contraste CI y corrección de workflow
+
+- El conector devolvía listas vacías; fallback API pública confirma integración 8af4b3b: Core 48530921046, Ensayo/Android 48530921030 y Web 48530920885 PASS. No hay bloqueo CI de base.
+- F7 datos/API 18a784c: 48532519492 PASS. a31391a: Core 48533092670 y Ensayo 48533092637 PASS; Web en curso al consultar. Workflow candidato Android rechazado por estructura YAML copiada incorrectamente: corregida selección del job, sin ejecutar firma/publicación.
+- Local PASS: 56 tests Rust + doc-tests, fmt/Clippy workspace estricto, 20 datos/contratos, 16 escenarios workerd y TS, build API/dry-run (972,57 KiB, gzip 184,86 KiB), WASM paridad 25 transposiciones y Chromium/WebKit. Build WASM release 52,29 s en esta muestra; no benchmark comparable por compilaciones concurrentes. Sin optimización justificada.
+
+- Web 48533092738 falló por ausencia de rustfmt al fijar toolchain explícito (no fallo producto). Añadidos componentes rustfmt/clippy, conservando checks. UI nativa y compartida Rust/SQLite PASS local.
+
+## H6 — candidato de cierre técnico F7 (aceptación externa pendiente)
+
+- Commits publicados por subfase: 18a784c backup; a31391a candidatos/guías; d75d25f estructura Android; e9e40a2 componentes CI. Commit final previsto test(release): validate cross-platform ecosystem and deployment; regresión integral CI solicitada con [full-ci]. Verificar resultados antes de considerar cierre validado.
+- Local PASS: frozen, 56 Rust/doc-tests, fmt/Clippy estrictos, 8 transporte local-tests, 20 datos/contratos, 16 workerd, TS/build/dry-run, paridad WASM, Chromium/WebKit, UI nativa/shared y guards Android/CI. No fallos funcionales reproducidos que requieran rediseño.
+- PWA local target/release-candidates/ensayo-web.tar.gz: 193669 bytes más SHA256SUMS. No alojada. Build Windows EXE/MSI en curso; no se afirma artefacto hasta resultado. Android firmado no producido; CI unsigned no sirve como distribución.
+- F7.1: regresión automatizada realizada; interoperabilidad multidispositivo física, multimedia/monitores/LAN prolongados, upgrades físicos y backup completo PWA pendientes. F7.2: workflows manuales preparados, candidatos no publicados. F7.3: procedimiento preparado, staging/esquema real no ejecutados por falta de acceso objetivo. No declarar F7 completa en aceptación ni producción validada.
+- Propietario: recuperar firma original/certificado, configurar entorno protegido release-candidate y secreto, facilitar acceso solo lectura Turso y recursos/dominios staging, completar dos PC/cuatro Android/iPhone-iPad, aprobar despliegue/corte/publicación por separado. DISTRIBUTION/STAGING contienen instalación, backup, recuperación y rollback. Sin cambios productivos.
+
+## H6 — corrección real de empaquetado Windows
+
+- Build real encontró MSI bloqueado: faltaba declarar icono ICO existente. apps/desktop/src-tauri/tauri.conf.json ahora referencia icons/icon.ico; consumidores NSIS/WiX, bundle y ejecutable revisados; sin modificar identificador/versiones/formatos. Validación editor sin errores y build Tauri NSIS+MSI PASS tras corrección.
+- Artefactos locales target/release/bundle: EXE NSIS 4,18 MiB, MSI 6,04 MiB, SHA256SUMS calculados. No instalados, firmados Authenticode ni publicados. PWA tar.gz y checksum en target/release-candidates. Ningún APK firmado generado.
+- Pruebas posteriores de CI requeridas por cambio de destino; marcador integral conserva gates nativos/Android. No repetir backend idéntico ya PASS en 18a784c. Web con componentes corregidos se verifica por su run independiente.
+
+## H6 — cierre técnico verificado (2026-12-10)
+
+- HEAD funcional 83d1437, rama exclusiva feat/ecosystem-h6, ascendencia 3d43a2e preservada. Core Windows [48534183861](https://github.com/naravena/proyecta/actions/runs/48534183861) PASS y Ensayo/UI/Android ARM64 unsigned [48534183983](https://github.com/naravena/proyecta/actions/runs/48534183983) PASS, integral tras arreglo MSI. Web [48533794918](https://github.com/naravena/proyecta/actions/runs/48533794918) PASS (su código no cambia después). Datos/API [48532519492](https://github.com/naravena/proyecta/actions/runs/48532519492) PASS; backend sin cambios posteriores. Resultados revisados, no CI pendiente para estos cambios.
+- Candidatos locales construidos: NSIS Proyecta_0.1.0_x64-setup.exe 4383296 bytes, MSI Proyecta_0.1.0_x64_en-US.msi 6332416 bytes, PWA ensayo-web.tar.gz 193669 bytes. SHA256SUMS junto a cada grupo bajo target/release/bundle y target/release-candidates. Son candidatos técnicos locales, sin instalación física, Authenticode, hosting ni publicación.
+- Correcciones reales: MSI ahora reutiliza ICO existente; Windows no publica automáticamente por tags; estructura del workflow Android y componentes de toolchain Web corregidos y CI pertinente revisada. Formatos/datos/IDs/firma original preservados, sin migraciones SQL nuevas ni cambios productivos.
+- Documentación actualizada: STATUS, REPO_MAP, TESTING, README, ENSAYO_WEB, DISTRIBUTION y STAGING. Ruta concreta de recuperación de firma original desde caché del repositorio Ensayo documentada, sin acceder/exportar claves ni crear sustitutos.
+- Desarrollo previo F0–F6 no reabierto. Preparación técnica F7 realizada hasta el acceso disponible; NO aceptación completa F7 ni producción validada. Próxima acción del propietario: recuperar firma, habilitar entorno protegido y acceso staging/Turso solo lectura, completar matriz física y autorizar explícitamente cada despliegue/corte/publicación. Plan de rollback y conservación de pendientes en DISTRIBUTION/STAGING; no revocaciones ni migraciones productivas ejecutadas.

@@ -22,6 +22,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: '1.100.1'
+          components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: Pinned official WASM bindings CLI
@@ -36,3 +38,17 @@ jobs:
       - run: bun apps/ensayo/tests/wasm.mjs
       - run: bunx playwright install --with-deps chromium webkit
       - run: bun apps/ensayo/tests/web.mjs
+      - name: Package controlled HTTPS candidate
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C apps/ensayo/web . | gzip -n > ensayo-web.tar.gz
+          sha256sum ensayo-web.tar.gz > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: pwa-candidate-${{ github.sha }}
+          path: |
+            ensayo-web.tar.gz
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

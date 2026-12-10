@@ -13,3 +13,9 @@ Ejecutar pruebas durante cada fase; no esperar F7. Registrar comandos, resultado
 - Medir baseline F0 y F7: CI frío/caliente, arranque, memoria, APK, sincronización, renderizado y estabilidad. No optimizar sin evidencia.
 
 CI selectiva por dependencias transitivas; contratos afectan todos; core afecta consumidores; release firmada por hitos. Publicación solo con checks obligatorios correctos.
+
+## F7
+
+Ensayo sintético cerrado de backup/restauración/upgrade añadido a `bun run test:tools`. Matriz física y staging pendiente en [STAGING](STAGING.md); resultados reales en [STATUS](STATUS.md). No confundir suites de adaptadores/fixtures con interoperabilidad física o Turso remoto.
+
+Cierre H6: 56 Rust + doc-tests, 8 transporte local, 20 datos/contratos, 16 escenarios workerd, fmt/Clippy/TS, WASM y Chromium/WebKit, UI nativa/shared y guards CI/Android PASS. Empaquetado real NSIS/MSI PASS tras declarar ICO existente. CI Core 48534183861, Ensayo/Android 48534183983, Web 48533794918 y datos/API 48532519492 PASS. Pruebas físicas y remotas siguen pendientes; tamaños/alcance en STATUS.

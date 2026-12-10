@@ -24,16 +24,10 @@ Aún faltan la validación manual en el PC de las nuevas funciones, formatos bí
 
 ## Descargar para Windows
 
-Las versiones publicadas estarán en [Releases](https://github.com/naravena/proyecta/releases). Al subir una etiqueta `v*` (por ejemplo, `v0.1.0`), GitHub Actions compilará Proyecta y publicará un instalador `.exe` recomendado y uno `.msi` alternativo. El `.exe` es el instalador de Windows, no una versión portable.
-
-Para publicar una versión, primero sube los cambios a `main` y luego ejecuta:
-
-```powershell
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-La etiqueta debe coincidir con la versión de `apps/desktop/src-tauri/tauri.conf.json`. Cuando termine el workflow, los instaladores aparecerán en **Releases**.
+Las versiones autorizadas estarán en [Releases](https://github.com/naravena/proyecta/releases).
+El workflow manual Windows prepara candidatos EXE/MSI y checksums en Actions;
+crear un tag no publica automáticamente. El EXE es instalador, no portable.
+Seguir [distribución controlada](docs/DISTRIBUTION.md) antes de entregar o publicar.
 
 ## Compilar en Windows
 
@@ -67,3 +61,7 @@ cargo test --workspace
 Las pruebas actuales cubren la división de letras por párrafos, la repetición de canciones en un servicio, la separación entre vista previa y directo, los límites de navegación en directo, la conservación de la diapositiva al activar la pantalla negra, la serialización de servicios y el filtrado de datos privados en la red local.
 
 La prueba de extremo a extremo de la interfaz WebView de escritorio queda pendiente. Consulta el [plan de pruebas mínimas](docs/MINIMUM-TESTS.md).
+
+## Ecosistema y distribución controlada
+
+Desktop, Ensayo Android y PWA comparten dominio Rust. F0–F6 validadas en desarrollo; F7 no acredita producción. [Distribución](docs/DISTRIBUTION.md), [PWA](docs/ENSAYO_WEB.md), [staging y aceptación](docs/STAGING.md), [estado y pruebas](docs/STATUS.md). Candidatos manuales con checksums, sin publicación automática; firma APK original y aceptación física pendientes.
