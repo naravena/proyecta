@@ -510,3 +510,16 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Plan D7 en STAGING: importar las 87 tras aceptación y confirmación de
   destino/roles. Sin datos reales, cambios en proyecta-dev, despliegue de
   producción, compilaciones ni pipelines.
+
+## 2026-12-10 — Android físico vinculado a staging
+
+- Android autorizado por ADB; APK preview reinstalado con adb install -r,
+  versionCode 2001 confirmado. Usuario desbloqueó su almacén local.
+- Vínculo temporal de un uso emitido para Banda sintética y consumido por
+  Nico-Android mediante USB sin mostrar el token; sesión operadora revocada.
+- Android abrió Biblioteca de la iglesia y Actualizar vista mostró Prueba
+  física Proyecta r1 (misma revisión observada en PWA). PASS lectura real
+  Android/PWA desde staging. No se desconectó el teléfono de la red ni se
+  reinició el almacén; pendiente persistencia offline Android, vínculo
+  Desktop y sincronización integral de cambios entre los tres.
+- Sin cambios ejecutables, producción, proyecta-dev ni costes.
