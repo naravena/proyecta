@@ -396,3 +396,33 @@ cooldown, con -Tipo Propietario solo para el equipo del propietario o
 lo pone en el portapapeles sin imprimirlo y revoca la sesión temporal que
 lo emitió. Para otro equipo, usar canal privado y vaciar el portapapeles
 después. No generar vínculos antes de que el dispositivo esté listo.
+
+### Reanudación D5–D6: instalación y aceptación
+
+Desktop 0.1.0 instalado con NSIS (exit 0) en LOCALAPPDATA/Proyecta tras
+respaldar el perfil. Abrió el servicio vacío y mostró 87 canciones locales:
+no son una carga cloud nueva. Control LAN arranca y escucha; /api/state
+sin clave devuelve 403 desde este PC. Falta comprobar desde otro dispositivo
+en la misma Wi‑Fi, con Internet cortado pero Wi‑Fi activo, la Vista de
+escenario (usar su QR, no el de Control) y que preview/directo no se mezclan.
+No cambiar firewall a red pública. Al terminar, Detener servidor LAN.
+
+En PWA desplegada se reanudó login/refuerzo sin 429 y sin alterar límites.
+Una invitación real de staging permitió activar banda e iglesia, descargar
+Prueba física Proyecta y, después de recargar Chromium offline, desbloquear
+el mismo perfil y leer la canción desde caché. Sesiones de prueba revocadas.
+Esto no acredita sincronización con los clientes nativos ni Safari físico.
+
+Android 2001 ya instalado; si ADB indica unauthorized, desbloquear el
+teléfono y aceptar la huella RSA de este PC. En Desktop y Android,
+desbloquear personalmente el almacén local y dejar visible Vincular otro
+perfil o dispositivo. Emitir el enlace privado con Nuevo-Vinculo.ps1 solo
+cuando estén listos; tras vincular, buscar la canción sin banda y probar
+cambios/reconexión. No pegar contraseñas ni enlaces en el chat.
+
+Para D7: no activar producción hasta registrar PASS físico y reconciliar
+pendientes. Confirmar nombres de iglesia/banda, propietario y lista de
+usuarios/roles (hasta 10 simultáneos) antes de emitir invitaciones. El orden
+autorizado será backup del destino, bootstrap, banda, carga verificada de
+87, snapshot desde perfil nuevo y vinculación; mantener rollback al clon
+sin sobrescribir ni modificar proyecta-dev.

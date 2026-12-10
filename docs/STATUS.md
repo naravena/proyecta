@@ -495,3 +495,18 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
   entre las tres apps cuando estén vinculadas.
 - Sin compilaciones, pipelines manuales, carga real, producción ni
   proyecta-dev. Plan de 87 canciones ya preparado y sujeto a aceptación.
+
+## 2026-12-10 — D5–D6: Desktop instalado y PWA autenticada
+
+- Desktop 0.1.0 instalado por NSIS tras respaldo previo, abre y ve 87 canciones
+  locales. Control LAN arrancó; puerto en escucha y acceso local sin clave
+  rechazado con HTTP 403. No se comprobó escenario desde otro equipo ni
+  proyección física sin Internet.
+- Staging: login/refuerzo reanudados respetando rate limit. PWA Chromium real
+  vinculó, sincronizó ámbitos banda/iglesia y conservó perfil y canción tras
+  recargar offline; sesión temporal revocada. Android 2001 ya instalado,
+  ADB exige autorización física al reconectar. Falta vincular Desktop/Android
+  y probar flujo entre los tres clientes y Safari físico.
+- Plan D7 en STAGING: importar las 87 tras aceptación y confirmación de
+  destino/roles. Sin datos reales, cambios en proyecta-dev, despliegue de
+  producción, compilaciones ni pipelines.
