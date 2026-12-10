@@ -20,6 +20,31 @@ fn error(_: rusqlite::Error) -> String {
 }
 
 impl SongbookStore {
+    pub fn save_api_draft(&self, scope: &str, id: Uuid, draft: &Value) -> Result<(), String> {
+        let encoded = draft.to_string();
+        if encoded.len() > 65536 {
+            return Err("Borrador demasiado grande".into());
+        }
+        self.connection.execute("INSERT INTO api_drafts(scope,id,draft) VALUES(?,?,?) ON CONFLICT(scope,id) DO UPDATE SET draft=excluded.draft",params![scope,id.to_string(),encoded]).map_err(error)?;
+        Ok(())
+    }
+    pub fn api_drafts(&self, scope: &str, after: &str) -> Result<Vec<Value>, String> {
+        let mut query = self
+            .connection
+            .prepare("SELECT id,draft FROM api_drafts WHERE scope=? AND id>? ORDER BY id LIMIT 100")
+            .map_err(error)?;
+        let rows = query
+            .query_map([scope, after], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(error)?;
+        rows.map(|row| {
+            let (id, raw) = row.map_err(error)?;
+            let draft: Value = serde_json::from_str(&raw).map_err(|_| "Borrador no válido")?;
+            Ok(serde_json::json!({"id":id,"draft":draft}))
+        })
+        .collect()
+    }
     /// A draft and its exact immutable operation are committed together. Pending
     /// IDs/payloads cannot be replaced after a possibly lost remote response.
     pub fn queue_api(
@@ -71,11 +96,22 @@ impl SongbookStore {
         let mut bytes = 32;
         for row in rows {
             let raw = row.map_err(error)?;
+            let operation: ApiOperation = serde_json::from_str(&raw).map_err(|_| "Cola dañada")?;
+            let exclusive = matches!(
+                operation.action.as_str(),
+                "setlist.publish" | "performance.confirm"
+            );
+            if exclusive && !result.is_empty() {
+                break;
+            }
             if bytes + raw.len() > 16000 {
                 break;
             }
             bytes += raw.len() + 1;
-            result.push(serde_json::from_str(&raw).map_err(|_| "Cola dañada")?);
+            result.push(operation);
+            if exclusive {
+                break;
+            }
         }
         Ok(result)
     }
@@ -534,5 +570,32 @@ mod tests {
                 .unwrap(),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod product_batch_tests {
+    use super::*;
+    #[test]
+    fn publications_and_confirmations_are_sent_alone_and_keep_other_pending_operations() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let make = |action: &str| ApiOperation {
+            id: Uuid::new_v4(),
+            entity_id: Uuid::new_v4(),
+            action: action.into(),
+            base_version: 0,
+            document: serde_json::json!({}),
+        };
+        let first = make("song.propose");
+        let publish = make("setlist.publish");
+        let confirm = make("performance.confirm");
+        for op in [&first, &publish, &confirm] {
+            db.queue_api("scope", op, &serde_json::json!({})).unwrap();
+        }
+        assert_eq!(db.api_pending("scope").unwrap().len(), 1);
+        db.acknowledge_api("scope", &[first]).unwrap();
+        assert_eq!(db.api_pending("scope").unwrap()[0].id, publish.id);
+        db.acknowledge_api("scope", &[publish]).unwrap();
+        assert_eq!(db.api_pending("scope").unwrap()[0].id, confirm.id);
     }
 }

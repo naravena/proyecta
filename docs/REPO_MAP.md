@@ -1,6 +1,11 @@
 # Mapa de repositorio
 
-Estado actual: motor opt-in F4.1–F4.3 en código 2646c24, regresión local completa PASS; cierre F4 pendiente de CI integral Core/Ensayo/Android. Detalles, commits y runs en STATUS. UI/activación de perfiles continúa fuera de alcance (F5).
+Estado actual: F4 cerrada en desarrollo con los tres runs PASS confirmados por el usuario (STATUS). F5.1 Desktop enviada en 477b988 con tres CI PASS; F5.2 Ensayo enviada en 30faaf0; regresión integral local PASS, candidato final 8c1feaf [full-ci]: API PASS sobre árbol backend idéntico, Core/Ensayo/Android en curso; cierre formal pendiente. Los apartados H3 siguientes son históricos.
+
+## H4 — preparación F5.1 (parcial)
+
+- `crates/core-engine/src/publication.rs`: publicación incrustada a ServiceFile independiente; conserva repeticiones y rechaza propuestas/incoherencias. No modifica AppSnapshot ni activa UI/transporte. Adaptador y persistencia de procedencia pendientes.
+- `crates/core-engine/src/rehearsal.rs`: transposición a tonalidad publicada reutiliza el parser y transpose_chart existentes.
 
 ## H3 — recuperación manual del motor
 
@@ -121,3 +126,18 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - En el árbol original de Ensayo: `.github/workflows/android.yml` conserva una clave preview en caché del repositorio; `scripts/configure-android.py` la genera si falta. No son archivos ya importados al monorepo.
 - Identidades comprobadas y sin modificar: Desktop `org.lumenstage.desktop`; Ensayo `es.proyecta.ensayo`, APK preview `es.proyecta.ensayo.preview`.
 - Referencias de respaldo locales: `backup/ecosystem-desktop-20261209`, `backup/ecosystem-ensayo-20261209`; historia original de Ensayo en `refs/remotes/ensayo/main`. No hay todavía merge de esa historia en la rama de integración.
+
+## H4 — F5.1 Desktop
+
+- `crates/songbook-store/src/profiles.rs`: almacén cifrado de perfiles/sesiones y clave local, separado de exportaciones musicales.
+- `crates/songbook-store/src/collaboration.rs`: adaptador nativo reusable, vínculo HTTPS, scopes, ApiSync y acciones de producto; sin Tauri ni lógica musical nueva.
+- `apps/desktop/src-tauri/src/{lib,persistence}.rs`: comandos restringidos a operador, lifecycle y copia publicada/procedencia estable sin tocar directo por sync.
+- `apps/desktop/web/collaboration.js`: diálogo sobre UI existente (perfiles, propuestas, repertorios, pendientes/conflictos y sesiones); `tests/collaboration.mjs` valida flujos/DOM en Chromium.
+- `apps/api/src/resources.ts`, `contracts/openapi.yaml`: GET bandas autorizadas; workflows de validación admiten `feat/ecosystem-*`. Gates/release intactos.
+
+## H4 — F5.2 Ensayo y adaptadores compartidos
+
+- `apps/ensayo/src-tauri/src/lib.rs`: adaptador HTTPS separado, lifecycle común y exclusión de escrituras con transporte heredado; biblioteca anterior intacta.
+- `apps/shared-web/collaboration.js`: fuente UI reusable con invoke inyectado; copias en `apps/{desktop,ensayo}/web/collaboration.js`. `tools/sync-client-assets.mjs` genera/verifica y CI selecciona sus consumidores transitivos.
+- `crates/songbook-store/examples/collaboration_bridge.rs`: bridge sintético offline para prueba UI real de perfiles cifrados/SQLite, tono personal, propuestas y confirmaciones; no tráfico de producción.
+- `collaboration.rs` conserva perfil local al re-vincular, separa servidores en selección esperada y reutiliza transposición Rust para lectura personal/publicada. `api.rs` pagina borradores sin ampliar límites de operación remota. GET bandas añade miembros autorizados mínimos para formularios de participantes.

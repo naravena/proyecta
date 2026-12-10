@@ -564,3 +564,11 @@ html[data-ui-density="compact"] .service-list, html[data-ui-density="compact"] .
   .v0-canvas { min-height: 105px; }
   .v0-control-dock { padding-top: 5px; padding-bottom: 5px; }
 }
+
+.shared-dialog { width: min(860px, 94vw); max-height: 90vh; overflow: auto; border: 1px solid #888; border-radius: 12px; padding: 20px; }
+.shared-dialog section { border-top: 1px solid #bbb; padding: 12px 0; }
+.shared-dialog label { display: block; margin: 8px 0; }
+.shared-dialog input, .shared-dialog select, .shared-dialog textarea { display: block; width: 100%; box-sizing: border-box; padding: 8px; }
+.shared-dialog textarea { min-height: 140px; }
+.shared-dialog button { margin: 4px; }
+.shared-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }

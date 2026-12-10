@@ -1,9 +1,11 @@
 name: Core tests
 on:
   push:
-    branches: [main, feat/ecosystem-integration, feat/ecosystem-h2, feat/ecosystem-h3]
+    branches: [main, 'feat/ecosystem-*']
     paths:
       - 'apps/desktop/**'
+      - 'apps/shared-web/**'
+      - 'tools/sync-client-assets.mjs'
       - 'apps/ensayo/**'
       - 'crates/**'
       - 'contracts/fixtures/**'
@@ -15,6 +17,8 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/**'
+      - 'apps/shared-web/**'
+      - 'tools/sync-client-assets.mjs'
       - 'apps/ensayo/**'
       - 'crates/**'
       - 'contracts/fixtures/**'

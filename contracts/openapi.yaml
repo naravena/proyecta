@@ -772,6 +772,44 @@
             }
           }
         ]
+      },
+      "get": {
+        "operationId": "get_bands",
+        "summary": "List currently authorized bands for the authenticated profile",
+        "x-phase": 3,
+        "responses": {
+          "200": {
+            "description": "Success. Security responses use Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
       }
     },
     "/bands/{bandId}/members": {

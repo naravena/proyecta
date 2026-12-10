@@ -8,7 +8,9 @@
   ],
   "scripts": {
     "test:ensayo": "bun apps/ensayo/tests/smoke.mjs",
-    "test:tools": "bun run --cwd tools/turso test"
+    "test:tools": "bun run --cwd tools/turso test",
+    "sync:clients": "bun tools/sync-client-assets.mjs",
+    "test:clients": "bun tools/sync-client-assets.mjs --check && bun apps/desktop/tests/collaboration.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

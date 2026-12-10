@@ -216,6 +216,27 @@ impl RehearsalLibrary {
     }
 }
 
+/// Transpose a detached published song while preserving its exact target spelling.
+pub fn song_in_key(song: &Song, target: &str) -> Result<Song, String> {
+    if song.key == target {
+        return Ok(song.clone());
+    }
+    let (source_pitch, source_len, _) = note(&song.key).ok_or("Tonalidad original no válida")?;
+    let (target_pitch, target_len, _) = note(target).ok_or("Tonalidad publicada no válida")?;
+    if song.key[source_len..] != target[target_len..] || !valid_suffix(&song.key[source_len..]) {
+        return Err("La tonalidad publicada cambia el modo musical".into());
+    }
+    let offset = (target_pitch - source_pitch).rem_euclid(12);
+    let flats = target.contains(['b', '♭']) || matches!(target, "F" | "Dm" | "Fa" | "Rem");
+    let mut result = song.clone();
+    result.key = target.into();
+    result.chords = transpose_chart(&result.chords, offset, flats);
+    for slide in &mut result.slides {
+        slide.chords_body = transpose_chart(&slide.chords_body, offset, flats);
+    }
+    Ok(result)
+}
+
 fn note(input: &str) -> Option<(i8, usize, bool)> {
     for (name, value) in [
         ("Sol", 7),

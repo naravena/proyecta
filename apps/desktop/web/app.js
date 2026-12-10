@@ -1,3 +1,4 @@
+import { openCollaboration } from './collaboration.js';
 const tauri = window.__TAURI__;
 const invoke = tauri?.core?.invoke;
 const convertFileSrc = tauri?.core?.convertFileSrc;
@@ -309,7 +310,7 @@ function renderOperator() {
   const page = workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBible() : workspace === "reports" ? renderReports() : renderService();
   const active = (name) => workspace === name ? " active" : "";
   app.innerHTML = '<div class="shell v0-shell">' +
-    '<header class="v0-titlebar"><div class="v0-brand"><div class="brand-mark">P</div><strong>Proyecta</strong><span class="v0-title-separator">/</span><span class="v0-document-name">' + esc(state.serviceName || "Servicio") + '</span></div><div class="v0-title-actions"><span class="v0-offline"><i></i> Sin conexión</span><button class="btn" data-action="open-service">Abrir</button><button class="btn primary" data-action="save-service">Guardar</button></div></header>' +
+    '<header class="v0-titlebar"><div class="v0-brand"><div class="brand-mark">P</div><strong>Proyecta</strong><span class="v0-title-separator">/</span><span class="v0-document-name">' + esc(state.serviceName || "Servicio") + '</span></div><div class="v0-title-actions"><button class="btn" data-action="shared-library">Biblioteca compartida</button><button class="btn" data-action="open-service">Abrir</button><button class="btn primary" data-action="save-service">Guardar</button></div></header>' +
     '<div class="v0-workspace"><nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service"><span>▤</span>Servicio</button><button class="v0-nav-item' + active("library") + '" data-action="tab-library"><span>♫</span>Biblioteca <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible"><span>▧</span>Biblia</button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports"><span>▥</span>Informes</button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item" data-action="lan-toggle"><span>⌁</span>Control LAN <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span>Vista de escenario</button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
     '<main class="v0-main"><div class="v0-page ' + (workspace === "service" ? "v0-service-page" : "v0-content-page") + '">' + page + '</div></main>' +
     renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) +
@@ -578,6 +579,7 @@ document.addEventListener("click", async (event) => {
   button.closest("details")?.removeAttribute("open");
   try {
     switch (action) {
+      case 'shared-library': await openCollaboration(invoke, id => call('open_shared_publication', {id})); break;
       case "tab-library": workspace = "library"; render(); break;
       case "tab-service": workspace = "service"; render(); break;
       case "tab-reports": workspace = "reports"; render(); break;
@@ -680,3 +682,19 @@ async function start() {
   }
 }
 start();
+
+if (view === 'operator') {
+  const sharedSignal = request => invoke('shared_action', {request}).catch(() => {});
+  window.addEventListener('online', () => sharedSignal({action:'reconnect'}));
+  document.addEventListener('visibilitychange', () => sharedSignal({action:'foreground',active:!document.hidden}));
+}
+if (view === 'operator') {
+  setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const report = await invoke('shared_action', {request:{action:'status'}});
+      const control = document.querySelector('[data-action="shared-library"]');
+      if (control) control.textContent = report.newPublicationAvailable ? 'Nueva revisión disponible · directo sin cambios' : 'Biblioteca compartida';
+    } catch { /* Local projection never depends on collaboration. */ }
+  }, 30000);
+}

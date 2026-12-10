@@ -11,3 +11,11 @@
 .connections .cloud-option input { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--accent); }
 dialog[data-kind^='conflict'] { margin: auto auto var(--safe-bottom); }
 dialog[data-kind^='conflict'] h2 { min-width: 0; overflow-wrap: anywhere; }
+
+.shared-dialog { width: min(860px, 94vw); max-height: 90vh; overflow: auto; border: 1px solid #888; border-radius: 12px; padding: 20px; }
+.shared-dialog section { border-top: 1px solid #bbb; padding: 12px 0; }
+.shared-dialog label { display: block; margin: 8px 0; }
+.shared-dialog input, .shared-dialog select, .shared-dialog textarea { display: block; width: 100%; box-sizing: border-box; padding: 8px; }
+.shared-dialog textarea { min-height: 140px; }
+.shared-dialog button { margin: 4px; }
+.shared-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -5,6 +5,12 @@ from scope import classify
 
 
 class Validation(unittest.TestCase):
+    def test_shared_clients_validate_both_consumers_without_packaging(self):
+        for path in ['apps/shared-web/collaboration.js','tools/sync-client-assets.mjs','apps/desktop/tests/collaboration.mjs']:
+            result = classify([path], False)
+            self.assertTrue(result['ui'])
+            self.assertFalse(result['android'])
+            self.assertFalse(result['full'])
     def test_only_maven_downloads_retry(self):
         self.assertTrue(transient_download("Could not GET 'https://repo.maven.apache.org/maven2/a.jar'. Received status code 429 from server"))
         for message in ['Compilation failed', 'HTTP 429', "Could not GET 'https://evil.test/a'. Received status code 429", "Could not GET 'https://repo.maven.apache.org/maven2/a.jar'. Received status code 404"]:
