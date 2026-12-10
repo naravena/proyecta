@@ -523,3 +523,20 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
   reinició el almacén; pendiente persistencia offline Android, vínculo
   Desktop y sincronización integral de cambios entre los tres.
 - Sin cambios ejecutables, producción, proyecta-dev ni costes.
+
+## 2026-12-10 — D7 consolidación
+
+- Base: origin/main y feat/ecosystem-integration en 8edf541, ambos ancestros
+  de deployment. PR #1: seis commits divergentes. Ensayo monorepo conserva
+  funciones de la app trasladada (incluidos hook Node y corrección //); se
+  recuperó la ruta LAN del Desktop que faltaba, probada contra importador
+  Android y sanitización. Merge de ascendencia conserva seis commits sin
+  restaurar la estructura ni los workflows obsoletos. Ramas H2–H6, integration
+  y arquitectura ya integradas; las dos v0 divergen, se conservan tal cual.
+- Scripts raíz de dev/build/test, candidatos manuales por producto, series
+  independientes, requisitos y preparación de release/archivo documentados.
+  Bun frozen, bundle API, actionlint, fmt y prueba dirigida LAN PASS. Sin
+  builds completos ni publicación. D7 pendiente de revisión/merge a main.
+- D5–D6 siguen parciales (véase STAGING). NTV.json original inspeccionado
+  aparte: 66 libros, 1040 capítulos, 28760 versículos, Ps.2–150 ausentes
+  conforme a IDs; se conserva Ps.1 sin reinterpretarlo. No redistribuir.

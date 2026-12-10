@@ -15,3 +15,20 @@ assets.sort();
 const hash=createHash('sha256');
 for(const path of assets) {hash.update(path);hash.update(new Uint8Array(await Bun.file(root+'/'+path).arrayBuffer()));}
 await writeFile(root+'/public-assets.js',`self.PUBLIC_CACHE=${JSON.stringify('ensayo-public-'+hash.digest('hex').slice(0,20))};\nself.PUBLIC_ASSETS=${JSON.stringify(assets)};\n`);
+
+if (Bun.argv.includes('--serve')) {
+  const publicPaths = new Set(assets.map(path => path.slice(1)));
+  publicPaths.add('/sw.js');
+  publicPaths.add('/public-assets.js');
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 4173,
+    fetch(request) {
+      const {pathname} = new URL(request.url);
+      const path = pathname === '/' ? '/index.html' : pathname;
+      if (!publicPaths.has(path)) return new Response(null, {status: 404});
+      return new Response(Bun.file(root + path), {headers: {'Cache-Control': 'no-cache'}});
+    },
+  });
+  console.log(server.url.href);
+}

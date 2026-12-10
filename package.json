@@ -7,6 +7,15 @@
     "tools/turso"
   ],
   "scripts": {
+    "dev:desktop": "bun run --cwd apps/desktop tauri dev",
+    "dev:android": "bun run --cwd apps/ensayo tauri android dev",
+    "dev:web": "bun tools/build-ensayo-web.mjs --serve",
+    "build:desktop": "bun run --cwd apps/desktop tauri build --bundles nsis,msi",
+    "build:android": "bun tools/build-android-local.mjs",
+    "build:web": "bun tools/build-ensayo-web.mjs",
+    "build:api": "bun run --cwd apps/api build:supabase",
+    "build:all": "bun run build:desktop && bun run build:android && bun run build:web && bun run build:api",
+    "test": "cargo test --workspace --locked && bun run test:tools && bun run test:ensayo && bun run test:clients && bun run --cwd apps/api test",
     "test:ensayo": "bun apps/ensayo/tests/smoke.mjs",
     "test:tools": "bun run --cwd tools/turso test",
     "sync:clients": "bun tools/sync-client-assets.mjs",

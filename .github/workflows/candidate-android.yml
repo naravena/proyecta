@@ -1,5 +1,10 @@
 name: Android ARM64 candidate (manual, original signature)
 on:
+  workflow_call:
+    inputs:
+      previous_version_code:
+        required: true
+        type: number
   workflow_dispatch:
     inputs:
       previous_version_code:

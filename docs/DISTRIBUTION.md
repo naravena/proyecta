@@ -191,3 +191,33 @@ versionCode 2001, arm64-v8a, certificado original. SHA256 APK:
 El run verificó criptográficamente con apksigner; la comprobación local
 contrastó SHA256, manifest, ABI y certificado inscrito. No se instaló
 en un dispositivo físico ni se publicó un release.
+
+## D7 — versionado, integración y archivo
+
+El punto de entrada manual común es Prepare application candidates, sin
+compilación de productos no seleccionados ni cambios de infraestructura.
+Windows y Android conservan release-candidate; Web no usa recursos de
+producción. El SHA en el nombre del artifact y SHA256SUMS vinculan el binario
+al commit. El Android local es sin firma de distribución y no sirve para
+actualizar una instalación original.
+
+Se mantienen series independientes: Desktop 0.1.0 (desktop-v0.1.0),
+Ensayo Android 0.2.0 (ensayo-v0.2.0) y primera serie Web 0.1.0 (web-v0.1.0).
+Son referencias de versión, no tags creados. Antes de preparar un release,
+alinear versión de package.json, Cargo y Tauri del producto nativo; la
+versión Web es editorial e independiente del hash de caché. versionCode se
+calcula con el máximo instalado + 1 y se verifica en el APK. No reutilizar
+un tag publicado ni bajar versionCode.
+
+Tras aceptación y solo en el SHA validado, preparar un borrador de GitHub
+Release por aplicación, con tag independiente, instalador(es) de ese
+producto, SHA256SUMS, requisitos y rollback. No publicar automáticamente.
+Merge de código a main no es autorización de release, carga o producción.
+
+El repo histórico sigue abierto: su Android automático y los tres jobs
+Turso son referencia, no se vuelven a ejecutar para el monorepo. Antes
+de pedir archivo al propietario: preservar sus commits y documentación,
+mantener backup seguro de la firma y evidencia de recuperación, verificar
+que el workflow usado para transferir dejó cero secretos temporales y que
+los candidatos se generan íntegramente en el monorepo. No deshabilitar,
+borrar ramas ni archivar sin autorización.

@@ -1,6 +1,6 @@
 # Mapa de repositorio
 
-Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
+D7: staging y firma Android establecidos; D5–D6 con aceptación física parcial. Producción sin activar. Ver STATUS y el bloque D7.
 
 
 ## H4 — preparación F5.1 (parcial)
@@ -187,3 +187,18 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - docs/DISTRIBUTION.md y STAGING.md: firma, instalación, transición, rollback y aceptación pendiente.
 
 - H6 cierre: icono bundle Desktop declarado en tauri.conf.json para MSI; NSIS/MSI/PWA construidos localmente. Core/Ensayo-Android/Web/API PASS; evidencia en STATUS. Sin despliegue.
+
+## D7 — consolidación operativa
+
+- integration 8edf541 ya es ancestro de deployment y main; no requiere
+  un merge adicional. D7 conserva trazabilidad de la rama feat/android-songbook
+  y recupera su endpoint LAN /api/songbook; el consumidor Android ya existe.
+- package.json raíz: desarrollo, builds por producto, build:all y pruebas.
+  tools/build-android-local.mjs reutiliza Tauri/configuración sin firma;
+  tools/build-ensayo-web.mjs sirve desarrollo local.
+- .github/workflows/candidates.yml llama los candidatos existentes por
+  selección. Los workflows copiados bajo apps/ensayo/.github no los ejecuta
+  GitHub en el monorepo: son históricos. No archivar ni borrar aún.
+- Estado vigente: firma original y staging confirmados. D5–D6 parciales:
+  Android/PWA verificaron lectura en staging; faltan aceptación física,
+  enlace Desktop y offline/LAN integral. Sin activación productiva.

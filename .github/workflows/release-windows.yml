@@ -2,6 +2,7 @@ name: Windows candidate (manual, no publication)
 
 on:
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 
@@ -26,8 +27,8 @@ jobs:
           workspaces: . -> target
 
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo clippy -p proyecta-desktop --all-targets --locked -- -D warnings
+      - run: cargo test -p proyecta-desktop --locked
 
       - uses: oven-sh/setup-bun@v2
         with:
