@@ -121,3 +121,47 @@ sin cifrar ni salida CI. Entregar el JKS verificado al almacén de secretos del
 entorno release-candidate y después ejecutar el workflow Android ARM64
 existente; verificar el certificado y SHA256 antes de instalar encima.
 No se ha producido APK firmada ni se detectó dispositivo ADB listo.
+
+### Ejecutar la recuperación protegida (requiere al propietario)
+
+La [PR borrador #2](https://github.com/naravena/Proyecta-Ensayo/pull/2) cambia
+solo el workflow manual en el repositorio original. La caché exacta consta
+en main (ID 11668699194); no se ha restaurado todavía. El workflow falla si
+falta la caché o si el certificado difiere, y usa `gh secret set` con stdin
+y cifrado de GitHub para transferir a un destino fijo. No crea artifacts ni
+lee o sustituye un secreto existente.
+
+1. En **naravena/proyecta → Settings → Environments → release-candidate**,
+   añadir **Required reviewers** y limitar ramas de despliegue a la rama
+   candidata autorizada. Activar **Prevent self-review** si hay otro revisor.
+   No crear otro entorno menos protegido. Si ya hay secreto
+   ENSAYO_ORIGINAL_KEYSTORE_BASE64, revisar su procedencia sin sustituirlo.
+2. En **GitHub → Settings personales → Developer settings → Personal access
+   tokens → Fine-grained tokens**, generar un token de la menor duración
+   disponible, limitado **solo a naravena/proyecta**, permiso de repositorio
+   **Environments: Read and write**. No usar un PAT clásico ni una credencial
+   general de la cuenta.
+3. En **naravena/Proyecta-Ensayo → Settings → Environments**, crear
+   **android-signature-recovery**, limitar a **main** con **Required reviewers**
+   (y **Prevent self-review** si existe otro revisor). Añadir allí, como
+   secretos de entorno, **ORIGINAL_STOREPASS** (contraseña original del
+   almacén, no la del PAT) y **PROYECTA_RELEASE_ENV_TOKEN** (el PAT limitado).
+   No introducir valores en el PR, en inputs, en Git ni en el chat.
+4. Revisar la PR #2, marcarla lista y registrar el workflow en main mediante
+   el merge autorizado por el propietario; GitHub requiere que exista en la
+   rama por defecto para Run workflow. Después, en **Actions → Recover original
+   Ensayo Android signature → Run workflow → main**, aprobar solo ese job
+   tras comprobar commit y entorno. Confirmar PASS y que aparece el nombre del
+   secreto de destino, sin inspeccionar el valor. Revocar el PAT de traslado y
+   retirar los dos secretos de recuperación del entorno de origen.
+5. El APK original archivado en el run 48043208513 tiene applicationId
+   es.proyecta.ensayo.preview, arm64-v8a y versionCode **2000**; su certificado
+   extraído coincide con la huella esperada. Con cada dispositivo conectado,
+   consultar `adb shell dumpsys package es.proyecta.ensayo.preview` y comprobar
+   su versionCode. En **naravena/proyecta → Actions → Android ARM64 candidate
+   (manual, original signature) → Run workflow**, seleccionar
+   **feat/ecosystem-deployment** y pasar el **mayor** versionCode de los
+   dispositivos (mínimo 2000). El workflow usa anterior + 1 y verifica firma
+   con apksigner, identificador y código con aapt, ABI ARM64 y SHA256 antes
+   de exponer el APK firmado. Aprobar release-candidate y descargar APK y
+   SHA256SUMS del run exitoso; no publicar release ni desinstalar la anterior.

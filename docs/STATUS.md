@@ -445,3 +445,19 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
   canciones reales. Sin producción, sin tocar proyecta-dev ni publicar
   instaladores. Siguiente: iniciar vínculo propietario al tener equipo,
   conseguir firma original y completar pruebas físicas antes de cargar.
+
+## 2026-12-10 — D4: recuperación Android preparada para aprobación
+
+- Caché original exacta visible en main (11668699194). Repo original:
+  ops/recover-android-signature 69ffe2b, PR borrador #2, solo workflow manual
+  con entorno protegido, fallo en cache miss, huella esperada y transferencia
+  cifrada vía gh secret set a release-candidate. Sin restore, secrets, merge ni
+  dispatch ejecutados; el propietario debe proteger los entornos y registrar
+  el workflow según DISTRIBUTION.
+- Artefacto previo del run 48043208513 comprobado: es.proyecta.ensayo.preview,
+  ARM64, versionCode 2000 y huella de certificado inscrito exacta. Workflow
+  candidato usa máximo instalado + 1, apksigner y aapt, ABI y SHA256. Actionlint
+  PASS en ambos workflows; cinco casos de versionCode PASS. No se generó APK.
+- EXE/MSI existentes y staging siguen válidos. D5–D6 sin cambios: pruebas
+  físicas y aprobación antes de carga real de 87 canciones. No producción,
+  proyecta-dev, costes ni suites repetidas.

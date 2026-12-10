@@ -1,6 +1,11 @@
 name: Android ARM64 candidate (manual, original signature)
 on:
   workflow_dispatch:
+    inputs:
+      previous_version_code:
+        description: Highest versionCode among the APKs being updated (archived preview is 2000)
+        required: true
+        type: number
 permissions:
   contents: read
 jobs:
@@ -32,6 +37,21 @@ jobs:
           key: android-arm64
       - uses: gradle/actions/setup-gradle@v5
       - run: bun install --frozen-lockfile
+      - name: Set an upgrade-safe versionCode
+        env:
+          PREVIOUS_VERSION_CODE: ${{ inputs.previous_version_code }}
+        run: |
+          python - <<'PYCODE'
+          import json, os
+          from pathlib import Path
+          previous = int(os.environ['PREVIOUS_VERSION_CODE'])
+          if not 2000 <= previous < 2100000000:
+              raise SystemExit('Expected an installed versionCode from 2000 to 2099999999.')
+          path = Path(os.environ['RUNNER_TEMP']) / 'ensayo-android-version.json'
+          path.write_text(json.dumps({'bundle': {'android': {'versionCode': previous + 1}}}))
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write(f'ENSAYO_ANDROID_CONFIG={path}\nENSAYO_ANDROID_VERSION_CODE={previous + 1}\n')
+          PYCODE
       - run: bun run --cwd apps/ensayo android:init
       - name: Restore original certificate (never generate)
         env:
@@ -42,19 +62,26 @@ jobs:
           printf '%s' "$ORIGINAL_KEYSTORE" | base64 --decode > "$HOME/.android/proyecta-ensayo-preview.jks"
           chmod 600 "$HOME/.android/proyecta-ensayo-preview.jks"
       - run: python apps/ensayo/scripts/configure-android.py
-      - run: python .github/scripts/retry_maven.py bun run --cwd apps/ensayo android:apk
+      - run: python .github/scripts/retry_maven.py bun run --cwd apps/ensayo android:apk --config "$ENSAYO_ANDROID_CONFIG"
       - name: Verify signature and checksum
         run: |
           python - <<'PYCODE'
           from pathlib import Path
-          import os, subprocess, hashlib
+          import os, re, subprocess, hashlib, zipfile
           apks=list(Path('apps/ensayo/src-tauri/gen/android/app/build/outputs/apk').rglob('*.apk'))
           assert apks
           expected='ec7beffe8f363dd048d0ae2a8d2980d35663d844d16884cf8107e143044e1128'
           sums=[]
           for apk in apks:
-              output=subprocess.check_output([os.environ['ANDROID_HOME']+'/build-tools/36.0.0/apksigner','verify','--print-certs',str(apk)],text=True)
+              build_tools=Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0'
+              output=subprocess.check_output([str(build_tools/'apksigner'),'verify','--print-certs',str(apk)],text=True)
               assert 'Signer #1 certificate SHA-256 digest: '+expected in output
+              badging=subprocess.check_output([str(build_tools/'aapt'),'dump','badging',str(apk)],text=True)
+              package=re.search(r"^package: name='([^']+)' versionCode='([0-9]+)'",badging,re.M)
+              assert package and package.groups()==('es.proyecta.ensayo.preview',os.environ['ENSAYO_ANDROID_VERSION_CODE'])
+              with zipfile.ZipFile(apk) as archive:
+                  abis={name.split('/')[1] for name in archive.namelist() if name.startswith('lib/') and name.endswith('.so')}
+              assert abis=={'arm64-v8a'}
               sums.append(hashlib.sha256(apk.read_bytes()).hexdigest()+'  '+apk.name)
           Path('SHA256SUMS.txt').write_text('\n'.join(sums)+'\n')
           PYCODE
