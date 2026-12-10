@@ -89,6 +89,9 @@ test('workerd: band member collaboration does not grant director, global key, ad
     const member=(await accept(s,await invite(s,a,b))).body;
     const other=(await accept(s,await invite(s,a))).body;
     assert.deepEqual((await s.request('/bands','GET',member.session)).body.bands.map(band=>band.id),[b]);
+    const roster=(await s.request('/bands','GET',member.session)).body.bands[0].members;
+    assert.deepEqual(roster.map(person=>person.userId).sort(),[a.userId,member.userId].sort());
+    for(const person of roster)assert.deepEqual(Object.keys(person).sort(),['displayName','userId']);
     assert.deepEqual((await s.request('/bands','GET',other.session)).body.bands,[]);
     assert.equal((await s.request('/bands','GET',a.session)).body.bands.length,2);
     assert.equal((await s.request('/bands','GET',secret())).status,401);
