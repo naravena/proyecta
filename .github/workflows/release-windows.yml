@@ -8,6 +8,7 @@ permissions:
 jobs:
   release-windows:
     name: Compilar instaladores de Windows
+    environment: release-candidate
     runs-on: windows-latest
     steps:
       - name: Descargar el código

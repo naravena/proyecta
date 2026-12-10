@@ -41,7 +41,7 @@ jobs:
       - name: Package controlled HTTPS candidate
         if: github.event_name == 'workflow_dispatch'
         run: |
-          tar -czf ensayo-web.tar.gz -C apps/ensayo/web .
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C apps/ensayo/web . | gzip -n > ensayo-web.tar.gz
           sha256sum ensayo-web.tar.gz > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'

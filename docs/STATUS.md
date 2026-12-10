@@ -319,3 +319,11 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Local PASS: 56 tests Rust + doc-tests, fmt/Clippy workspace estricto, 20 datos/contratos, 16 escenarios workerd y TS, build API/dry-run (972,57 KiB, gzip 184,86 KiB), WASM paridad 25 transposiciones y Chromium/WebKit. Build WASM release 52,29 s en esta muestra; no benchmark comparable por compilaciones concurrentes. Sin optimización justificada.
 
 - Web 48533092738 falló por ausencia de rustfmt al fijar toolchain explícito (no fallo producto). Añadidos componentes rustfmt/clippy, conservando checks. UI nativa y compartida Rust/SQLite PASS local.
+
+## H6 — candidato de cierre técnico F7 (aceptación externa pendiente)
+
+- Commits publicados por subfase: 18a784c backup; a31391a candidatos/guías; d75d25f estructura Android; e9e40a2 componentes CI. Commit final previsto test(release): validate cross-platform ecosystem and deployment; regresión integral CI solicitada con [full-ci]. Verificar resultados antes de considerar cierre validado.
+- Local PASS: frozen, 56 Rust/doc-tests, fmt/Clippy estrictos, 8 transporte local-tests, 20 datos/contratos, 16 workerd, TS/build/dry-run, paridad WASM, Chromium/WebKit, UI nativa/shared y guards Android/CI. No fallos funcionales reproducidos que requieran rediseño.
+- PWA local target/release-candidates/ensayo-web.tar.gz: 193669 bytes más SHA256SUMS. No alojada. Build Windows EXE/MSI en curso; no se afirma artefacto hasta resultado. Android firmado no producido; CI unsigned no sirve como distribución.
+- F7.1: regresión automatizada realizada; interoperabilidad multidispositivo física, multimedia/monitores/LAN prolongados, upgrades físicos y backup completo PWA pendientes. F7.2: workflows manuales preparados, candidatos no publicados. F7.3: procedimiento preparado, staging/esquema real no ejecutados por falta de acceso objetivo. No declarar F7 completa en aceptación ni producción validada.
+- Propietario: recuperar firma original/certificado, configurar entorno protegido release-candidate y secreto, facilitar acceso solo lectura Turso y recursos/dominios staging, completar dos PC/cuatro Android/iPhone-iPad, aprobar despliegue/corte/publicación por separado. DISTRIBUTION/STAGING contienen instalación, backup, recuperación y rollback. Sin cambios productivos.
