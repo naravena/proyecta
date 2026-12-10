@@ -327,3 +327,9 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - PWA local target/release-candidates/ensayo-web.tar.gz: 193669 bytes más SHA256SUMS. No alojada. Build Windows EXE/MSI en curso; no se afirma artefacto hasta resultado. Android firmado no producido; CI unsigned no sirve como distribución.
 - F7.1: regresión automatizada realizada; interoperabilidad multidispositivo física, multimedia/monitores/LAN prolongados, upgrades físicos y backup completo PWA pendientes. F7.2: workflows manuales preparados, candidatos no publicados. F7.3: procedimiento preparado, staging/esquema real no ejecutados por falta de acceso objetivo. No declarar F7 completa en aceptación ni producción validada.
 - Propietario: recuperar firma original/certificado, configurar entorno protegido release-candidate y secreto, facilitar acceso solo lectura Turso y recursos/dominios staging, completar dos PC/cuatro Android/iPhone-iPad, aprobar despliegue/corte/publicación por separado. DISTRIBUTION/STAGING contienen instalación, backup, recuperación y rollback. Sin cambios productivos.
+
+## H6 — corrección real de empaquetado Windows
+
+- Build real encontró MSI bloqueado: faltaba declarar icono ICO existente. apps/desktop/src-tauri/tauri.conf.json ahora referencia icons/icon.ico; consumidores NSIS/WiX, bundle y ejecutable revisados; sin modificar identificador/versiones/formatos. Validación editor sin errores y build Tauri NSIS+MSI PASS tras corrección.
+- Artefactos locales target/release/bundle: EXE NSIS 4,18 MiB, MSI 6,04 MiB, SHA256SUMS calculados. No instalados, firmados Authenticode ni publicados. PWA tar.gz y checksum en target/release-candidates. Ningún APK firmado generado.
+- Pruebas posteriores de CI requeridas por cambio de destino; marcador integral conserva gates nativos/Android. No repetir backend idéntico ya PASS en 18a784c. Web con componentes corregidos se verifica por su run independiente.
