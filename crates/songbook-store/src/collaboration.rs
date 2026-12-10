@@ -270,6 +270,7 @@ pub enum Command {
         title: String,
         key: String,
         id: Option<Uuid>,
+        original: Option<lumenstage_core::Song>,
     },
     Account {
         id: Uuid,
@@ -388,12 +389,27 @@ pub async fn dispatch(
                     title,
                     key,
                     id,
+                    original,
                 } => {
                     if chart.len() > 15000 {
                         return Err("Canción demasiado grande".into());
                     }
-                    let mut song =
+                    let parsed =
                         lumenstage_core::rehearsal::parse_chordpro(&chart, "propuesta.cho")?;
+                    let mut song = if let Some(mut song) = original {
+                        if id.is_some_and(|id| id != song.id) {
+                            return Err("La edición no corresponde a esta canción".into());
+                        }
+                        song.slides = parsed.slides;
+                        song.chords = if song.chords.is_empty() {
+                            parsed.chords
+                        } else {
+                            chart
+                        };
+                        song
+                    } else {
+                        parsed
+                    };
                     song.title = title;
                     song.key = key;
                     if let Some(id) = id {
@@ -584,5 +600,53 @@ mod tests {
         drop(mutex);
         drop(reopened);
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod editing_metadata_tests {
+    use super::*;
+    #[tokio::test]
+    async fn proposal_edits_preserve_existing_metadata_and_legacy_chart_without_mutating_source() {
+        let mut original = lumenstage_core::rehearsal::parse_chordpro(
+            "{title: Original}\n{key: C}\n[C]Letra",
+            "source.cho",
+        )
+        .unwrap();
+        original.author = "Autor".into();
+        original.artist = "Artista".into();
+        original.bpm = Some(92.0);
+        original.time_signature = "6/8".into();
+        original.notes = "Notas privadas".into();
+        original.source_metadata = Some(json!({"preserve":true}));
+        original.chords = "[C]Letra".into();
+        let source = serde_json::to_value(&original).unwrap();
+        let state = std::sync::Mutex::new(Collaboration::new(std::path::PathBuf::new()));
+        let edited = dispatch(
+            &state,
+            Command::PrepareSong {
+                chart: "[D]Nueva letra".into(),
+                title: "Editada".into(),
+                key: "D".into(),
+                id: Some(original.id),
+                original: Some(original.clone()),
+            },
+        )
+        .await
+        .unwrap();
+        for field in [
+            "id",
+            "author",
+            "artist",
+            "bpm",
+            "timeSignature",
+            "notes",
+            "sourceMetadata",
+        ] {
+            assert_eq!(edited[field], source[field]);
+        }
+        assert_eq!(edited["chords"], "[D]Nueva letra");
+        assert_eq!(edited["title"], "Editada");
+        assert_eq!(serde_json::to_value(original).unwrap(), source);
     }
 }

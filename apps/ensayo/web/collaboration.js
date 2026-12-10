@@ -531,6 +531,7 @@ export async function openCollaboration(invoke, openPublication) {
       editor,
       "Letra y acordes ChordPro",
       saved?.chart ||
+        source?.song.chords ||
         source?.song.slides.map((s) => s.chordsBody || s.body).join("\n\n") ||
         "",
       "textarea",
@@ -586,6 +587,7 @@ export async function openCollaboration(invoke, openPublication) {
         key: key.value,
         chart: chart.value,
         id: original?.id || null,
+        original: original?.song || null,
       });
       await queue(
         "song.propose",
@@ -731,7 +733,7 @@ export async function openCollaboration(invoke, openPublication) {
         targetKey,
         semitones: Number(offset.value),
       });
-      chart.textContent = `${view.key}\n\n${view.slides.map((s) => s.chordsBody || s.body).join("\n\n")}`;
+      chart.textContent = `${view.key}\n\n${view.chords || view.slides.map((s) => s.chordsBody || s.body).join("\n\n")}`;
     };
     offset.onchange = safely(draw);
     await draw();
