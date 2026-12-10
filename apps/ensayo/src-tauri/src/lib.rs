@@ -10,6 +10,7 @@ use std::{net::IpAddr, sync::Mutex, time::Duration};
 use tauri::{Manager, State};
 
 struct MobileStore(Mutex<SongbookStore>, AtomicBool);
+struct SharedStore(Mutex<proyecta_songbook_store::collaboration::Collaboration>);
 struct SyncGuard<'a>(&'a AtomicBool);
 impl Drop for SyncGuard<'_> {
     fn drop(&mut self) {
@@ -172,11 +173,23 @@ fn get_cloud_status(store: State<'_, MobileStore>) -> Result<CloudStatus, String
 #[tauri::command]
 async fn connect_cloud(
     store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
     url: String,
     token: String,
     write_enabled: bool,
 ) -> Result<CloudReport, String> {
     let _guard = start_sync(&store)?;
+    if write_enabled
+        && shared
+            .0
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .has_active()
+    {
+        return Err(
+            "Bloquea primero el perfil HTTPS; los transportes no escriben simultáneamente".into(),
+        );
+    }
     let config = store
         .0
         .lock()
@@ -199,8 +212,23 @@ async fn connect_cloud(
 }
 
 #[tauri::command]
-async fn sync_cloud(store: State<'_, MobileStore>, push: bool) -> Result<CloudReport, String> {
+async fn sync_cloud(
+    store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
+    push: bool,
+) -> Result<CloudReport, String> {
     let _guard = start_sync(&store)?;
+    if push
+        && shared
+            .0
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .has_active()
+    {
+        return Err(
+            "El transporte heredado no puede enviar mientras hay un perfil HTTPS activo".into(),
+        );
+    }
     let config = store
         .0
         .lock()
@@ -342,6 +370,39 @@ async fn download_mobile_songbook(
     import_mobile_songs(store, content, "proyecta.json".into())
 }
 
+#[tauri::command]
+async fn shared_action(
+    window: tauri::WebviewWindow,
+    shared: State<'_, SharedStore>,
+    store: State<'_, MobileStore>,
+    request: proyecta_songbook_store::collaboration::Command,
+) -> Result<serde_json::Value, String> {
+    if window.label() != "main" {
+        return Err("Perfil privado del dispositivo".into());
+    }
+    // Same gate as legacy network requests: activation cannot race an old push.
+    let activation = matches!(
+        &request,
+        proyecta_songbook_store::collaboration::Command::Activate { .. }
+    );
+    let _guard = if activation {
+        Some(start_sync(&store)?)
+    } else {
+        None
+    };
+    if activation
+        && store
+            .0
+            .lock()
+            .map_err(|_| "Biblioteca bloqueada")?
+            .cloud_status()?
+            .write_enabled
+    {
+        return Err("Desactiva explícitamente los envíos Turso heredados antes de abrir un perfil HTTPS. Sus datos y credenciales se conservan".into());
+    }
+    proyecta_songbook_store::collaboration::dispatch(&shared.0, request).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -352,9 +413,10 @@ pub fn run() {
             std::fs::create_dir_all(&directory)?;
             let store = SongbookStore::open(&directory.join("songbook.sqlite3")).map_err(std::io::Error::other)?;
             app.manage(MobileStore(Mutex::new(store),AtomicBool::new(false)));
+            app.manage(SharedStore(Mutex::new(proyecta_songbook_store::collaboration::Collaboration::new(directory))));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_mobile_library, save_mobile_song, delete_mobile_song,
+        .invoke_handler(tauri::generate_handler![shared_action, get_mobile_library, save_mobile_song, delete_mobile_song,
             import_mobile_songs, export_mobile_library, save_mobile_setlist, delete_mobile_setlist,
             mobile_rehearsal_view, download_mobile_songbook, get_cloud_status, connect_cloud, sync_cloud, disconnect_cloud, resolve_cloud_conflict])
         .run(tauri::generate_context!())

@@ -1,3 +1,4 @@
+import { openCollaboration } from './collaboration.js';
 import { state } from './state.js';
 import { invoke, hasTauri } from './commands.js';
 import { loading, message } from './components.js';
@@ -73,6 +74,7 @@ async function addToSetlist(context) {
   showDialog(addToSetlistMarkup(), 'add-to-setlist');
 }
 const actions = {
+  'shared-library': () => openCollaboration(invoke),
   theme() { state.dark = !state.dark; localStorage.setItem('ensayo-dark', state.dark); render(); },
   async 'cloud-sync'() { await syncCloud(true); },
   async 'cloud-pull'() { await syncCloud(false); },
@@ -270,3 +272,7 @@ export function start() {
     if (!document.hidden && !modal.open && !state.reader && state.cloudStatus.configured) syncCloud(false, true);
   }, 30000);
 }
+
+const sharedSignal=request=>invoke('shared_action',{request}).catch(()=>{});
+window.addEventListener('online',()=>sharedSignal({action:'reconnect'}));
+document.addEventListener('visibilitychange',()=>sharedSignal({action:'foreground',active:!document.hidden}));

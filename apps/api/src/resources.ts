@@ -6,10 +6,10 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
   const method=req.method;
   if(path==='/bands' && method==='GET')return write(db,async tx=>{
     const a=await authenticate(tx,hash);
-    return {bands:(await tx.execute(statement(`SELECT b.id,b.name FROM bands b
+    return {bands:(await tx.execute(statement(`SELECT b.id,b.name,(SELECT coalesce(json_group_array(json_object('userId',m.user_id,'displayName',u.display_name)),'[]') FROM band_members m JOIN users u ON u.id=m.user_id JOIN workspace_members w ON w.workspace_id=m.workspace_id AND w.user_id=m.user_id WHERE m.workspace_id=b.workspace_id AND m.band_id=b.id AND m.deleted_at IS NULL AND w.deleted_at IS NULL) AS members FROM bands b
       WHERE b.workspace_id=? AND b.deleted_at IS NULL AND (?='admin' OR EXISTS
         (SELECT 1 FROM band_members m WHERE m.workspace_id=b.workspace_id AND m.band_id=b.id
-          AND m.user_id=? AND m.deleted_at IS NULL)) ORDER BY b.name,b.id`,a.workspace,a.role,a.user))).rows};
+          AND m.user_id=? AND m.deleted_at IS NULL)) ORDER BY b.name,b.id`,a.workspace,a.role,a.user))).rows.map(band=>({...band,members:JSON.parse(String(band.members))}))};
   });
   const simple=(path==='/profile' && ['GET','PATCH'].includes(method)) || (path==='/sessions' && method==='GET') || (path==='/audit' && method==='GET');
   if(simple){

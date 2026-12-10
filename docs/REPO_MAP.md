@@ -1,6 +1,6 @@
 # Mapa de repositorio
 
-Estado actual: F4 cerrada en desarrollo con los tres runs PASS confirmados por el usuario (STATUS). F5.1 iniciada en feat/ecosystem-h4, todavía sin integración funcional; F5.2 no iniciada. Los apartados H3 siguientes son históricos.
+Estado actual: F4 cerrada en desarrollo con los tres runs PASS confirmados por el usuario (STATUS). F5.1 Desktop enviada en 477b988 con tres CI PASS; F5.2 Ensayo implementada y validada localmente, regresión integral F5/CI de cierre pendiente. Los apartados H3 siguientes son históricos.
 
 ## H4 — preparación F5.1 (parcial)
 
@@ -134,3 +134,10 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - `apps/desktop/src-tauri/src/{lib,persistence}.rs`: comandos restringidos a operador, lifecycle y copia publicada/procedencia estable sin tocar directo por sync.
 - `apps/desktop/web/collaboration.js`: diálogo sobre UI existente (perfiles, propuestas, repertorios, pendientes/conflictos y sesiones); `tests/collaboration.mjs` valida flujos/DOM en Chromium.
 - `apps/api/src/resources.ts`, `contracts/openapi.yaml`: GET bandas autorizadas; workflows de validación admiten `feat/ecosystem-*`. Gates/release intactos.
+
+## H4 — F5.2 Ensayo y adaptadores compartidos
+
+- `apps/ensayo/src-tauri/src/lib.rs`: adaptador HTTPS separado, lifecycle común y exclusión de escrituras con transporte heredado; biblioteca anterior intacta.
+- `apps/shared-web/collaboration.js`: fuente UI reusable con invoke inyectado; copias en `apps/{desktop,ensayo}/web/collaboration.js`. `tools/sync-client-assets.mjs` genera/verifica y CI selecciona sus consumidores transitivos.
+- `crates/songbook-store/examples/collaboration_bridge.rs`: bridge sintético offline para prueba UI real de perfiles cifrados/SQLite, tono personal, propuestas y confirmaciones; no tráfico de producción.
+- `collaboration.rs` conserva perfil local al re-vincular, separa servidores en selección esperada y reutiliza transposición Rust para lectura personal/publicada. `api.rs` pagina borradores sin ampliar límites de operación remota. GET bandas añade miembros autorizados mínimos para formularios de participantes.

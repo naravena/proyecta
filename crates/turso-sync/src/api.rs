@@ -152,6 +152,20 @@ impl ApiClient {
     pub async fn sessions(&self) -> Result<Value, ApiFailure> {
         self.request("/sessions", None).await
     }
+    pub async fn invitation(&self, band: Option<Uuid>) -> Result<Value, ApiFailure> {
+        self.request(
+            "/invitations",
+            Some(
+                band.map(|id| serde_json::json!({"bandId":id}))
+                    .unwrap_or_else(|| serde_json::json!({})),
+            ),
+        )
+        .await
+    }
+    pub async fn device_link(&self) -> Result<Value, ApiFailure> {
+        self.request("/devices/link", Some(serde_json::json!({})))
+            .await
+    }
     pub async fn revoke(&self, device: Option<Uuid>) -> Result<Value, ApiFailure> {
         self.request_method(
             &format!(

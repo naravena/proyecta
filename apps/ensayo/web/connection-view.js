@@ -19,7 +19,7 @@ export function connectionStateMarkup() {
 }
 
 export function connectionMarkup() {
-  return `<section class="connections"><h1>Conecta tu cancionero</h1><div id="connection-state">${connectionStateMarkup()}</div>
+  return `<section class="connections"><h1>Conecta tu cancionero</h1><section class="panel"><h2>Perfiles y colaboración HTTPS</h2><p>Biblioteca oficial, propuestas, repertorios y tonos de tu banda. Disponible offline tras sincronizar. El transporte antiguo permanece aislado.</p><button class="button primary" data-action="shared-library">Abrir perfiles y colaboración</button></section><div id="connection-state">${connectionStateMarkup()}</div>
     <section class="panel"><h2>Cancionero compartido · Turso</h2><form id="cloud-form">
     <label for="cloud-url">URL de la base de datos</label><input id="cloud-url" name="url" class="field" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" required value="${esc(state.cloudStatus.url || 'libsql://proyecta-dev-naravena.aws-eu-west-1.turso.io')}" />
     <label for="cloud-token">Token de esta base</label><input id="cloud-token" name="token" class="field" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="${state.cloudStatus.configured ? 'Vacío para mantener el guardado' : 'Pega el token de esta base'}" ${state.cloudStatus.configured ? '' : 'required'} />

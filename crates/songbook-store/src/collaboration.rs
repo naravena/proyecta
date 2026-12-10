@@ -18,6 +18,9 @@ pub struct Collaboration {
     active: Option<(Uuid, Option<Uuid>, String, PathBuf, ApiSyncTask)>,
 }
 impl Collaboration {
+    pub fn has_active(&self) -> bool {
+        self.active.is_some()
+    }
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
@@ -48,14 +51,29 @@ impl Collaboration {
             .cloned()
             .ok_or(LOCKED.into())
     }
-    pub fn add_profile(&mut self, profile: Profile) -> Result<Value, String> {
+    pub fn add_profile(&mut self, mut profile: Profile) -> Result<Value, String> {
         let vault = self.vault.as_mut().ok_or(LOCKED)?;
-        if vault.profiles.iter().any(|p| {
+        if let Some(index) = vault.profiles.iter().position(|p| {
             p.base == profile.base
                 && p.workspace_id == profile.workspace_id
                 && p.user_id == profile.user_id
         }) {
-            return Err("Este perfil ya está vinculado; conserva sus pendientes".into());
+            // Relinking after revocation replaces only the credential, never the
+            // profile UUID, cache, outbox or drafts of the same identity/server.
+            profile.id = vault.profiles[index].id;
+            profile.bands = vault.profiles[index].bands.clone();
+            let previous = std::mem::replace(&mut vault.profiles[index], profile);
+            if let Err(error) = vault.save() {
+                vault.profiles[index] = previous;
+                return Err(error);
+            }
+            if let Some((id, _, _, _, (_, _, task))) = &self.active {
+                if *id == vault.profiles[index].id {
+                    task.abort();
+                    self.active = None;
+                }
+            }
+            return self.status();
         }
         vault.profiles.push(profile);
         if let Err(e) = vault.save() {
@@ -116,7 +134,7 @@ impl Collaboration {
                 Ok(false) => "Esperando sincronización".into(),
                 Err(e) => e,
             };
-            result["active"] = json!({"id":id,"bandId":band,"scope":scope,"connection":state,"stopped":task.is_finished(),"pending":store.api_pending(scope)?});
+            result["active"] = json!({"id":id,"bandId":band,"scope":format!("{id}:{scope}"),"connection":state,"stopped":task.is_finished(),"pending":store.api_pending(scope)?});
         }
         Ok(result)
     }
@@ -188,6 +206,9 @@ pub async fn link_profile(
     })
 }
 
+fn default_foreground() -> bool {
+    true
+}
 #[derive(serde::Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Command {
@@ -205,6 +226,8 @@ pub enum Command {
     Activate {
         id: Uuid,
         band: Option<Uuid>,
+        #[serde(default = "default_foreground")]
+        foreground: bool,
     },
     Documents {
         kind: String,
@@ -229,10 +252,19 @@ pub enum Command {
         id: Uuid,
     },
     SaveDraft {
+        scope: String,
         id: Uuid,
         draft: Value,
     },
-    Drafts,
+    Drafts {
+        after: String,
+    },
+    PersonalView {
+        song: lumenstage_core::Song,
+        semitones: i8,
+        #[serde(rename = "targetKey")]
+        target_key: Option<String>,
+    },
     PrepareSong {
         chart: String,
         title: String,
@@ -247,6 +279,8 @@ pub enum Command {
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum AccountCommand {
+    Invitation { band: Option<Uuid> },
+    DeviceLink,
     Reinforce { password: String },
     Sessions,
     Revoke { device: Option<Uuid> },
@@ -267,6 +301,8 @@ pub async fn dispatch(
             let client = ApiClient::new(&profile.base, profile.session.clone())
                 .map_err(|_| "Sesión no válida")?;
             let result = match operation {
+                AccountCommand::Invitation { band } => client.invitation(band).await,
+                AccountCommand::DeviceLink => client.device_link().await,
                 AccountCommand::Reinforce { password } => client.reinforce(password).await,
                 AccountCommand::Sessions => client.sessions().await,
                 AccountCommand::Revoke { device } => client.revoke(device).await,
@@ -332,14 +368,19 @@ pub async fn dispatch(
                     state.status()
                 }
                 Command::Status => state.status(),
-                Command::SaveDraft { id, draft } => {
-                    let (_, _, scope, path, _) = state.active.as_ref().ok_or(LOCKED)?;
-                    SongbookStore::open(path)?.save_api_draft(scope, id, &draft)?;
+                Command::SaveDraft { scope, id, draft } => {
+                    let (_, _, current_scope, path, _) = state.active.as_ref().ok_or(LOCKED)?;
+                    if scope
+                        != format!("{}:{current_scope}", state.active.as_ref().ok_or(LOCKED)?.0)
+                    {
+                        return Err("El perfil o banda cambió; no se guardó en otro ámbito".into());
+                    }
+                    SongbookStore::open(path)?.save_api_draft(current_scope, id, &draft)?;
                     Ok(Value::Null)
                 }
-                Command::Drafts => {
+                Command::Drafts { after } => {
                     let (_, _, scope, path, _) = state.active.as_ref().ok_or(LOCKED)?;
-                    serde_json::to_value(SongbookStore::open(path)?.api_drafts(scope)?)
+                    serde_json::to_value(SongbookStore::open(path)?.api_drafts(scope, &after)?)
                         .map_err(|_| "Borradores no disponibles".into())
                 }
                 Command::PrepareSong {
@@ -363,7 +404,29 @@ pub async fn dispatch(
                         .map_err(|_| "Canción no válida")?;
                     Ok(value)
                 }
-                Command::Activate { id, band } => state.activate(id, band),
+                Command::PersonalView {
+                    song,
+                    semitones,
+                    target_key,
+                } => {
+                    let song = if let Some(target) = target_key {
+                        lumenstage_core::rehearsal::song_in_key(&song, &target)?
+                    } else {
+                        song
+                    };
+                    let id = song.id;
+                    let library = lumenstage_core::rehearsal::RehearsalLibrary {
+                        songs: vec![song],
+                        setlists: vec![],
+                    };
+                    serde_json::to_value(library.rehearsal_view(id, semitones)?)
+                        .map_err(|_| "Lectura no disponible".into())
+                }
+                Command::Activate {
+                    id,
+                    band,
+                    foreground,
+                } => state.activate_foreground(id, band, foreground),
                 Command::Documents { kind, after } => {
                     serde_json::to_value(state.documents(&kind, &after)?)
                         .map_err(|_| "Documentos no disponibles".into())
@@ -373,7 +436,13 @@ pub async fn dispatch(
                     operation,
                     draft,
                 } => {
-                    if state.active.as_ref().map(|a| &a.2) != Some(&scope) {
+                    if state
+                        .active
+                        .as_ref()
+                        .map(|a| format!("{}:{}", a.0, a.2))
+                        .as_ref()
+                        != Some(&scope)
+                    {
                         return Err(
                             "El perfil o banda cambió; conserva el borrador original".into()
                         );
@@ -387,7 +456,13 @@ pub async fn dispatch(
                     replacement,
                     draft,
                 } => {
-                    if state.active.as_ref().map(|a| &a.2) != Some(&scope) {
+                    if state
+                        .active
+                        .as_ref()
+                        .map(|a| format!("{}:{}", a.0, a.2))
+                        .as_ref()
+                        != Some(&scope)
+                    {
                         return Err("El perfil o banda cambió".into());
                     }
                     state.resolve(id, replacement.as_ref().map(|op| (op, &draft)))?;
@@ -433,7 +508,10 @@ mod tests {
             state.add_profile(profile).unwrap();
         }
         state.activate_foreground(ids[0], None, false).unwrap();
-        let first_scope = state.active.as_ref().unwrap().2.clone();
+        let first_scope = state.status().unwrap()["active"]["scope"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let op = ApiOperation {
             id: Uuid::new_v4(),
             entity_id: Uuid::new_v4(),
@@ -475,6 +553,32 @@ mod tests {
             1
         );
         assert_eq!(reopened.documents("song", "").unwrap().len(), 0);
+        let old_scope = reopened.status().unwrap()["active"]["scope"].clone();
+        let mut other_server = reopened.profile(ids[0]).unwrap();
+        other_server.id = Uuid::new_v4();
+        other_server.base = "https://other.invalid/v1".into();
+        let other_id = other_server.id;
+        reopened.add_profile(other_server).unwrap();
+        reopened.activate_foreground(other_id, None, false).unwrap();
+        assert_ne!(reopened.status().unwrap()["active"]["scope"], old_scope);
+        assert!(reopened.status().unwrap()["active"]["pending"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        reopened.activate_foreground(ids[0], None, false).unwrap();
+        let mut relinked = reopened.profile(ids[0]).unwrap();
+        relinked.id = Uuid::new_v4();
+        relinked.session = "b".repeat(64);
+        reopened.add_profile(relinked).unwrap();
+        assert_eq!(reopened.profile(ids[0]).unwrap().session, "b".repeat(64));
+        reopened.activate_foreground(ids[0], None, false).unwrap();
+        assert_eq!(
+            reopened.status().unwrap()["active"]["pending"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
         reopened.lock();
         tokio::task::yield_now().await;
         drop(mutex);

@@ -4,6 +4,8 @@ on:
     branches: [main, 'feat/ecosystem-*']
     paths:
       - 'apps/desktop/**'
+      - 'apps/shared-web/**'
+      - 'tools/sync-client-assets.mjs'
       - 'apps/ensayo/**'
       - 'crates/**'
       - 'contracts/fixtures/**'
@@ -15,6 +17,8 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/**'
+      - 'apps/shared-web/**'
+      - 'tools/sync-client-assets.mjs'
       - 'apps/ensayo/**'
       - 'crates/**'
       - 'contracts/fixtures/**'

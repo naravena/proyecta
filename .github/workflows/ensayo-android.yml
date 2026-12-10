@@ -4,6 +4,8 @@ on:
     branches: [main, 'feat/ecosystem-*']
     paths:
       - 'apps/desktop/**'
+      - 'apps/shared-web/**'
+      - 'tools/sync-client-assets.mjs'
       - 'apps/ensayo/**'
       - 'crates/**'
       - 'contracts/fixtures/**'
@@ -15,6 +17,8 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/**'
+      - 'apps/shared-web/**'
+      - 'tools/sync-client-assets.mjs'
       - 'apps/ensayo/**'
       - 'crates/**'
       - 'contracts/fixtures/**'
@@ -57,7 +61,7 @@ jobs:
       # Separate invocations: libsql local-tests and rusqlite must not be linked together.
       - run: cargo test -p proyecta-turso-sync --features local-tests --lib --locked
       - if: needs.scope.outputs.ui == 'true'
-        run: cargo build -p proyecta-songbook-store --example browser_bridge --locked
+        run: cargo build -p proyecta-songbook-store --examples --locked
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
@@ -69,6 +73,8 @@ jobs:
         run: bunx playwright install --with-deps chromium
       - if: needs.scope.outputs.ui == 'true'
         run: bun run test:ensayo
+      - if: needs.scope.outputs.ui == 'true'
+        run: bun run test:clients
   android:
     needs: scope
     if: needs.scope.outputs.android == 'true'

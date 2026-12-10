@@ -22,19 +22,19 @@ fn error(_: rusqlite::Error) -> String {
 impl SongbookStore {
     pub fn save_api_draft(&self, scope: &str, id: Uuid, draft: &Value) -> Result<(), String> {
         let encoded = draft.to_string();
-        if encoded.len() > 15000 {
+        if encoded.len() > 65536 {
             return Err("Borrador demasiado grande".into());
         }
         self.connection.execute("INSERT INTO api_drafts(scope,id,draft) VALUES(?,?,?) ON CONFLICT(scope,id) DO UPDATE SET draft=excluded.draft",params![scope,id.to_string(),encoded]).map_err(error)?;
         Ok(())
     }
-    pub fn api_drafts(&self, scope: &str) -> Result<Vec<Value>, String> {
+    pub fn api_drafts(&self, scope: &str, after: &str) -> Result<Vec<Value>, String> {
         let mut query = self
             .connection
-            .prepare("SELECT id,draft FROM api_drafts WHERE scope=? ORDER BY id LIMIT 100")
+            .prepare("SELECT id,draft FROM api_drafts WHERE scope=? AND id>? ORDER BY id LIMIT 100")
             .map_err(error)?;
         let rows = query
-            .query_map([scope], |r| {
+            .query_map([scope, after], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
             })
             .map_err(error)?;
