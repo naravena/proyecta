@@ -65,15 +65,16 @@ for(const engine of [chromium,webkit]) {
     await page.reload();
     await page.evaluate(async()=>{await (await import('/adapters/collaboration.js')).dispatch({action:'unlock',phrase:'clave-local-de-prueba'});});
     const user=crypto.randomUUID(),workspace=crypto.randomUUID(),band=crypto.randomUUID();
+    const otherUser=crypto.randomUUID(),otherWorkspace=crypto.randomUUID();
     const session='a'.repeat(64), received=new Map();let rejectWrite=false,revoked=false,loseAck=false,pushes=0;
     await context.route('https://sync.example/v1/**',async route=>{
       const request=route.request(),url=new URL(request.url());
       const headers={'Access-Control-Allow-Origin':server.url.origin,'Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS'};
       if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
       let body={},status=200;
-      if(url.pathname.endsWith('/invitations/accept'))body={userId:user,workspaceId:workspace,session};
+      if(url.pathname.endsWith('/invitations/accept'))body=request.postDataJSON().token==='second' ? {userId:otherUser,workspaceId:otherWorkspace,session:'b'.repeat(64)} : {userId:user,workspaceId:workspace,session};
       else if(revoked)status=401;
-      else if(url.pathname.endsWith('/profile'))body={userId:user,workspaceId:workspace};
+      else if(url.pathname.endsWith('/profile'))body=request.headers().authorization===`Bearer ${'b'.repeat(64)}` ? {userId:otherUser,workspaceId:otherWorkspace} : {userId:user,workspaceId:workspace};
       else if(url.pathname.endsWith('/bands'))body={bands:[{id:band,name:'Banda'}]};
       else if(url.pathname.endsWith('/operations')){
         pushes++;
@@ -106,6 +107,12 @@ for(const engine of [chromium,webkit]) {
     assert.equal(await page.evaluate(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'status'})).active.pending.length),1);
     await page.evaluate(async ({id,band})=>{const {dispatch}=await import('/adapters/collaboration.js');await dispatch({action:'activate',id,band});},{id:profileId,band});
     assert.equal(await page.evaluate(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'status'})).active.pending.length),0);
+    assert.equal(await page.evaluate(async()=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      const state=await dispatch({action:'link',base:'https://sync.example/v1',token:'second',name:'Otra iglesia',label:'Browser'});
+      const id=state.profiles.find(p=>p.displayName==='Otra iglesia').id;
+      return (await dispatch({action:'activate',id,band:null})).active.pending.length;
+    }),0);
     await page.evaluate(async id=>{const {dispatch}=await import('/adapters/collaboration.js');await dispatch({action:'activate',id,band:null});},profileId);
     await page.waitForTimeout(150);
     rejectWrite=false;
