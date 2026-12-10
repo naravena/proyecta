@@ -251,3 +251,10 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Última consulta única: [Core 48443723771](https://github.com/naravena/proyecta/actions/runs/48443723771) y [Ensayo/Android 48443723763](https://github.com/naravena/proyecta/actions/runs/48443723763) en curso con `[full-ci]`. No se atribuye PASS anticipado. API [48443322499](https://github.com/naravena/proyecta/actions/runs/48443322499) PASS: diff vacío de todo el backend/contratos/datos/Bun lock respecto a ese candidato.
 - F5.1/F5.2 implementadas y enviadas; cierre formal F5 pendiente exclusivamente de revisar estos controles, más puertas externas de distribución ya documentadas. No se repiten suites ni se hace polling. Este commit documental no cambia el árbol ejecutable ni exige otra compilación.
 - Cambios Desktop generados preexistentes excluidos de todos los commits. Próxima acción: consultar resultados de esos runs, examinar solo logs fallidos y corregir si corresponde; no iniciar F6 ni activar producción.
+
+## H5 — F5 cerrada en integración; inicio F6
+
+- HEAD de partida `de0eea0`, rama `feat/ecosystem-h5`; `4c8e916` ancestro verificado.
+- CI de integración consultada: Core 48445936368, API 48445936079 y Ensayo/Android 48445935957: todos sus jobs PASS. Sustituye el estado histórico pendiente/cancelado de H4; no se repiten pruebas F5.
+- F0–F5 implementadas y validadas en desarrollo. Firma original/actualización APK física, staging, Turso real e iPhone/Safari físico son pendientes de distribución, no bloquean F6 local. No producción ni F7.
+- Inicio F6.1: instalar target WASM y Bun 1.4.5 oficial en temporal; reutilizar core y UI. Cambios Desktop generados preexistentes excluidos.

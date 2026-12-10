@@ -141,3 +141,10 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - `apps/shared-web/collaboration.js`: fuente UI reusable con invoke inyectado; copias en `apps/{desktop,ensayo}/web/collaboration.js`. `tools/sync-client-assets.mjs` genera/verifica y CI selecciona sus consumidores transitivos.
 - `crates/songbook-store/examples/collaboration_bridge.rs`: bridge sintético offline para prueba UI real de perfiles cifrados/SQLite, tono personal, propuestas y confirmaciones; no tráfico de producción.
 - `collaboration.rs` conserva perfil local al re-vincular, separa servidores en selección esperada y reutiliza transposición Rust para lectura personal/publicada. `api.rs` pagina borradores sin ampliar límites de operación remota. GET bandas añade miembros autorizados mínimos para formularios de participantes.
+
+## H5 — F5 cerrada en integración; inicio F6
+
+- HEAD de partida `de0eea0`, rama `feat/ecosystem-h5`; `4c8e916` ancestro verificado.
+- CI de integración consultada: Core 48445936368, API 48445936079 y Ensayo/Android 48445935957: todos sus jobs PASS. Sustituye el estado histórico pendiente/cancelado de H4; no se repiten pruebas F5.
+- F0–F5 implementadas y validadas en desarrollo. Firma original/actualización APK física, staging, Turso real e iPhone/Safari físico son pendientes de distribución, no bloquean F6 local. No producción ni F7.
+- Inicio F6.1: instalar target WASM y Bun 1.4.5 oficial en temporal; reutilizar core y UI. Cambios Desktop generados preexistentes excluidos.

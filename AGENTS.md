@@ -24,3 +24,11 @@
 - Caveman: respuestas, informes y comentarios concisos sin reducir claridad del código. Búsquedas, diffs y lecturas acotados; no volcar logs ni repetir auditorías cerradas.
 - RTK manual para Cargo si está disponible; conservar exit code y diagnóstico original. Graphify solo si rg y REPO_MAP no bastan. Sin instalaciones globales ni proxies.
 - CI pertinente por dependencias transitivas; no empaquetar APK/EXE para backend/documentación. Regresión completa al cerrar F4, integrar o publicar (antes si cambia el destino). No duplicar suites equivalentes; cancelar runs obsoletos. Estado resumido y logs solo de fallos, sin polling repetitivo. Tras pruebas locales y push se puede avanzar registrando CI pendiente; revisar todos los resultados antes del cierre. Mantener gates obligatorios de integración/publicación.
+
+## Continuidad de fases
+
+- Antes de iniciar una fase, contrastar STATUS con HEAD, ascendencia y resultados reales de CI.
+- Si la documentación está desactualizada, corregirla y continuar. No repetir fases cerradas.
+- Distinguir bloqueos de desarrollo de bloqueos de distribución.
+- Un target, dependencia o herramienta de desarrollo ausente no constituye un bloqueo por sí mismo: comprobar requisitos e instalar localmente lo imprescindible desde fuentes oficiales, sin modificaciones globales innecesarias.
+- Registrar avances mediante commits recuperables. No detenerse tras completar una preparación aislada.
