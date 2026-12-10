@@ -1,6 +1,11 @@
 # Mapa de repositorio
 
-Estado actual: motor opt-in F4.1–F4.3 en código 2646c24, regresión local completa PASS; cierre F4 pendiente de CI integral Core/Ensayo/Android. Detalles, commits y runs en STATUS. UI/activación de perfiles continúa fuera de alcance (F5).
+Estado actual: F4 cerrada en desarrollo con los tres runs PASS confirmados por el usuario (STATUS). F5.1 iniciada en feat/ecosystem-h4, todavía sin integración funcional; F5.2 no iniciada. Los apartados H3 siguientes son históricos.
+
+## H4 — preparación F5.1 (parcial)
+
+- `crates/core-engine/src/publication.rs`: publicación incrustada a ServiceFile independiente; conserva repeticiones y rechaza propuestas/incoherencias. No modifica AppSnapshot ni activa UI/transporte. Adaptador y persistencia de procedencia pendientes.
+- `crates/core-engine/src/rehearsal.rs`: transposición a tonalidad publicada reutiliza el parser y transpose_chart existentes.
 
 ## H3 — recuperación manual del motor
 

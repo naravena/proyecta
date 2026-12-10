@@ -1,3 +1,4 @@
+pub mod publication;
 pub mod rehearsal;
 
 use serde::{Deserialize, Serialize};

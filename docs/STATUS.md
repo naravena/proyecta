@@ -5,9 +5,17 @@ F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
 Hallazgos: falta rehearsal.rs en main Desktop; Desktop JSON, Ensayo SQLite; sync solo canciones, token Turso local y actor dispositivo, repertorios solo locales aunque tablas existen; web depende de Tauri; LAN HTTP y QR existentes.
 Puertas externas de despliegue/distribución: esquema real Turso, firma APK, compatibilidad WASM, mediciones cloud Workers/Turso y Safari físico. Reglas de autoaprobación/arreglos/permisos/purga ratificadas en arquitectura 1.1. No secretos en documentación.
-Siguiente acción H3: validar regresión integral/CI del candidato F4 sin activar clientes nuevos; puertas externas de despliegue pendientes. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
+F4 cerrada en desarrollo por confirmación del usuario: Core 48428624898, Ensayo/Android 48428624960 y API 48429017357 PASS. Siguiente acción H4: F5.1 Desktop y después F5.2; sin cutover ni despliegue. Recuperación de clave APK y validación WASM siguen como pendientes de distribución/web del hilo 1; los registros de ese hilo se conservan debajo.
 Al cerrar fase: fecha/fase, archivos, pruebas y resultados reales, bloqueos, commit, siguiente acción.
 
+## 2026-12-10 — H4: cierre documental F4 e inicio F5.1
+
+- Rama exclusiva `feat/ecosystem-h4`; `167e91d` ancestro de HEAD comprobado. Dos esquemas generados Desktop preexistentes preservados y excluidos.
+- Cierre F4 confirmado por el usuario: [Core 48428624898](https://github.com/naravena/proyecta/actions/runs/48428624898), [Ensayo/Android 48428624960](https://github.com/naravena/proyecta/actions/runs/48428624960) y [API 48429017357](https://github.com/naravena/proyecta/actions/runs/48429017357) PASS. No se repiten sus pruebas. Los registros H3 posteriores son históricos.
+- F5.1 en curso, NO completa. Preparada conversión Rust desacoplada `PublishedSetlist::service_file`: música incrustada, orden/repeticiones, revisión/identidad coherentes, transposición reutilizada, sin notas privadas ni mutación del snapshot activo. Archivos: `crates/core-engine/src/{publication,rehearsal,lib}.rs`. Todavía no conectada a Desktop ni a su UI; conservar publicación como procedencia es obligación pendiente del adaptador.
+- Validación dirigida de esta pieza: 2 pruebas PASS, Clippy core all-targets estricto PASS, fmt PASS y cargo check Desktop/Ensayo Windows PASS. Primera aserción ChordPro corregida para comprobar acordes por diapositiva. No es regresión integral F5 ni prueba Android física.
+- Pendiente F5.1: perfiles/vinculación/sesiones y almacén seguro, ApiSync/lifecycle, selector banda/repertorio, persistencia de publicación, UI/operaciones y conflictos, validación cruzada. F5.2 no iniciada por secuencia obligatoria. No hay bloqueo técnico demostrado; es trabajo pendiente, no cierre.
+- Sin cutover, credenciales nuevas, cambios de producción, firma ni publicación. Firma APK original sigue pendiente de disponibilidad para validación de actualización real. Siguiente paso: integrar perfiles seguros y ApiSync en Desktop antes de iniciar Android. No usar mensajes de commit de subfase completa para esta preparación parcial.
 ## 2026-12-10 — Resultado final local del código 2646c24; CI pendiente
 
 - Código publicado exclusivamente en feat/ecosystem-h3: 4097e69 (eficiencia/CI/retry Maven), a305d2c (HTTPS/contratos/cola/cursor/snapshot), 6078573 (cancionero), 632e05c (repertorios/eventos/historial), 0200048 (lifecycle), 2646c24 (recuperación manual). Ningún merge/force push/producción ni revocación.
