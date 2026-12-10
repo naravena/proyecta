@@ -81,6 +81,7 @@ async function cycle() {
       for (const row of page.documents) if (typeof row.entityType !== 'string' || typeof row.document?.id !== 'string') throw new Error('Documento no válido');
       await update(current.scope,value=>{
         value ||= fresh();
+        if (value.cursor !== position.cursor || value.snapshot !== position.snapshot) throw new Error('Otra pestaña avanzó la sincronización; se reintentará sin descartar datos');
         const target = position.snapshot ? value.staging : value.documents;
         for (const row of page.documents) target[`${row.entityType}:${row.document.id}`] = row;
         if (position.snapshot && page.complete) {value.documents=value.staging;value.staging={};}

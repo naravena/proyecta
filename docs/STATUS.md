@@ -280,3 +280,9 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Pruebas SW y fixtures de transporte separadas: Playwright no intercepta peticiones controladas por SW; unregister únicamente en test tras verificar offline/update, no en producto. Primera prueba diagnosticó DNS WebKit por esa limitación; corregido harness, sin relajar HTTPS/CORS de producto.
 - Sin cambios de backend/contratos/producción ni F7. Firma APK, Safari/iPhone/iPad y LAN físicos, instalación física, staging CORS/API real y multidispositivo físico son puertas pendientes de distribución. No declarar esas pruebas realizadas. Guía: docs/ENSAYO_WEB.md, decisión aplicada en ADR-007.
 - Desarrollo implementado; cierre condicionado a comprobar CI final. Siguiente: push de candidato y consulta resumida de runs; logs solo ante fallos. Cambios Desktop generados preexistentes excluidos.
+
+## H5 — Robustez final web
+
+- Revisión dirigida: commit de página sync rechaza cursores avanzados por otra pestaña; vault cifra con revisión optimista para no sobrescribir perfiles de otra pestaña. Preferencias visuales opcionales toleran localStorage bloqueado, sin almacenar credenciales.
+- Chromium/WebKit PASS tras cambios: preferencias bloqueadas, abort transaccional simulado conserva cola, reapertura/offline/update, fixtures de sync y vault. UI nativa/shared Rust-SQLite PASS sobre candidato anterior; cambio posterior de preferencias mantiene comportamiento y se comprueba por la suite nativa correspondiente en CI. Workspace 56 PASS; no repetición del backend F5 intacto.
+- Candidato anterior a51aad2: Ensayo 48515534784 PASS; Core 48515534342 y Web 48515534895 en curso en consulta única. El push de corrección mantiene pendiente comprobar el nuevo candidato final; no se atribuye PASS anticipado.

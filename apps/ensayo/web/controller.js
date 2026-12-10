@@ -1,6 +1,6 @@
 import { openCollaboration } from './collaboration.js';
-import { state } from './state.js';
-import { invoke, hasTauri } from './commands.js';
+import { state, preference } from './state.js';
+import { invoke } from './commands.js';
 import { loading, message } from './components.js';
 import { shell } from './shell.js';
 import { notify, showActivity, applyTheme, showDialog, closeDialog, confirmDelete } from './feedback.js';
@@ -75,7 +75,7 @@ async function addToSetlist(context) {
 }
 const actions = {
   'shared-library': () => openCollaboration(invoke),
-  theme() { state.dark = !state.dark; localStorage.setItem('ensayo-dark', state.dark); render(); },
+  theme() { state.dark = !state.dark; preference.set('ensayo-dark', state.dark); render(); },
   async 'cloud-sync'() { await syncCloud(true); },
   async 'cloud-pull'() { await syncCloud(false); },
   'cloud-disconnect': () => disconnectCloud(render),
@@ -96,8 +96,8 @@ const actions = {
   'transpose-up'() { transposeTo(state.reader.semitones + 1); },
   'reset-key'() { transposeTo(0); },
   chords() { state.showChords = !state.showChords; renderReader(); },
-  'font-down'() { state.fontSize = Math.max(16,state.fontSize-2); localStorage.setItem('ensayo-font',state.fontSize); applyTheme(); renderReader(); },
-  'font-up'() { state.fontSize = Math.min(34,state.fontSize+2); localStorage.setItem('ensayo-font',state.fontSize); applyTheme(); renderReader(); },
+  'font-down'() { state.fontSize = Math.max(16,state.fontSize-2); preference.set('ensayo-font',state.fontSize); applyTheme(); renderReader(); },
+  'font-up'() { state.fontSize = Math.min(34,state.fontSize+2); preference.set('ensayo-font',state.fontSize); applyTheme(); renderReader(); },
   import: importPanel, export: () => exportPanel(),
   async demo() { const result = await mutate('import_mobile_songs',{filename:'ejemplo.cho',content:'{title: Una luz en el camino}\n{artist: Ejemplo de Proyecta}\n{key: C}\n{tempo: 84}\n{time: 4/4}\n{start_of_verse: Verso 1}\n[C]Una luz en el [Am]camino,\n[F]una voz para [G]seguir.\n{end_of_verse}\n\n{start_of_chorus}\n[F]Hoy volvemos a can[C]tar,\n[Am]juntos al cami[G]nar.\n{end_of_chorus}'}); if (result) { render(); notify('Canción de ejemplo añadida.'); } },
   'delete-song': () => deleteSong(state.reader?.id),

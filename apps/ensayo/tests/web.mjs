@@ -18,6 +18,7 @@ for(const engine of [chromium,webkit]) {
   const browser=await engine.launch();
   try {
     const context=await browser.newContext({viewport:{width:390,height:844}});
+    await context.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Storage blocked','SecurityError');}}));
     let page=await context.newPage();
     const errors=[];page.on('pageerror',error=>errors.push(String(error)));
     await page.goto(server.url.href);
@@ -52,6 +53,11 @@ for(const engine of [chromium,webkit]) {
     await page.close();page=await context.newPage();
     await page.goto(server.url.href);await page.evaluate(()=>navigator.serviceWorker.ready);
     assert.equal(await page.evaluate(async()=>(await (await import('/adapters/storage.js')).read('update-canary')).pending[0].id),queued);
+    assert.equal(await page.evaluate(async()=>{
+      const store=await import('/adapters/storage.js');
+      try {await store.update('update-canary',value=>{value.pending=[];throw new DOMException('Simulated quota','QuotaExceededError');});} catch {}
+      return (await store.read('update-canary')).pending.length;
+    }),1);
     // Playwright routing cannot intercept requests owned by a Service Worker.
     // Offline startup was verified above; transport fixtures use a worker-free page.
     await context.route('**/pwa.js',route=>route.fulfill({contentType:'text/javascript',body:''}));
