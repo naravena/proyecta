@@ -1,0 +1,5 @@
+project_id = "proyecta-ecosystem"
+
+[functions.proyecta]
+# The API's opaque Bearer is verified by Proyecta, not by Supabase Auth.
+verify_jwt = false

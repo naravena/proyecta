@@ -1,0 +1,213 @@
+[
+  {
+    "name": "minimal",
+    "valid": true,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": ""
+    }
+  },
+  {
+    "name": "blank title",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "  ",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": ""
+    }
+  },
+  {
+    "name": "empty slides",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [],
+      "chords": ""
+    }
+  },
+  {
+    "name": "blank text",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "  ",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": ""
+    }
+  },
+  {
+    "name": "zero bpm",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": "",
+      "bpm": 0
+    }
+  },
+  {
+    "name": "nil id",
+    "valid": false,
+    "song": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": ""
+    }
+  },
+  {
+    "name": "unknown property",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": "",
+      "actor": "injected"
+    }
+  },
+  {
+    "name": "duplicate slide",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": ""
+    }
+  },
+  {
+    "name": "null label",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": null,
+          "chordsBody": ""
+        }
+      ],
+      "chords": ""
+    }
+  },
+  {
+    "name": "wrong source",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Synthetic",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": "",
+      "sourceId": 3
+    }
+  },
+  {
+    "name": "long title",
+    "valid": false,
+    "song": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "author": "Author",
+      "slides": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "body": "Text",
+          "imagePath": null,
+          "label": "",
+          "chordsBody": ""
+        }
+      ],
+      "chords": ""
+    }
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "formatVersion": 1,
+  "songs": [
+    {
+      "artist": "MAJO SOLIS",
+      "author": "",
+      "bpm": null,
+      "chords": "",
+      "id": "97464eaf-03d8-59e3-bef6-00ae2261ae68",
+      "key": "B",
+      "notes": "",
+      "slides": [
+        {
+          "body": " Al mirarte a Ti\n Nada me abrumara\n Quiero verte, conocer Tu voluntad",
+          "chordsBody": "//      B \n Al mirarte a Ti\n//           F# \n Nada me abrumara\n//        E        G#m           F# \n Quiero verte, conocer Tu voluntad",
+          "id": "eff82039-5994-5fa5-9f47-c783d14d72ef",
+          "imagePath": null,
+          "label": "Verso 1"
+        }
+      ],
+      "sourceFormat": "songbook-json",
+      "sourceId": "1723329278735",
+      "sourceMetadata": null,
+      "timeSignature": "",
+      "title": "AL MIRARTE A TÍ"
+    }
+  ]
+}

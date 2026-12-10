@@ -1,0 +1,29 @@
+name: Prepare application candidates (no publication)
+on:
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Product to build
+        type: choice
+        required: true
+        options: [desktop, android, web, all]
+      previous_version_code:
+        description: Required for Android; highest installed versionCode
+        type: number
+        default: 0
+permissions:
+  contents: read
+jobs:
+  desktop:
+    if: inputs.product == 'desktop' || inputs.product == 'all'
+    uses: ./.github/workflows/release-windows.yml
+  android:
+    if: inputs.product == 'android' || inputs.product == 'all'
+    uses: ./.github/workflows/candidate-android.yml
+    with:
+      previous_version_code: ${{ inputs.previous_version_code }}
+  web:
+    if: inputs.product == 'web' || inputs.product == 'all'
+    uses: ./.github/workflows/web.yml
+    with:
+      candidate: true

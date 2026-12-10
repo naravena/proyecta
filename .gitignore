@@ -1,4 +1,7 @@
 /target
+/apps/ensayo/web/wasm/
+/apps/ensayo/web/public-assets.js
+/apps/ensayo/web/icon.png
 /.cargo-home
 /apps/desktop/node_modules
 /apps/desktop/dist
@@ -11,3 +14,18 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+node_modules/
+/apps/ensayo/src-tauri/gen/
+*.jks
+*.keystore
+__pycache__/
+/tools/turso/*.db
+/tools/turso/*.db-*
+
+/apps/api/dist/
+/apps/api/.wrangler/
+/apps/api/.wrangler-bundle/
+/apps/api/.dev.vars*
+/supabase/.temp/
+/supabase/functions/proyecta/api.generated.js

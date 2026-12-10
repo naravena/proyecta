@@ -1,0 +1,11 @@
+@import url('./tokens.css');
+@import url('./components.css');
+@import url('./screens.css');
+@import url('./layout.css');
+@import url('./catalog.css');
+@import url('./reader.css');
+@import url('./setlists.css');
+@import url('./connections.css');
+body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+#pwa-update { position:fixed; bottom:env(safe-area-inset-bottom,0); left:0; right:0; z-index:100; padding:1rem; background:#fff8ff; color:#241d29; border-top:2px solid currentColor; }
+@media (display-mode:standalone) { body { padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); } }

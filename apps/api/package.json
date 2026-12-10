@@ -1,0 +1,25 @@
+{
+  "name": "proyecta-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun tests/run.mjs",
+    "check": "tsc --noEmit",
+    "build": "bun build src/index.ts --target node --outdir dist",
+    "build:supabase": "esbuild src/index.ts --bundle --platform=browser --format=esm --external:node:crypto --outfile=../../supabase/functions/proyecta/api.generated.js",
+    "check:bundle": "wrangler deploy --env staging --dry-run --outdir .wrangler-bundle"
+  },
+  "dependencies": {
+    "@libsql/client": "0.18.0",
+    "@noble/hashes": "2.5.0",
+    "@simplewebauthn/server": "14.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261208.1",
+    "@types/bun": "1.4.5",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261207.1",
+    "typescript": "7.0.2",
+    "wrangler": "4.172.1"
+  }
+}

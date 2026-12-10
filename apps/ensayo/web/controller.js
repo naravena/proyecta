@@ -1,0 +1,274 @@
+import { openCollaboration } from './collaboration.js';
+import { state, preference } from './state.js';
+import { invoke } from './commands.js';
+import { loading, message } from './components.js';
+import { shell } from './shell.js';
+import { notify, showActivity, applyTheme, showDialog, closeDialog, confirmDelete } from './feedback.js';
+import { navigate, openReader, goBack, installNavigation } from './navigation.js';
+import { syncCloud as synchronize, connectCloud, disconnectCloud, downloadSongs, reviewConflict, chooseConflict, resolveConflict, updateConnectionUI } from './connections.js';
+import { screenMarkup } from './screens.js';
+import { setlistEditorMarkup, addToSetlistMarkup, newOccurrence, moveOccurrence } from './setlists.js';
+import { readerMarkup } from './reader.js';
+import { songById, songList, songActionsMarkup } from './catalog.js';
+import { songEditorMarkup, songDraft, validateSongForm } from './song-form.js';
+import { importPanel, exportPanel, saveExport, importSelectedFile } from './song-files.js';
+const root = document.querySelector('#app');
+const modal = document.querySelector('#modal');
+
+async function refreshCloudStatus() { state.cloudStatus = await invoke('get_cloud_status'); }
+
+function syncCloud(push=false, quiet=false) { return synchronize(push, quiet, render); }
+
+function setlistEditor(setlist = null) {
+  state.editingSetlist = setlist ? structuredClone(setlist) : { id: crypto.randomUUID(), name: '', date: '', entries: [] };
+  drawSetlistEditor();
+}
+
+function captureSetlist() { const form = document.querySelector('#setlist-form'); if (form && state.editingSetlist) { state.editingSetlist.name = form.elements.name.value; state.editingSetlist.date = form.elements.date.value; } }
+
+const songWrites = new Set(['save_mobile_song', 'delete_mobile_song', 'download_mobile_songbook']);
+async function mutate(command, args) {
+  if (state.busy) return null;
+  state.busy = true;
+  showActivity('Procesando cambios…');
+  try {
+    const result = await invoke(command, args);
+    state.library = result.library || result;
+    state.libraryRevision++;
+    state.mutationWarning = '';
+    try { await refreshCloudStatus(); }
+    catch { state.mutationWarning = 'No se pudo consultar el estado de sincronización; el guardado local está confirmado.'; }
+    if (state.cloudStatus.configured && state.cloudStatus.writeEnabled && songWrites.has(command)) {
+      setTimeout(() => syncCloud(true, true), 300);
+    }
+    return result;
+  } finally { state.busy = false; showActivity(); }
+}
+
+function savedMessage(id = null) {
+  if (state.cloudStatus.conflicts.some(conflict => conflict.id === id)) {
+    return 'Guardado localmente; revisa el conflicto de esta canción en Conectar antes de enviarla.';
+  }
+  const location = state.cloudStatus.configured && state.cloudStatus.writeEnabled
+    ? 'Guardado localmente; envío pendiente de sincronización.' : 'Guardado en este dispositivo.';
+  return `${location}${state.mutationWarning ? ' ' + state.mutationWarning : ''}`;
+}
+function deleteSong(id) {
+  if (!songById(id)) throw new Error('La canción ya no está disponible.');
+  state.selectedSongId = id;
+  confirmDelete('Eliminar canción', state.cloudStatus.configured && state.cloudStatus.writeEnabled
+    ? 'Se quitará de este dispositivo y de sus repertorios. La eliminación quedará pendiente de envío al grupo; un conflicto requiere revisión.'
+    : 'Se quitará de este dispositivo y de sus apariciones en repertorios. Las demás canciones se conservan.', 'confirm-delete-song');
+}
+function editSong(id) {
+  const song = songById(id);
+  if (!song) throw new Error('La canción ya no está disponible.');
+  songEditor(song);
+}
+async function addToSetlist(context) {
+  if (!context || !songById(context.id)) throw new Error('La canción ya no está disponible.');
+  const expectedReader = state.reader;
+  const view = await invoke('mobile_rehearsal_view', { id: context.id, semitones: context.semitones });
+  if (state.reader !== expectedReader) return;
+  state.addToSetlist = { songId: context.id, semitones: context.semitones, readingKey: view.key, preferredSetlistId: context.setlistId };
+  showDialog(addToSetlistMarkup(), 'add-to-setlist');
+}
+const actions = {
+  'shared-library': () => openCollaboration(invoke),
+  theme() { state.dark = !state.dark; preference.set('ensayo-dark', state.dark); render(); },
+  async 'cloud-sync'() { await syncCloud(true); },
+  async 'cloud-pull'() { await syncCloud(false); },
+  'cloud-disconnect': () => disconnectCloud(render),
+  'choose-local': () => chooseConflict(true),
+  'choose-remote': () => chooseConflict(false),
+  'confirm-conflict': () => resolveConflict(render),
+  'new-song': () => songEditor(), 'edit-song': () => editSong(state.reader?.id),
+  'edit-selected-song': () => editSong(state.selectedSongId),
+  'export-selected-song': () => exportPanel(state.selectedSongId),
+  'delete-selected-song': () => deleteSong(state.selectedSongId),
+  'save-export': saveExport,
+  'choose-import'() { const input = document.querySelector('#import-file'); input.value = ''; input.click(); },
+  'all-songs'() { state.inSetlistsOnly = false; render(); },
+  'setlist-songs'() { state.inSetlistsOnly = true; render(); },
+  close: closeDialog,
+  back() { goBack(render); },
+  'transpose-down'() { transposeTo(state.reader.semitones - 1); },
+  'transpose-up'() { transposeTo(state.reader.semitones + 1); },
+  'reset-key'() { transposeTo(0); },
+  chords() { state.showChords = !state.showChords; renderReader(); },
+  'font-down'() { state.fontSize = Math.max(16,state.fontSize-2); preference.set('ensayo-font',state.fontSize); applyTheme(); renderReader(); },
+  'font-up'() { state.fontSize = Math.min(34,state.fontSize+2); preference.set('ensayo-font',state.fontSize); applyTheme(); renderReader(); },
+  import: importPanel, export: () => exportPanel(),
+  async demo() { const result = await mutate('import_mobile_songs',{filename:'ejemplo.cho',content:'{title: Una luz en el camino}\n{artist: Ejemplo de Proyecta}\n{key: C}\n{tempo: 84}\n{time: 4/4}\n{start_of_verse: Verso 1}\n[C]Una luz en el [Am]camino,\n[F]una voz para [G]seguir.\n{end_of_verse}\n\n{start_of_chorus}\n[F]Hoy volvemos a can[C]tar,\n[Am]juntos al cami[G]nar.\n{end_of_chorus}'}); if (result) { render(); notify('Canción de ejemplo añadida.'); } },
+  'delete-song': () => deleteSong(state.reader?.id),
+  async 'confirm-delete-song'() {
+    const id = state.selectedSongId;
+    if (await mutate('delete_mobile_song', { id })) {
+      closeDialog();
+      if (state.reader?.id === id) state.reader = null;
+      render();
+      notify(savedMessage(id).replace('Guardado', 'Eliminación guardada'));
+    }
+  },
+  'new-setlist': () => setlistEditor(),
+  'edit-setlist-again': () => drawSetlistEditor(),
+  'add-to-setlist': () => addToSetlist(state.reader),
+  'add-selected-to-setlist': () => addToSetlist({id:state.selectedSongId,semitones:0}),
+  'delete-setlist'() { captureSetlist(); confirmDelete('Eliminar repertorio','Se elimina solo este repertorio y sus apariciones. Las canciones seguirán en tu cancionero.','confirm-delete-setlist','edit-setlist-again'); },
+  async 'confirm-delete-setlist'() { if (await mutate('delete_mobile_setlist',{id:state.editingSetlist.id})) { closeDialog(); render(); notify('Repertorio eliminado.'); } },
+  async 'save-key'() { const setlist = structuredClone(state.library.setlists.find(item=>item.id===state.reader.setlistId)); const entry=setlist?.entries.find(item=>item.id===state.reader.entryId); if (!entry) return; entry.semitones=state.reader.semitones; if (await mutate('save_mobile_setlist',{setlist})) { renderReader(); notify('Tono guardado solo en este repertorio.'); } },
+  'previous-song': () => moveSong(-1), 'next-song': () => moveSong(1),
+  download: () => downloadSongs(render),
+};
+function moveSong(delta) { const setlist=state.library.setlists.find(item=>item.id===state.reader.setlistId); const index=setlist?.entries.findIndex(entry=>entry.id===state.reader.entryId); const entry=setlist?.entries[index+delta]; if (entry) { state.reader={id:entry.songId,semitones:entry.semitones,setlistId:setlist.id,entryId:entry.id}; window.scrollTo(0,0); render(); } }
+document.addEventListener('click', async event => {
+  const target=event.target.closest('button'); if (!target || target.disabled || state.busy || state.pendingAction || state.submitting || state.filePending) return;
+  state.pendingAction = target.dataset.action || target.dataset.resolveId || 'navigation';
+  try {
+    if (target.dataset.reviewConflict) { if (!state.syncing) reviewConflict(target.dataset.reviewConflict); return; }
+    if (target.dataset.action && actions[target.dataset.action]) { target.disabled=true; try { await actions[target.dataset.action](); } finally { target.disabled=false; } }
+    else if (target.dataset.tab) navigate(target.dataset.tab, render);
+    else if (target.dataset.songMenu) {
+      state.selectedSongId = target.dataset.songMenu;
+      showDialog(songActionsMarkup(state.selectedSongId), 'song-actions');
+    }
+    else if (target.dataset.readerEntry) {
+      const setlist = state.library.setlists.find(item => item.id === state.reader?.setlistId);
+      const entry = setlist?.entries.find(item => item.id === target.dataset.readerEntry);
+      if (entry && songById(entry.songId)) {
+        state.reader = {id:entry.songId, semitones:entry.semitones, setlistId:setlist.id, entryId:entry.id};
+        window.scrollTo(0,0); render();
+      }
+    }
+    else if (target.dataset.song) openSong(target.dataset.song);
+    else if (target.dataset.setlist) setlistEditor(state.library.setlists.find(item=>item.id===target.dataset.setlist));
+    else if (target.dataset.move !== undefined) {
+      captureSetlist(); moveOccurrence(target.dataset.move, Number(target.dataset.delta)); drawSetlistEditor();
+      modal.querySelector(`[data-move="${target.dataset.move}"][data-delta="${target.dataset.delta}"]`)?.focus();
+    }
+    else if (target.dataset.remove !== undefined) {
+      captureSetlist();
+      const index = state.editingSetlist.entries.findIndex(entry => entry.id === target.dataset.remove);
+      if (index >= 0) state.editingSetlist.entries.splice(index, 1);
+      drawSetlistEditor();
+    }
+    else if (target.dataset.readEntry) { captureSetlist(); if (!state.editingSetlist.name.trim()) { document.querySelector('#form-error').textContent='Escribe un nombre antes de abrir el repertorio.'; return; } const entry=state.editingSetlist.entries.find(item=>item.id===target.dataset.readEntry); if (await mutate('save_mobile_setlist',{setlist:state.editingSetlist})) { closeDialog(); openSong(entry.songId,{setlistId:state.editingSetlist.id,entryId:entry.id,semitones:entry.semitones}); } }
+  } catch(error) { const alert = modal.querySelector('#form-error'); if (alert) { alert.textContent = String(error); alert.focus(); } else notify(String(error)); }
+  finally { state.pendingAction = null; }
+});
+document.addEventListener('input',event=>{ if(event.target.id==='search') { state.query=event.target.value; document.querySelector('#song-list').innerHTML=songList(); } });
+document.addEventListener('change',event=>{ if (event.target.id === 'import-file') importSelectedFile(event.target.files[0], { mutate, render, savedMessage }); if(event.target.id==='add-to-set' && event.target.value) { captureSetlist(); state.editingSetlist.entries.push(newOccurrence(event.target.value)); drawSetlistEditor(); } });
+document.addEventListener('submit',async event=>{
+  const formId = event.target.getAttribute('id');
+  if (!['song-form','setlist-form','cloud-form','add-to-setlist-form'].includes(formId)) return;
+  event.preventDefault(); if(state.busy || state.submitting) return;
+  const submit=event.target.querySelector('[type=submit]'); if (!submit) return;
+  state.submitting = formId;
+  submit.disabled=true;
+  const submitLabel = submit.textContent;
+  if (formId === 'song-form') submit.textContent = 'Guardando…';
+  event.target.setAttribute('aria-busy', 'true');
+  try {
+    let result;
+    if (formId === 'cloud-form') { await connectCloud(event.target, render); return; }
+    if(formId==='song-form') {
+      if (!validateSongForm(event.target)) return;
+      event.target.querySelector('#form-error').textContent = '';
+      result = await mutate('save_mobile_song', {
+        draft: songDraft(event.target, state.editingSongId), baseCloudVersion: state.editingCloudVersion,
+      });
+    }
+    else if (formId === 'add-to-setlist-form') {
+      const data = new FormData(event.target);
+      const current = state.library.setlists.find(item => item.id === data.get('setlistId'));
+      if (!current) throw new Error('El repertorio ya no está disponible. Cierra el panel y elige otro.');
+      if (!songById(state.addToSetlist.songId)) throw new Error('La canción ya no está disponible.');
+      const setlist = structuredClone(current);
+      setlist.entries.push(newOccurrence(state.addToSetlist.songId, data.get('keepTransport') === 'on' ? state.addToSetlist.semitones : 0));
+      result = await mutate('save_mobile_setlist', {setlist});
+    }
+    else { captureSetlist(); result=await mutate('save_mobile_setlist',{setlist:state.editingSetlist}); }
+    if(result) {
+      state.submitting = null;
+      closeDialog(); render(); notify(formId === 'song-form' ? savedMessage(state.editingSongId) : formId === 'add-to-setlist-form' ? 'Nueva aparición añadida. Guardada solo en este dispositivo; no se sincroniza.' : 'Repertorio guardado solo en este dispositivo; no se sincroniza.');
+    }
+  } catch(error) { const alert=event.target.querySelector('#form-error'); if(alert) { alert.textContent=String(error); alert.focus(); } if(formId==='cloud-form')notify(String(error)); }
+  finally {
+    state.submitting = null;
+    submit.disabled=false;
+    submit.textContent = submitLabel;
+    event.target.setAttribute('aria-busy', 'false');
+  }
+});
+
+function transposeTo(semitones) {
+  state.reader = { ...state.reader, semitones: Math.max(-12, Math.min(12, semitones)) };
+  renderReader();
+}
+function readPosition() {
+  return { y: window.scrollY, charts: [...document.querySelectorAll('.reader .chart')].map(chart => chart.scrollLeft) };
+}
+function restorePosition(position) {
+  window.scrollTo(0, position.y);
+  document.querySelectorAll('.reader .chart').forEach((chart, index) => { chart.scrollLeft = position.charts[index] || 0; });
+}
+document.addEventListener('dialog-closed', () => {
+  if (state.readerReturn && state.reader?.id === state.readerReturn.id && state.reader?.entryId === state.readerReturn.entryId) {
+    restorePosition(state.readerReturn.position);
+    renderReader();
+  }
+  state.readerReturn = null;
+});
+function render() {
+  applyTheme();
+  state.readerRequest++;
+  if (state.reader) { renderReader(); return; }
+  root.innerHTML = screenMarkup();
+  updateConnectionUI();
+}
+async function renderReader() {
+  const context = state.reader;
+  const request = ++state.readerRequest;
+  const position = readPosition();
+  const focusAction = document.activeElement?.dataset.action;
+  if (!songById(context.id)) { state.reader = null; render(); return; }
+  try {
+    const song = await invoke('mobile_rehearsal_view', { id: context.id, semitones: context.semitones });
+    if (state.reader !== context || request !== state.readerRequest) return;
+    root.innerHTML = shell(readerMarkup(song, context), { reading: true });
+    restorePosition(position);
+    if (!modal.open && focusAction) root.querySelector(`[data-action="${focusAction}"]`)?.focus({preventScroll:true});
+  } catch (error) { if (state.reader === context && request === state.readerRequest) notify(String(error)); }
+}
+function songEditor(song = null) {
+  state.readerRequest++;
+  state.readerReturn = state.reader ? { id: state.reader.id, entryId: state.reader.entryId, position: readPosition() } : null;
+  state.editingSongId = song?.id ?? null;
+  state.editingCloudVersion = song ? (state.cloudStatus.versions?.[song.id] ?? 0) : null;
+  showDialog(songEditorMarkup(song), 'song');
+}
+function drawSetlistEditor() { showDialog(setlistEditorMarkup(), 'setlist'); }
+function openSong(id, context = {}) { openReader(id, context, render); }
+
+export function start() {
+  root.innerHTML = loading('Abriendo tu cancionero…');
+  installNavigation(render);
+  applyTheme();
+  Promise.all([invoke('get_mobile_library'), invoke('get_cloud_status')])
+    .then(([data, status]) => {
+      state.library = data;
+      state.cloudStatus = status;
+      render();
+      if (state.cloudStatus.configured) setTimeout(() => syncCloud(false, true), 0);
+    })
+    .catch(error => {
+      root.innerHTML = message('No se pudo abrir el cancionero', String(error) + '. Cierra y vuelve a abrir la aplicación; conserva sus datos para recuperarlos.');
+    });
+  setInterval(() => {
+    if (!document.hidden && !modal.open && !state.reader && state.cloudStatus.configured) syncCloud(false, true);
+  }, 30000);
+}
+
+const sharedSignal=request=>invoke('shared_action',{request}).catch(()=>{});
+window.addEventListener('online',()=>sharedSignal({action:'reconnect'}));
+document.addEventListener('visibilitychange',()=>sharedSignal({action:'foreground',active:!document.hidden}));

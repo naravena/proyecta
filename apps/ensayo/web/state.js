@@ -1,0 +1,33 @@
+// Presentation only. Songs and business rules remain in Rust.
+export const preference = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key,value) { try { localStorage.setItem(key,value); } catch { /* Optional display preference only. */ } },
+};
+export const state = {
+  library: { songs: [], setlists: [] },
+  tab: 'library',
+  query: '',
+  reader: null,
+  readerRequest: 0,
+  readerReturn: null,
+  busy: false,
+  cloudStatus: {configured:false,url:'',workspaceId:'',writeEnabled:false,pending:0,conflicts:[],versions:{}},
+  syncing: false,
+  editingCloudVersion: null,
+  fontSize: Math.min(34, Math.max(16, Number(preference.get('ensayo-font')) || 22)),
+  dark: preference.get('ensayo-dark') === 'true',
+  showChords: true,
+  editingSetlist: null,
+  addToSetlist: null,
+  dialog: null,
+  pendingAction: null,
+  submitting: null,
+  inSetlistsOnly: false,
+  selectedSongId: null,
+  editingSongId: null,
+  exportSongId: null,
+  filePending: false,
+  mutationWarning: '',
+  libraryRevision: 0,
+  connection: { request: 0, operation: '', error: '', notice: '', lanError: '', lanNotice: '', conflict: null, keepLocal: null },
+};

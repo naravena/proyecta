@@ -1,0 +1,42 @@
+name: Data and API validation (no deploy)
+on:
+  push:
+    branches: [main, 'feat/ecosystem-*']
+    paths: ['database/**', 'tools/turso/**', 'contracts/**', 'apps/api/**', 'package.json', 'bun.lock', '.github/workflows/api.yml']
+  pull_request:
+    paths: ['database/**', 'tools/turso/**', 'contracts/**', 'apps/api/**', 'package.json', 'bun.lock', '.github/workflows/api.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: data-api-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  data-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run test:tools
+  worker:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd apps/api check
+      - run: bun run --cwd apps/api build
+      - run: bun run --cwd apps/api test
+      - name: Validate Wrangler bundle without deployment
+        run: bun run --cwd apps/api check:bundle
+        env:
+          WRANGLER_SEND_METRICS: 'false'

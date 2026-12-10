@@ -1,0 +1,23 @@
+[package]
+name = "proyecta-turso-sync"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+
+[features]
+local-tests = ["libsql/core"]
+
+[dependencies]
+lumenstage-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+libsql = { version = "0.10", default-features = false, features = ["remote", "tls"] }
+sha2 = "0.11"
+hyper-rustls = { version = "0.25", default-features = false, features = ["http1", "webpki-tokio", "tls12", "ring"] }
+
+hyper = { version = "0.14", features = ["client", "http1", "tcp", "stream"] }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

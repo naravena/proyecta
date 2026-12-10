@@ -1,0 +1,46 @@
+.catalog { padding-bottom: 6rem; }
+.catalog h1 { font-weight: var(--weight-medium); margin-bottom: var(--space-5); }
+.catalog-actions { margin-top: var(--space-5); }
+.catalog-count { font-size: var(--type-label); color: var(--muted); margin: var(--space-5) 0 var(--space-3); }
+.filter-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.filter-chips button { min-height: var(--control-min); border: 1px solid var(--border); border-radius: var(--radius-small); padding: var(--space-2) var(--space-4); background: transparent; color: var(--text); font-size: var(--type-label); }
+.filter-chips [aria-pressed='true'] { background: var(--soft); color: var(--color-on-primary-container); border-color: transparent; }
+.catalog .song-list { gap: var(--space-1); }
+.song-row { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
+.catalog .song-card { flex: 1; min-width: 0; border: 0; border-radius: var(--radius-small); padding: var(--space-3) var(--space-1); min-height: 5rem; background: transparent; }
+.catalog .song-info strong { font-size: var(--type-body); font-weight: var(--weight-medium); }
+.catalog .song-info>span { font-size: var(--type-label-small); }
+.catalog .key-badge { border: 0; background: var(--soft); color: var(--color-on-primary-container); border-radius: var(--radius-small); padding: var(--space-2); font-weight: var(--weight-medium); }
+.song-menu { background: var(--accent); color: var(--color-on-primary); border: 0; }
+.create-song { position: fixed; bottom: calc(var(--nav-height) + var(--safe-bottom) + var(--space-4)); right: calc(var(--safe-right) + var(--space-4)); z-index: 4; box-shadow: var(--elevation-2); border-radius: var(--radius-medium); }
+body:has(#toast.visible) .create-song { bottom: calc(var(--nav-height) + var(--safe-bottom) + 6rem); }
+.sheet-actions { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); }
+dialog:is([data-kind='import'],[data-kind='export'],[data-kind='song-actions'],[data-kind='confirm']) {
+  margin: auto auto var(--safe-bottom); border-radius: var(--radius-large) var(--radius-large) 0 0;
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-4));
+}
+dialog:is([data-kind='import'],[data-kind='export'],[data-kind='song-actions'],[data-kind='confirm'])::before {
+  content: ''; display: block; width: 2rem; height: .25rem; border-radius: var(--radius-full); background: var(--color-outline); margin: 0 auto var(--space-5);
+}
+.editor-mode { display: inline-block; font-size: var(--type-label); color: var(--color-on-primary-container); background: var(--soft); padding: var(--space-2) var(--space-3); border-radius: var(--radius-small); }
+#song-form .form-field { min-width: 0; margin-bottom: var(--space-4); }
+#song-form .form-field label { margin: 0; font-size: var(--type-label); font-weight: var(--weight-medium); }
+#song-form .field { font-size: var(--type-body); border-radius: var(--radius-small); background: transparent; }
+#song-form textarea { display: block; }
+#song-form .chart-editor { background: var(--bg); font-family: var(--font-mono); }
+#song-form .field[aria-invalid='true'] { border-color: var(--danger); }
+.field-error { color: var(--danger); font-size: var(--type-label-small); margin: var(--space-1) 0 0; }
+.field-error:empty, #form-error:empty { display: none; }
+.editor-actions { justify-content: space-between; padding-bottom: var(--space-2); }
+#song-form .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+#song-form .form-grid.thirds { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
+@media (max-width: 599px) {
+  dialog[data-kind='song'] { width: calc(100% - var(--safe-left) - var(--safe-right)); max-width: none; height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); margin: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border-radius: 0; padding: var(--space-4); }
+}
+@media (max-width: 380px) {
+  #song-form .form-grid, #song-form .form-grid.thirds { grid-template-columns: 1fr; }
+}
+@media (min-width: 840px) {
+  .create-song { bottom: calc(var(--safe-bottom) + var(--space-5)); right: calc(var(--safe-right) + var(--space-5)); }
+  body:has(#toast.visible) .create-song { bottom: calc(var(--safe-bottom) + 6rem); }
+}

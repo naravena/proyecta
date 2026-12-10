@@ -1,0 +1,122 @@
+name: Ensayo validation (no APK distribution)
+on:
+  push:
+    branches: [main, 'feat/ecosystem-*']
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/shared-web/**'
+      - 'tools/sync-client-assets.mjs'
+      - 'apps/ensayo/**'
+      - 'crates/**'
+      - 'contracts/fixtures/**'
+      - 'Cargo.*'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/**'
+      - '.github/scripts/**'
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/shared-web/**'
+      - 'tools/sync-client-assets.mjs'
+      - 'apps/ensayo/**'
+      - 'crates/**'
+      - 'contracts/fixtures/**'
+      - 'Cargo.*'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/**'
+      - '.github/scripts/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ensayo-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      ui: ${{ steps.scope.outputs.ui }}
+      android: ${{ steps.scope.outputs.android }}
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: scope
+        run: python .github/scripts/scope.py
+      - run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+  domain-ui:
+    needs: scope
+    if: needs.scope.outputs.ui == 'true' || needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0, Node.js 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+      # Separate invocations: libsql local-tests and rusqlite must not be linked together.
+      - run: cargo test -p proyecta-turso-sync --features local-tests --lib --locked
+      - if: needs.scope.outputs.ui == 'true'
+        run: cargo build -p proyecta-songbook-store --examples --locked
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - if: needs.scope.outputs.ui == 'true'
+        run: python apps/ensayo/tests/test_android_config.py
+      - if: needs.scope.outputs.ui == 'true'
+        run: bun install --frozen-lockfile
+      - if: needs.scope.outputs.ui == 'true'
+        run: bunx playwright install --with-deps chromium
+      - if: needs.scope.outputs.ui == 'true'
+        run: bun run test:ensayo
+      - if: needs.scope.outputs.ui == 'true'
+        run: bun run test:clients
+  android:
+    needs: scope
+    if: needs.scope.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    env:
+      PROYECTA_ANDROID_VALIDATION: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: SDK and NDK
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-arm64
+      - uses: gradle/actions/setup-gradle@v5
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd apps/ensayo android:init
+      - run: python apps/ensayo/scripts/configure-android.py
+      - run: python .github/scripts/retry_maven.py bun run --cwd apps/ensayo android:apk
+      # Deliberately no upload-artifact or release step. Unsigned output is validation only.
+      - name: Confirm no signed APK was produced
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import os, subprocess
+          apks = list(Path('apps/ensayo/src-tauri/gen/android/app/build/outputs/apk').rglob('*.apk'))
+          assert apks and all('unsigned' in p.name for p in apks), apks
+          verifier = str(Path(os.environ['ANDROID_HOME']) / 'build-tools/36.0.0/apksigner')
+          assert all(subprocess.run([verifier, 'verify', str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0 for p in apks)
+          PY

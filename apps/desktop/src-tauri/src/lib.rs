@@ -1,6 +1,12 @@
-use std::{fs, path::{Path, PathBuf}, sync::Mutex};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
+mod bible_store;
 mod lan;
+mod persistence;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use lumenstage_core::{
@@ -9,19 +15,24 @@ use lumenstage_core::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::{
-    webview::WebviewWindowBuilder,
-    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WindowEvent,
+    webview::WebviewWindowBuilder, AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl,
+    WindowEvent,
 };
 use uuid::Uuid;
 
 #[cfg(windows)]
-use winreg::{enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}, RegKey};
+use winreg::{
+    enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
+    RegKey,
+};
 
 struct AppStore {
     snapshot: Mutex<AppSnapshot>,
-    data_file: PathBuf,
+    persistence: Mutex<persistence::DesktopPersistence>,
     assets_dir: PathBuf,
+    bible_path: PathBuf,
     lan_server: Mutex<Option<lan::LanServer>>,
+    collaboration: Mutex<proyecta_songbook_store::collaboration::Collaboration>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,7 +67,9 @@ fn image_mime(extension: &str, bytes: &[u8]) -> Option<&'static str> {
     match extension {
         "png" if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Some("image/png"),
         "jpg" | "jpeg" if bytes.starts_with(&[0xff, 0xd8, 0xff]) => Some("image/jpeg"),
-        "webp" if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => Some("image/webp"),
+        "webp" if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => {
+            Some("image/webp")
+        }
         "gif" if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") => Some("image/gif"),
         _ => None,
     }
@@ -71,25 +84,43 @@ fn choose_image_asset(assets_dir: &Path) -> Result<Option<ImageAsset>, String> {
     };
 
     const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
-    let metadata = fs::metadata(&path).map_err(|error| format!("No se pudo leer la imagen: {error}"))?;
+    let metadata =
+        fs::metadata(&path).map_err(|error| format!("No se pudo leer la imagen: {error}"))?;
     if metadata.len() > MAX_IMAGE_BYTES {
         return Err("La imagen supera el límite de 8 MB".into());
     }
     let bytes = fs::read(&path).map_err(|error| format!("No se pudo abrir la imagen: {error}"))?;
-    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if image_mime(&extension, &bytes).is_none() {
-        return Err("El archivo no coincide con un formato de imagen PNG, JPEG, WebP o GIF válido".into());
+        return Err(
+            "El archivo no coincide con un formato de imagen PNG, JPEG, WebP o GIF válido".into(),
+        );
     }
-    let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("imagen").to_owned();
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("imagen")
+        .to_owned();
     fs::create_dir_all(assets_dir).map_err(|error| error.to_string())?;
     let destination = assets_dir.join(format!("{}.{}", Uuid::new_v4(), extension));
-    fs::write(&destination, bytes).map_err(|error| format!("No se pudo copiar la imagen: {error}"))?;
-    Ok(Some(ImageAsset { name, path: destination.to_string_lossy().into_owned() }))
+    fs::write(&destination, bytes)
+        .map_err(|error| format!("No se pudo copiar la imagen: {error}"))?;
+    Ok(Some(ImageAsset {
+        name,
+        path: destination.to_string_lossy().into_owned(),
+    }))
 }
 
 fn choose_media_asset(assets_dir: &Path) -> Result<Option<MediaAsset>, String> {
     let Some(path) = rfd::FileDialog::new()
-        .add_filter("Audio y vídeo", &["mp3", "wav", "ogg", "m4a", "flac", "mp4", "webm"])
+        .add_filter(
+            "Audio y vídeo",
+            &["mp3", "wav", "ogg", "m4a", "flac", "mp4", "webm"],
+        )
         .pick_file()
     else {
         return Ok(None);
@@ -99,7 +130,11 @@ fn choose_media_asset(assets_dir: &Path) -> Result<Option<MediaAsset>, String> {
     if metadata.len() > MAX_MEDIA_BYTES {
         return Err("El archivo de audio o vídeo supera el límite de 2 GB".into());
     }
-    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let kind = match extension.as_str() {
         "mp3" | "wav" | "ogg" | "m4a" | "flac" => lumenstage_core::ItemKind::Audio,
         "mp4" | "webm" => lumenstage_core::ItemKind::Video,
@@ -107,24 +142,43 @@ fn choose_media_asset(assets_dir: &Path) -> Result<Option<MediaAsset>, String> {
     };
     fs::create_dir_all(assets_dir).map_err(|error| error.to_string())?;
     let destination = assets_dir.join(format!("{}.{}", Uuid::new_v4(), extension));
-    fs::copy(&path, &destination).map_err(|error| format!("No se pudo copiar el archivo: {error}"))?;
-    let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("medio").to_owned();
-    Ok(Some(MediaAsset { name, path: destination.to_string_lossy().into_owned(), kind }))
+    fs::copy(&path, &destination)
+        .map_err(|error| format!("No se pudo copiar el archivo: {error}"))?;
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("medio")
+        .to_owned();
+    Ok(Some(MediaAsset {
+        name,
+        path: destination.to_string_lossy().into_owned(),
+        kind,
+    }))
 }
 
 fn data_url_for_asset(value: &str) -> Result<String, String> {
-    if value.starts_with("data:image/") { return Ok(value.to_owned()); }
+    if value.starts_with("data:image/") {
+        return Ok(value.to_owned());
+    }
     let path = Path::new(value);
-    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
-    let bytes = fs::read(path).map_err(|error| format!("No se encuentra una imagen del servicio: {error}"))?;
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let bytes = fs::read(path)
+        .map_err(|error| format!("No se encuentra una imagen del servicio: {error}"))?;
     if bytes.len() > 8 * 1024 * 1024 {
         return Err("Una imagen del servicio supera el límite de 8 MB".into());
     }
-    let mime = image_mime(&extension, &bytes).ok_or_else(|| "El servicio contiene una imagen dañada o no compatible".to_owned())?;
+    let mime = image_mime(&extension, &bytes)
+        .ok_or_else(|| "El servicio contiene una imagen dañada o no compatible".to_owned())?;
     Ok(format!("data:{mime};base64,{}", BASE64.encode(bytes)))
 }
 
-fn make_service_portable(service: &[lumenstage_core::ServiceEntry]) -> Result<Vec<lumenstage_core::ServiceEntry>, String> {
+fn make_service_portable(
+    service: &[lumenstage_core::ServiceEntry],
+) -> Result<Vec<lumenstage_core::ServiceEntry>, String> {
     let mut portable = service.to_vec();
     for entry in &mut portable {
         if let Some(background) = entry.background_image.as_mut() {
@@ -139,7 +193,10 @@ fn make_service_portable(service: &[lumenstage_core::ServiceEntry]) -> Result<Ve
     Ok(portable)
 }
 
-fn materialize_service_assets(assets_dir: &Path, service: &mut [lumenstage_core::ServiceEntry]) -> Result<(), String> {
+fn materialize_service_assets(
+    assets_dir: &Path,
+    service: &mut [lumenstage_core::ServiceEntry],
+) -> Result<(), String> {
     fs::create_dir_all(assets_dir).map_err(|error| error.to_string())?;
     for entry in service {
         if let Some(background) = entry.background_image.as_mut() {
@@ -156,15 +213,24 @@ fn materialize_service_assets(assets_dir: &Path, service: &mut [lumenstage_core:
 
 fn materialize_image(assets_dir: &Path, value: &str) -> Result<String, String> {
     let Some((header, encoded)) = value.split_once(',') else {
-        if Path::new(value).is_file() { return Ok(value.to_owned()); }
+        if Path::new(value).is_file() {
+            return Ok(value.to_owned());
+        }
         return Err("El servicio hace referencia a una imagen que no está disponible".into());
     };
     let extension = match header.split(';').next().unwrap_or_default() {
-        "data:image/png" => "png", "data:image/jpeg" => "jpg", "data:image/webp" => "webp", "data:image/gif" => "gif",
+        "data:image/png" => "png",
+        "data:image/jpeg" => "jpg",
+        "data:image/webp" => "webp",
+        "data:image/gif" => "gif",
         _ => return Err("El servicio contiene una imagen incrustada no compatible".into()),
     };
-    let bytes = BASE64.decode(encoded).map_err(|_| "La imagen incrustada está dañada".to_owned())?;
-    if bytes.len() > 8 * 1024 * 1024 { return Err("La imagen incrustada supera el límite de 8 MB".into()); }
+    let bytes = BASE64
+        .decode(encoded)
+        .map_err(|_| "La imagen incrustada está dañada".to_owned())?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("La imagen incrustada supera el límite de 8 MB".into());
+    }
     if image_mime(extension, &bytes).is_none() {
         return Err("La imagen incrustada está dañada o no coincide con su formato".into());
     }
@@ -173,9 +239,12 @@ fn materialize_image(assets_dir: &Path, value: &str) -> Result<String, String> {
     Ok(destination.to_string_lossy().into_owned())
 }
 
-fn choose_bible_module() -> Result<Option<BibleModule>, String> {
+fn choose_bible_module() -> Result<Option<Vec<u8>>, String> {
     let Some(path) = rfd::FileDialog::new()
-        .add_filter("Módulo bíblico Proyecta (JSON)", &["json"])
+        .add_filter(
+            "Traducción bíblica (OSIS JSON o módulo Proyecta)",
+            &["json"],
+        )
         .pick_file()
     else {
         return Ok(None);
@@ -186,9 +255,10 @@ fn choose_bible_module() -> Result<Option<BibleModule>, String> {
         return Err("El módulo supera el límite de 64 MB".into());
     }
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let module: BibleModule = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("El módulo no cumple el formato de Proyecta: {error}"))?;
-    Ok(Some(module))
+    if bytes.len() as u64 > MAX_MODULE_BYTES {
+        return Err("El módulo supera el límite de 64 MB".into());
+    }
+    Ok(Some(bytes))
 }
 
 fn choose_songbook_file() -> Result<Option<Vec<u8>>, String> {
@@ -203,31 +273,55 @@ fn choose_songbook_file() -> Result<Option<Vec<u8>>, String> {
     if metadata.len() > MAX_SONGBOOK_BYTES {
         return Err("El cancionero supera el límite de 32 MB".into());
     }
-    fs::read(path).map(Some).map_err(|error| format!("No se pudo leer el cancionero: {error}"))
+    fs::read(path)
+        .map(Some)
+        .map_err(|error| format!("No se pudo leer el cancionero: {error}"))
 }
 
 fn persist_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
-    let snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.clone();
-    let data = serde_json::to_vec_pretty(&snapshot).map_err(|error| error.to_string())?;
-    fs::write(&store.data_file, data).map_err(|error| format!("No se pudieron guardar los datos: {error}"))?;
-    Ok(snapshot)
+    let snapshot = store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+    store
+        .persistence
+        .lock()
+        .map_err(|_| "El almacén musical quedó bloqueado".to_owned())?
+        .save(&snapshot)?;
+    Ok(snapshot.clone())
 }
 
 fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
     let snapshot = persist_snapshot(store)?;
-    app.emit("engine-state", snapshot.clone()).map_err(|error| error.to_string())?;
+    if let Ok(shared) = store.collaboration.lock() {
+        shared.signal(proyecta_songbook_store::api::SyncSignal::Save);
+    }
+    app.emit("engine-state", snapshot.clone())
+        .map_err(|error| error.to_string())?;
     Ok(snapshot)
 }
 
 #[tauri::command]
 fn get_snapshot(store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map(|state| state.clone()).map_err(|_| "El estado de la app quedó bloqueado".to_owned())
+    store
+        .snapshot
+        .lock()
+        .map(|state| state.clone())
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())
 }
 
 #[tauri::command]
 fn get_installed_fonts() -> Vec<String> {
     let mut fonts = std::collections::BTreeMap::<String, String>::new();
-    for font in ["Segoe UI", "Arial", "Aptos", "Verdana", "Tahoma", "Trebuchet MS", "Georgia"] {
+    for font in [
+        "Segoe UI",
+        "Arial",
+        "Aptos",
+        "Verdana",
+        "Tahoma",
+        "Trebuchet MS",
+        "Georgia",
+    ] {
         fonts.insert(font.to_lowercase(), font.to_owned());
     }
 
@@ -237,7 +331,10 @@ fn get_installed_fonts() -> Vec<String> {
             "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
             "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
         ];
-        for root in [RegKey::predef(HKEY_LOCAL_MACHINE), RegKey::predef(HKEY_CURRENT_USER)] {
+        for root in [
+            RegKey::predef(HKEY_LOCAL_MACHINE),
+            RegKey::predef(HKEY_CURRENT_USER),
+        ] {
             for path in FONT_KEYS {
                 if let Ok(key) = root.open_subkey(path) {
                     for (registry_name, _) in key.enum_values().flatten() {
@@ -249,7 +346,9 @@ fn get_installed_fonts() -> Vec<String> {
                             }
                         }
                         if !name.is_empty() {
-                            fonts.entry(name.to_lowercase()).or_insert_with(|| name.to_owned());
+                            fonts
+                                .entry(name.to_lowercase())
+                                .or_insert_with(|| name.to_owned());
                         }
                     }
                 }
@@ -268,15 +367,29 @@ fn split_lyrics(text: String) -> Vec<lumenstage_core::Slide> {
 }
 
 #[tauri::command]
-fn save_song(app: AppHandle, store: State<'_, AppStore>, draft: SongDraft) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.upsert_song(draft)?;
+fn save_song(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    draft: SongDraft,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .upsert_song(draft)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
 fn add_demo_song(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
-    let mut snapshot = store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?;
-    let exists = snapshot.songs.iter().any(|song| song.title == "Cuando amanece" && (song.author == "LumenStage Demo" || song.author == "Proyecta Demo"));
+    let mut snapshot = store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?;
+    let exists = snapshot.songs.iter().any(|song| {
+        song.title == "Cuando amanece"
+            && (song.author == "LumenStage Demo" || song.author == "Proyecta Demo")
+    });
     if !exists {
         let lyrics = r#"[Verso 1]
 Cuando la noche cubre el camino
@@ -343,8 +456,15 @@ Y en tu presencia aprendo a creer."#;
 }
 
 #[tauri::command]
-fn delete_song(app: AppHandle, store: State<'_, AppStore>, id: EntityId) -> Result<AppSnapshot, String> {
-    let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+fn delete_song(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+) -> Result<AppSnapshot, String> {
+    let mut snapshot = store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
     snapshot.songs.retain(|song| song.id != id);
     snapshot.version = snapshot.version.saturating_add(1);
     drop(snapshot);
@@ -353,8 +473,16 @@ fn delete_song(app: AppHandle, store: State<'_, AppStore>, id: EntityId) -> Resu
 
 #[tauri::command]
 fn create_service(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
+    store
+        .persistence
+        .lock()
+        .map_err(|_| "Almacén bloqueado")?
+        .clear_publication();
     {
-        let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
         snapshot.service.clear();
         snapshot.service_name = "Servicio nuevo".into();
         snapshot.service_date.clear();
@@ -367,119 +495,361 @@ fn create_service(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnaps
 }
 
 #[tauri::command]
-fn add_song_to_service(app: AppHandle, store: State<'_, AppStore>, id: EntityId) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.add_song(id)?;
+fn add_song_to_service(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .add_song(id)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn add_custom_text(app: AppHandle, store: State<'_, AppStore>, draft: CustomTextDraft) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.add_custom_text(draft.title, draft.body)?;
+fn add_custom_text(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    draft: CustomTextDraft,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .add_custom_text(draft.title, draft.body)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn add_image_to_service(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<AppSnapshot>, String> {
-    let Some(image) = choose_image_asset(&store.assets_dir)? else { return Ok(None); };
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn add_image_to_service(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+) -> Result<Option<AppSnapshot>, String> {
+    let Some(image) = choose_image_asset(&store.assets_dir)? else {
+        return Ok(None);
+    };
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .add_image_to_service(image.name, image.path)?;
     commit(&app, &store).map(Some)
 }
 
 #[tauri::command]
-fn add_media_to_service(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<AppSnapshot>, String> {
-    let Some(media) = choose_media_asset(&store.assets_dir)? else { return Ok(None); };
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn add_media_to_service(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+) -> Result<Option<AppSnapshot>, String> {
+    let Some(media) = choose_media_asset(&store.assets_dir)? else {
+        return Ok(None);
+    };
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .add_media_to_service(media.name, media.path, media.kind)?;
     commit(&app, &store).map(Some)
 }
 
 #[tauri::command]
-fn import_bible_module(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<AppSnapshot>, String> {
-    let Some(module) = choose_bible_module()? else { return Ok(None); };
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
-        .add_bible_module(module)?;
-    commit(&app, &store).map(Some)
+fn import_bible_module(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+) -> Result<Option<serde_json::Value>, String> {
+    if window.label() != "main" {
+        return Err("Biblioteca bíblica privada".into());
+    }
+    let Some(bytes) = choose_bible_module()? else {
+        return Ok(None);
+    };
+    if let Ok(module) = serde_json::from_slice::<BibleModule>(&bytes) {
+        store
+            .snapshot
+            .lock()
+            .map_err(|_| "Estado bloqueado")?
+            .add_bible_module(module)?;
+        return commit(&app, &store).and_then(|state| {
+            serde_json::to_value(state)
+                .map(Some)
+                .map_err(|e| e.to_string())
+        });
+    }
+    let id = bible_store::BibleStore::open(&store.bible_path)?.import(&bytes)?;
+    Ok(Some(serde_json::json!({"translation":id})))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+enum BibleRequest {
+    Editions,
+    Books {
+        id: String,
+    },
+    Chapter {
+        id: String,
+        book: String,
+        chapter: u16,
+    },
+    Search {
+        id: String,
+        text: String,
+    },
+    Selection {
+        id: String,
+        verses: Vec<String>,
+    },
+    Compare {
+        id: String,
+        verses: Vec<String>,
+    },
+    Delete {
+        id: String,
+    },
+    History,
 }
 
 #[tauri::command]
-fn import_songbook_json(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<SongbookImportResult>, String> {
-    let Some(bytes) = choose_songbook_file()? else { return Ok(None); };
+fn bible_query(
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    request: BibleRequest,
+) -> Result<serde_json::Value, String> {
+    if window.label() != "main" {
+        return Err("Biblioteca bíblica privada".into());
+    }
+    let db = bible_store::BibleStore::open(&store.bible_path)?;
+    let response = match request {
+        BibleRequest::Editions => serde_json::to_value(db.editions()?),
+        BibleRequest::Books { id } => serde_json::to_value(db.books(&id)?),
+        BibleRequest::Chapter { id, book, chapter } => {
+            serde_json::to_value(db.chapter(&id, &book, chapter, None)?)
+        }
+        BibleRequest::Search { id, text } => serde_json::to_value(db.search(&id, &text)?),
+        BibleRequest::Selection { id, verses } => {
+            serde_json::to_value(db.selection(&id, &verses)?.1)
+        }
+        BibleRequest::Compare { id, verses } => serde_json::to_value(db.compare(&id, &verses)?),
+        BibleRequest::Delete { id } => {
+            db.delete(&id)?;
+            Ok(serde_json::Value::Null)
+        }
+        BibleRequest::History => serde_json::to_value(db.history()?),
+    };
+    response.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_bible_selection(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    translation: String,
+    verses: Vec<String>,
+    project: bool,
+) -> Result<AppSnapshot, String> {
+    if window.label() != "main" {
+        return Err("Biblioteca bíblica privada".into());
+    }
+    let db = bible_store::BibleStore::open(&store.bible_path)?;
+    let (version, selected) = db.selection(&translation, &verses)?;
+    let label =
+        |v: &bible_store::Verse| format!("{} {}:{} · {version}", v.book, v.chapter, v.number);
+    let title = label(&selected[0]);
+    let slides = selected
+        .iter()
+        .flat_map(|v| lumenstage_core::bible::verse_slides(&label(v), &v.text))
+        .collect();
+    db.remember(&translation, &title, &verses)?;
+    {
+        let mut state = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+        state.add_bible_slides(title, slides)?;
+        if project {
+            state.go_live()?;
+        }
+    }
+    commit(&app, &store)
+}
+
+#[tauri::command]
+fn import_songbook_json(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+) -> Result<Option<SongbookImportResult>, String> {
+    let Some(bytes) = choose_songbook_file()? else {
+        return Ok(None);
+    };
     let songs = lumenstage_core::parse_songbook_json(&bytes)?;
-    let summary = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+    let summary = store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
         .import_songbook(songs);
     let snapshot = commit(&app, &store)?;
-    Ok(Some(SongbookImportResult { snapshot, imported: summary.imported, skipped: summary.skipped }))
+    Ok(Some(SongbookImportResult {
+        snapshot,
+        imported: summary.imported,
+        skipped: summary.skipped,
+    }))
 }
 
 #[tauri::command]
-fn add_bible_passage(app: AppHandle, store: State<'_, AppStore>, module_id: EntityId, reference: String) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn add_bible_passage(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    module_id: EntityId,
+    reference: String,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .add_bible_passage(module_id, &reference)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn set_service_background(app: AppHandle, store: State<'_, AppStore>, id: EntityId) -> Result<Option<AppSnapshot>, String> {
-    let Some(image) = choose_image_asset(&store.assets_dir)? else { return Ok(None); };
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn set_service_background(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+) -> Result<Option<AppSnapshot>, String> {
+    let Some(image) = choose_image_asset(&store.assets_dir)? else {
+        return Ok(None);
+    };
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .set_entry_background(id, Some(image.path))?;
     commit(&app, &store).map(Some)
 }
 
 #[tauri::command]
-fn clear_service_background(app: AppHandle, store: State<'_, AppStore>, id: EntityId) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn clear_service_background(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .set_entry_background(id, None)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn set_slide_background(app: AppHandle, store: State<'_, AppStore>, id: EntityId, slide_index: usize) -> Result<Option<AppSnapshot>, String> {
-    let Some(image) = choose_image_asset(&store.assets_dir)? else { return Ok(None); };
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn set_slide_background(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+    slide_index: usize,
+) -> Result<Option<AppSnapshot>, String> {
+    let Some(image) = choose_image_asset(&store.assets_dir)? else {
+        return Ok(None);
+    };
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .set_slide_image(id, slide_index, Some(image.path))?;
     commit(&app, &store).map(Some)
 }
 
 #[tauri::command]
-fn clear_slide_background(app: AppHandle, store: State<'_, AppStore>, id: EntityId, slide_index: usize) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn clear_slide_background(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+    slide_index: usize,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .set_slide_image(id, slide_index, None)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn update_service_metadata(app: AppHandle, store: State<'_, AppStore>, name: String, date: String) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn update_service_metadata(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    name: String,
+    date: String,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .update_service_metadata(name, date)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn update_presentation_theme(app: AppHandle, store: State<'_, AppStore>, theme: PresentationTheme) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "State lock poisoned".to_owned())?
+fn update_presentation_theme(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    theme: PresentationTheme,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
         .set_theme(theme)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn move_service_entry(app: AppHandle, store: State<'_, AppStore>, id: EntityId, delta: isize) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.move_service_entry(id, delta)?;
+fn move_service_entry(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+    delta: isize,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .move_service_entry(id, delta)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn remove_service_entry(app: AppHandle, store: State<'_, AppStore>, id: EntityId) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.remove_service_entry(id);
+fn remove_service_entry(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .remove_service_entry(id);
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn update_service_notes(app: AppHandle, store: State<'_, AppStore>, id: EntityId, notes: String) -> Result<AppSnapshot, String> {
+fn update_service_notes(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+    notes: String,
+) -> Result<AppSnapshot, String> {
     {
-        let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
-        let entry = snapshot.service.iter_mut().find(|entry| entry.id == id).ok_or_else(|| "No se encontró el elemento".to_owned())?;
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        let entry = snapshot
+            .service
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| "No se encontró el elemento".to_owned())?;
         entry.notes = notes;
         snapshot.version = snapshot.version.saturating_add(1);
     }
@@ -487,45 +857,96 @@ fn update_service_notes(app: AppHandle, store: State<'_, AppStore>, id: EntityId
 }
 
 #[tauri::command]
-fn select_preview(app: AppHandle, store: State<'_, AppStore>, id: EntityId, slide_index: usize) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.select_preview(id, slide_index)?;
+fn select_preview(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+    slide_index: usize,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .select_preview(id, slide_index)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn project_slide(app: AppHandle, store: State<'_, AppStore>, id: EntityId, slide_index: usize) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.project_slide(id, slide_index)?;
+fn project_slide(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+    slide_index: usize,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .project_slide(id, slide_index)?;
     commit(&app, &store)
 }
 
 #[tauri::command]
 fn go_live(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.go_live()?;
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .go_live()?;
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn step_live(app: AppHandle, store: State<'_, AppStore>, delta: isize) -> Result<AppSnapshot, String> {
-    store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?.step_live(delta);
+fn step_live(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    delta: isize,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .step_live(delta);
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn set_blank(app: AppHandle, store: State<'_, AppStore>, blank: bool) -> Result<AppSnapshot, String> {
+fn set_blank(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    blank: bool,
+) -> Result<AppSnapshot, String> {
     {
-        let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
         snapshot.set_blank_mode(blank);
     }
     commit(&app, &store)
 }
 
 #[tauri::command]
-fn send_alert(app: AppHandle, store: State<'_, AppStore>, text: String, destination: AlertDestination) -> Result<AppSnapshot, String> {
+fn send_alert(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    text: String,
+    destination: AlertDestination,
+) -> Result<AppSnapshot, String> {
     let message = text.trim();
-    if message.is_empty() { return Err("Escribe el aviso antes de enviarlo".into()); }
+    if message.is_empty() {
+        return Err("Escribe el aviso antes de enviarlo".into());
+    }
     {
-        let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
-        snapshot.alert = Some(AlertMessage { id: Uuid::new_v4(), text: message.to_owned(), destination });
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        snapshot.alert = Some(AlertMessage {
+            id: Uuid::new_v4(),
+            text: message.to_owned(),
+            destination,
+        });
         snapshot.version = snapshot.version.saturating_add(1);
     }
     commit(&app, &store)
@@ -534,7 +955,10 @@ fn send_alert(app: AppHandle, store: State<'_, AppStore>, text: String, destinat
 #[tauri::command]
 fn clear_alert(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
     {
-        let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
         snapshot.alert = None;
         snapshot.version = snapshot.version.saturating_add(1);
     }
@@ -543,8 +967,17 @@ fn clear_alert(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot
 
 #[tauri::command]
 fn save_service_as(store: State<'_, AppStore>) -> Result<Option<String>, String> {
-    let Some(path) = rfd::FileDialog::new().add_filter("Servicio Proyecta", &["lumen"]).set_file_name("servicio.lumen").save_file() else { return Ok(None); };
-    let snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Servicio Proyecta", &["lumen"])
+        .set_file_name("servicio.lumen")
+        .save_file()
+    else {
+        return Ok(None);
+    };
+    let snapshot = store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
     let portable_service = make_service_portable(&snapshot.service)?;
     let file = ServiceFile {
         format_version: 3,
@@ -558,16 +991,36 @@ fn save_service_as(store: State<'_, AppStore>) -> Result<Option<String>, String>
 }
 
 #[tauri::command]
-fn open_service_dialog(app: AppHandle, store: State<'_, AppStore>) -> Result<Option<AppSnapshot>, String> {
-    let Some(path) = rfd::FileDialog::new().add_filter("Servicio Proyecta", &["lumen", "json"]).pick_file() else { return Ok(None); };
+fn open_service_dialog(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+) -> Result<Option<AppSnapshot>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Servicio Proyecta", &["lumen", "json"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let mut file: ServiceFile = serde_json::from_slice(&bytes).map_err(|error| format!("El archivo no es un servicio Proyecta válido: {error}"))?;
+    let mut file: ServiceFile = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("El archivo no es un servicio Proyecta válido: {error}"))?;
     materialize_service_assets(&store.assets_dir, &mut file.service)?;
+    store
+        .persistence
+        .lock()
+        .map_err(|_| "Almacén bloqueado")?
+        .clear_publication();
     for entry in &mut file.service {
-        entry.media_missing = entry.media_path.as_ref().is_some_and(|path| !Path::new(path).is_file());
+        entry.media_missing = entry
+            .media_path
+            .as_ref()
+            .is_some_and(|path| !Path::new(path).is_file());
     }
     {
-        let mut snapshot = store.snapshot.lock().map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
         snapshot.service = file.service;
         snapshot.service_name = file.service_name;
         snapshot.service_date = file.service_date;
@@ -586,20 +1039,32 @@ async fn toggle_projector(app: AppHandle) -> Result<bool, String> {
         let _ = app.emit("projector-state", false);
         return Ok(false);
     }
-    let monitors = app.available_monitors().map_err(|error| error.to_string())?;
+    let monitors = app
+        .available_monitors()
+        .map_err(|error| error.to_string())?;
     let primary = app.primary_monitor().map_err(|error| error.to_string())?;
-    let monitor = monitors.iter().find(|candidate| primary.as_ref().is_some_and(|p| p.position() != candidate.position()))
-        .or_else(|| monitors.first()).ok_or_else(|| "Windows no detectó ningún monitor".to_owned())?;
+    let monitor = monitors
+        .iter()
+        .find(|candidate| {
+            primary
+                .as_ref()
+                .is_some_and(|p| p.position() != candidate.position())
+        })
+        .or_else(|| monitors.first())
+        .ok_or_else(|| "Windows no detectó ningún monitor".to_owned())?;
     let position = monitor.position();
     let size = monitor.size();
     let scale = monitor.scale_factor();
-    let has_second = primary.as_ref().is_some_and(|p| p.position() != monitor.position());
-    let builder = WebviewWindowBuilder::new(&app, "projector", WebviewUrl::App("index.html".into()))
-        .title("Proyecta — Proyección")
-        .decorations(false)
-        .position(position.x as f64 / scale, position.y as f64 / scale)
-        .inner_size(size.width as f64 / scale, size.height as f64 / scale)
-        .fullscreen(has_second);
+    let has_second = primary
+        .as_ref()
+        .is_some_and(|p| p.position() != monitor.position());
+    let builder =
+        WebviewWindowBuilder::new(&app, "projector", WebviewUrl::App("index.html".into()))
+            .title("Proyecta — Proyección")
+            .decorations(false)
+            .position(position.x as f64 / scale, position.y as f64 / scale)
+            .inner_size(size.width as f64 / scale, size.height as f64 / scale)
+            .fullscreen(has_second);
     builder.build().map_err(|error| error.to_string())?;
     let _ = app.emit("projector-state", true);
     Ok(true)
@@ -607,7 +1072,9 @@ async fn toggle_projector(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 async fn open_stage_window(app: AppHandle) -> Result<(), String> {
-    if app.get_webview_window("stage").is_some() { return Ok(()); }
+    if app.get_webview_window("stage").is_some() {
+        return Ok(());
+    }
     WebviewWindowBuilder::new(&app, "stage", WebviewUrl::App("index.html".into()))
         .title("Proyecta — Escenario")
         .inner_size(1180.0, 760.0)
@@ -631,6 +1098,117 @@ fn get_lan_status(store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
     lan::status(&store)
 }
 
+#[tauri::command]
+async fn shared_action(
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    request: proyecta_songbook_store::collaboration::Command,
+) -> Result<serde_json::Value, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
+    let status = matches!(
+        &request,
+        proyecta_songbook_store::collaboration::Command::Status
+    );
+    let mut result =
+        proyecta_songbook_store::collaboration::dispatch(&store.collaboration, request).await?;
+    if status {
+        if let Some(pinned) = store
+            .persistence
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .pinned_publication()
+        {
+            let shared = store
+                .collaboration
+                .lock()
+                .map_err(|_| "Almacén bloqueado")?;
+            let mut after = String::new();
+            let mut newer = false;
+            while let Ok(rows) = shared.documents("setlist_publication", &after) {
+                newer |= rows.iter().any(|row| {
+                    row["document"]["setlistId"] == pinned["setlistId"]
+                        && row["document"]["revision"].as_u64() > pinned["revision"].as_u64()
+                });
+                if rows.len() < 100 {
+                    break;
+                }
+                after = rows
+                    .last()
+                    .and_then(|row| row["document"]["id"].as_str())
+                    .ok_or("Publicación no válida")?
+                    .into();
+            }
+            result["newPublicationAvailable"] = serde_json::json!(newer);
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+fn open_shared_publication(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: String,
+) -> Result<AppSnapshot, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
+    let shared = store
+        .collaboration
+        .lock()
+        .map_err(|_| "Almacén bloqueado")?;
+    let mut after = String::new();
+    let publication = loop {
+        let rows = shared.documents("setlist_publication", &after)?;
+        if let Some(row) = rows
+            .iter()
+            .find(|row| row["document"]["id"].as_str() == Some(&id))
+        {
+            break row["document"].clone();
+        }
+        if rows.len() < 100 {
+            return Err("Publicación no disponible en este perfil y banda".into());
+        }
+        after = rows
+            .last()
+            .and_then(|row| row["document"]["id"].as_str())
+            .ok_or("Publicación no válida")?
+            .into();
+    };
+    let pinned: lumenstage_core::publication::PublishedSetlist =
+        serde_json::from_value(publication.clone()).map_err(|_| "Publicación no válida")?;
+    let file = pinned.service_file()?;
+    drop(shared);
+    {
+        let mut snapshot = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+        if snapshot.live.is_some() {
+            return Err("El directo está activo. Crea o abre un servicio local antes de sustituirlo explícitamente".into());
+        }
+        let previous = snapshot.clone();
+        snapshot.service = file.service;
+        snapshot.service_name = file.service_name;
+        snapshot.service_date = file.service_date;
+        snapshot.preview = None;
+        snapshot.version = snapshot.version.saturating_add(1);
+        if let Err(error) = store
+            .persistence
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .save_publication(&snapshot, publication)
+        {
+            *snapshot = previous;
+            return Err(error);
+        }
+    }
+    let snapshot = get_snapshot(store)?;
+    app.emit("engine-state", snapshot.clone())
+        .map_err(|_| "No se pudo actualizar la vista")?;
+    Ok(snapshot)
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -639,14 +1217,24 @@ pub fn run() {
             let assets_dir = data_dir.join("media");
             fs::create_dir_all(&assets_dir)?;
             let data_file = data_dir.join("library.json");
-            let mut snapshot = fs::read(&data_file)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<AppSnapshot>(&bytes).ok())
-                .unwrap_or_default();
+            let (persistence, mut snapshot) =
+                persistence::DesktopPersistence::open(&data_file).map_err(std::io::Error::other)?;
             for entry in &mut snapshot.service {
-                entry.media_missing = entry.media_path.as_ref().is_some_and(|path| !Path::new(path).is_file());
+                entry.media_missing = entry
+                    .media_path
+                    .as_ref()
+                    .is_some_and(|path| !Path::new(path).is_file());
             }
-            app.manage(AppStore { snapshot: Mutex::new(snapshot), data_file, assets_dir, lan_server: Mutex::new(None) });
+            app.manage(AppStore {
+                snapshot: Mutex::new(snapshot),
+                persistence: Mutex::new(persistence),
+                assets_dir,
+                bible_path: data_dir.join("bible.sqlite3"),
+                lan_server: Mutex::new(None),
+                collaboration: Mutex::new(
+                    proyecta_songbook_store::collaboration::Collaboration::new(data_dir.clone()),
+                ),
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -655,23 +1243,56 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            get_snapshot, get_installed_fonts, split_lyrics, save_song, add_demo_song, delete_song,
-            create_service, add_song_to_service, add_custom_text,
-            add_image_to_service, set_service_background, clear_service_background,
+            shared_action,
+            open_shared_publication,
+            get_snapshot,
+            get_installed_fonts,
+            split_lyrics,
+            save_song,
+            add_demo_song,
+            delete_song,
+            create_service,
+            add_song_to_service,
+            add_custom_text,
+            add_image_to_service,
+            set_service_background,
+            clear_service_background,
             add_media_to_service,
-            import_bible_module, import_songbook_json, add_bible_passage,
-            set_slide_background, clear_slide_background, update_service_metadata,
+            import_bible_module,
+            bible_query,
+            add_bible_selection,
+            import_songbook_json,
+            add_bible_passage,
+            set_slide_background,
+            clear_slide_background,
+            update_service_metadata,
             update_presentation_theme,
-            move_service_entry, remove_service_entry, update_service_notes,
-            select_preview, project_slide, go_live, step_live, set_blank, send_alert, clear_alert,
-            save_service_as, open_service_dialog, toggle_projector, open_stage_window,
-            start_lan, stop_lan, get_lan_status
+            move_service_entry,
+            remove_service_entry,
+            update_service_notes,
+            select_preview,
+            project_slide,
+            go_live,
+            step_live,
+            set_blank,
+            send_alert,
+            clear_alert,
+            save_service_as,
+            open_service_dialog,
+            toggle_projector,
+            open_stage_window,
+            start_lan,
+            stop_lan,
+            get_lan_status
         ])
         .build(tauri::generate_context!())
         .expect("No se pudo iniciar Proyecta");
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             if let Some(store) = handle.try_state::<AppStore>() {
+                if let Ok(mut shared) = store.collaboration.lock() {
+                    shared.lock();
+                }
                 let _ = lan::stop(&store);
             }
         }
@@ -694,20 +1315,42 @@ mod tests {
         fs::write(&source, image_bytes).expect("fixture should be written");
 
         let service = vec![ServiceEntry {
-            id: Uuid::new_v4(), source_id: None, kind: ItemKind::Image,
+            id: Uuid::new_v4(),
+            source_id: None,
+            kind: ItemKind::Image,
             title: "test.png".into(),
-            slides: vec![Slide { id: Uuid::new_v4(), body: String::new(), image_path: Some(source.to_string_lossy().into_owned()), label: String::new(), chords_body: String::new() }],
-            chords: String::new(), notes: String::new(), background_image: None,
-            media_path: None, media_missing: false,
-            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
+            slides: vec![Slide {
+                id: Uuid::new_v4(),
+                body: String::new(),
+                image_path: Some(source.to_string_lossy().into_owned()),
+                label: String::new(),
+                chords_body: String::new(),
+            }],
+            chords: String::new(),
+            notes: String::new(),
+            background_image: None,
+            media_path: None,
+            media_missing: false,
+            artist: String::new(),
+            key: String::new(),
+            bpm: None,
+            time_signature: String::new(),
         }];
         let portable = make_service_portable(&service).expect("service should embed its image");
-        assert!(portable[0].slides[0].image_path.as_deref().unwrap().starts_with("data:image/png;base64,"));
+        assert!(portable[0].slides[0]
+            .image_path
+            .as_deref()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
 
         let mut imported_service = portable;
-        materialize_service_assets(&imported, &mut imported_service).expect("service should materialize its image");
+        materialize_service_assets(&imported, &mut imported_service)
+            .expect("service should materialize its image");
         let restored = Path::new(imported_service[0].slides[0].image_path.as_deref().unwrap());
-        assert_eq!(fs::read(restored).expect("restored image should exist"), image_bytes);
+        assert_eq!(
+            fs::read(restored).expect("restored image should exist"),
+            image_bytes
+        );
 
         fs::remove_file(restored).expect("restored file should be removed");
         fs::remove_dir(&imported).expect("import folder should be empty");

@@ -1,0 +1,317 @@
+//! Opt-in HTTPS transport. Never interprets a legacy database token as a session.
+use hyper::{body::HttpBody, Body, Client, Method, Request, Uri};
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::time::Duration;
+use uuid::Uuid;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApiOperation {
+    pub id: Uuid,
+    pub action: String,
+    pub entity_id: Uuid,
+    pub base_version: u64,
+    pub document: Value,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ApiFailure {
+    InvalidRequest,
+    Network,
+    Reauthorize,
+    Conflict,
+    Retry,
+    Response,
+}
+
+pub struct ApiClient {
+    client: Client<HttpsConnector<hyper::client::HttpConnector>>,
+    base: String,
+    session: String,
+}
+impl ApiClient {
+    pub fn new(base: &str, session: String) -> Result<Self, ApiFailure> {
+        let uri: Uri = base.parse().map_err(|_| ApiFailure::InvalidRequest)?;
+        let authority = uri.authority().ok_or(ApiFailure::InvalidRequest)?;
+        if uri.scheme_str() != Some("https")
+            || authority.as_str().contains('@')
+            || uri.host().is_none()
+            || !matches!(uri.path(), "/v1" | "/functions/v1/proyecta/v1")
+            || uri.query().is_some()
+            || base.contains('#')
+            || session.len() != 64
+            || !session
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return Err(ApiFailure::InvalidRequest);
+        }
+        let connector = HttpsConnectorBuilder::new()
+            .with_webpki_roots()
+            .https_only()
+            .enable_http1()
+            .build();
+        Ok(Self {
+            client: Client::builder().build(connector),
+            base: base.into(),
+            session,
+        })
+    }
+
+    async fn request(&self, path: &str, body: Option<Value>) -> Result<Value, ApiFailure> {
+        self.request_method(path, body, None).await
+    }
+    async fn request_method(
+        &self,
+        path: &str,
+        body: Option<Value>,
+        method: Option<Method>,
+    ) -> Result<Value, ApiFailure> {
+        let encoded = body
+            .as_ref()
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|_| ApiFailure::InvalidRequest)?
+            .unwrap_or_default();
+        if encoded.len() > 16384 {
+            return Err(ApiFailure::InvalidRequest);
+        }
+        let request = Request::builder()
+            .method(method.unwrap_or(if body.is_some() {
+                Method::POST
+            } else {
+                Method::GET
+            }))
+            .uri(format!("{}{path}", self.base))
+            .header("Authorization", format!("Bearer {}", self.session))
+            .header("Content-Type", "application/json")
+            .body(Body::from(encoded))
+            .map_err(|_| ApiFailure::InvalidRequest)?;
+        // hyper does not follow redirects: the bearer cannot travel to another origin.
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let mut response = self
+                .client
+                .request(request)
+                .await
+                .map_err(|_| ApiFailure::Network)?;
+            match response.status().as_u16() {
+                200 => (),
+                401 | 403 => return Err(ApiFailure::Reauthorize),
+                409 => return Err(ApiFailure::Conflict),
+                429 | 502..=504 => return Err(ApiFailure::Retry),
+                _ => return Err(ApiFailure::Response),
+            }
+            let mut data = Vec::new();
+            while let Some(chunk) = response.body_mut().data().await {
+                let chunk = chunk.map_err(|_| ApiFailure::Network)?;
+                if data.len() + chunk.len() > 512 * 1024 {
+                    return Err(ApiFailure::Response);
+                }
+                data.extend_from_slice(&chunk);
+            }
+            serde_json::from_slice(&data).map_err(|_| ApiFailure::Response)
+        })
+        .await
+        .map_err(|_| ApiFailure::Network)?
+    }
+
+    pub async fn profile(&self) -> Result<Value, ApiFailure> {
+        self.request("/profile", None).await
+    }
+
+    /// Invitation/device-link tokens are used only for this one-time exchange.
+    pub async fn link(
+        base: &str,
+        token: &str,
+        display_name: &str,
+        device_label: &str,
+    ) -> Result<Value, ApiFailure> {
+        let client = Self::new(base, "0".repeat(64))?;
+        client
+            .request(
+                "/invitations/accept",
+                Some(serde_json::json!({
+                    "token":token,"displayName":display_name,"deviceLabel":device_label
+                })),
+            )
+            .await
+    }
+
+    pub async fn bands(&self) -> Result<Value, ApiFailure> {
+        self.request("/bands", None).await
+    }
+    pub async fn reinforce(&self, password: String) -> Result<Value, ApiFailure> {
+        self.request(
+            "/admin/reinforce",
+            Some(serde_json::json!({"password":password})),
+        )
+        .await
+    }
+    pub async fn sessions(&self) -> Result<Value, ApiFailure> {
+        self.request("/sessions", None).await
+    }
+    pub async fn invitation(&self, band: Option<Uuid>) -> Result<Value, ApiFailure> {
+        self.request(
+            "/invitations",
+            Some(
+                band.map(|id| serde_json::json!({"bandId":id}))
+                    .unwrap_or_else(|| serde_json::json!({})),
+            ),
+        )
+        .await
+    }
+    pub async fn device_link(&self) -> Result<Value, ApiFailure> {
+        self.request("/devices/link", Some(serde_json::json!({})))
+            .await
+    }
+    pub async fn revoke(&self, device: Option<Uuid>) -> Result<Value, ApiFailure> {
+        self.request_method(
+            &format!(
+                "/sessions/{}",
+                device.map(|id| id.to_string()).unwrap_or("current".into())
+            ),
+            None,
+            Some(Method::DELETE),
+        )
+        .await
+    }
+
+    pub async fn push(&self, operations: &[ApiOperation]) -> Result<Value, ApiFailure> {
+        if operations.is_empty() || operations.len() > 20 {
+            return Err(ApiFailure::InvalidRequest);
+        }
+        self.request(
+            "/sync/operations",
+            Some(serde_json::json!({"operations": operations})),
+        )
+        .await
+    }
+
+    pub async fn pull(
+        &self,
+        band: Option<Uuid>,
+        cursor: Option<&str>,
+        snapshot: bool,
+    ) -> Result<Value, ApiFailure> {
+        // Cursor alphabet is fixed by the signed server encoding; percent-encode
+        // only its base64 punctuation instead of accepting arbitrary URI input.
+        let mut path = if snapshot {
+            "/sync/snapshot?"
+        } else {
+            "/sync/changes?"
+        }
+        .to_owned();
+        if let Some(band) = band {
+            path.push_str(&format!("bandId={band}&"));
+        }
+        if let Some(cursor) = cursor {
+            if cursor.len() > 4096
+                || !cursor
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"+/=.".contains(&b))
+            {
+                return Err(ApiFailure::InvalidRequest);
+            }
+            path.push_str("cursor=");
+            path.push_str(
+                &cursor
+                    .replace('+', "%2B")
+                    .replace('/', "%2F")
+                    .replace('=', "%3D"),
+            );
+        }
+        self.request(&path, None).await
+    }
+}
+
+/// Network boundary checks, not a second musical engine.
+pub fn validate_song(value: &Value) -> Result<lumenstage_core::Song, ApiFailure> {
+    let fail = || ApiFailure::InvalidRequest;
+    let obj = value.as_object().ok_or_else(fail)?;
+    let fields = [
+        "id",
+        "title",
+        "author",
+        "slides",
+        "chords",
+        "artist",
+        "key",
+        "bpm",
+        "timeSignature",
+        "notes",
+        "sourceId",
+        "sourceFormat",
+        "sourceMetadata",
+    ];
+    if obj.keys().any(|k| !fields.contains(&k.as_str())) {
+        return Err(fail());
+    }
+    let song: lumenstage_core::Song = serde_json::from_value(value.clone()).map_err(|_| fail())?;
+    let network_id = |id: Uuid| {
+        (1..=8).contains(&id.get_version_num()) && id.get_variant() == uuid::Variant::RFC4122
+    };
+    if !network_id(song.id)
+        || song.title.encode_utf16().count() > 1000
+        || song.slides.len() > 200
+        || song.bpm.is_some_and(|b| !b.is_finite() || b <= 0.0)
+    {
+        return Err(fail());
+    }
+    let mut ids = std::collections::HashSet::new();
+    for (slide, raw) in song
+        .slides
+        .iter()
+        .zip(value["slides"].as_array().ok_or_else(fail)?)
+    {
+        let raw = raw.as_object().ok_or_else(fail)?;
+        if !network_id(slide.id)
+            || !ids.insert(slide.id)
+            || raw
+                .keys()
+                .any(|k| !["id", "body", "imagePath", "label", "chordsBody"].contains(&k.as_str()))
+        {
+            return Err(fail());
+        }
+    }
+    lumenstage_core::validate_music_content(&song.title, &song.slides).map_err(|_| fail())?;
+    Ok(song)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn transport_rejects_insecure_urls_credentials_and_query_injection() {
+        let secret = "a".repeat(64);
+        for url in [
+            "http://api.test/v1",
+            "https://user:pass@api.test/v1",
+            "https://api.test/v1?x=y",
+            "https://api.test/v1#x",
+            "https://api.test/",
+        ] {
+            assert!(ApiClient::new(url, secret.clone()).is_err());
+        }
+        assert!(ApiClient::new("https://api.test/v1", "legacy-token".into()).is_err());
+        assert!(ApiClient::new("https://api.test/v1", secret.clone()).is_ok());
+        assert!(
+            ApiClient::new("https://api.test/functions/v1/proyecta/v1", secret.clone()).is_ok()
+        );
+        assert!(ApiClient::new("https://api.test/functions/v1/other/v1", secret).is_err());
+    }
+    #[test]
+    fn shared_song_fixtures_match_typescript() {
+        let fixtures: Value =
+            serde_json::from_str(include_str!("../../../contracts/fixtures/songs.json")).unwrap();
+        for f in fixtures.as_array().unwrap() {
+            assert_eq!(
+                validate_song(&f["song"]).is_ok(),
+                f["valid"].as_bool().unwrap(),
+                "{}",
+                f["name"]
+            );
+        }
+    }
+}

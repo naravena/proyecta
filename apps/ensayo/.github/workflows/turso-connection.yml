@@ -1,0 +1,31 @@
+name: Proyecta · Comprobar conexión directa a Turso
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - crates/turso-sync/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/turso-connection.yml
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[turso-cloud-check]'))
+    name: Leer el cancionero real con el cliente Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p proyecta-turso-sync --example verify_turso --locked
+      - name: Comprobar descarga sin escrituras
+        env:
+          TURSO_DATABASE_URL: libsql://proyecta-dev-naravena.aws-eu-west-1.turso.io
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: ./target/debug/examples/verify_turso

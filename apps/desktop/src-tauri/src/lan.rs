@@ -3,7 +3,10 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     process::Command,
-    sync::{atomic::{AtomicBool, Ordering}, Arc},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -46,7 +49,9 @@ impl LanServer {
 }
 
 impl Drop for LanServer {
-    fn drop(&mut self) { self.shutdown(); }
+    fn drop(&mut self) {
+        self.shutdown();
+    }
 }
 
 #[derive(Debug)]
@@ -61,31 +66,51 @@ struct Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum RemoteAction {
     GoLive,
-    StepLive { delta: isize },
-    SelectPreview { entry_id: Uuid, slide_index: usize },
-    SetBlank { blank: bool },
-    SendAlert { text: String, destination: AlertDestination },
+    StepLive {
+        delta: isize,
+    },
+    SelectPreview {
+        entry_id: Uuid,
+        slide_index: usize,
+    },
+    SetBlank {
+        blank: bool,
+    },
+    SendAlert {
+        text: String,
+        destination: AlertDestination,
+    },
     ClearAlert,
 }
 
 pub fn start(app: AppHandle, store: &AppStore) -> Result<LanInfo, String> {
-    let mut slot = store.lan_server.lock().map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
+    let mut slot = store
+        .lan_server
+        .lock()
+        .map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
     if let Some(server) = slot.as_ref() {
         return Ok(server.info.clone());
     }
 
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], 0)))
         .map_err(|error| format!("No se pudo iniciar el control LAN: {error}"))?;
-    listener.set_nonblocking(true).map_err(|error| error.to_string())?;
-    let port = listener.local_addr().map_err(|error| error.to_string())?.port();
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| error.to_string())?
+        .port();
     let control_key = Uuid::new_v4().simple().to_string();
     let stage_key = Uuid::new_v4().simple().to_string();
     let addresses = local_ipv4_addresses();
-    let control_urls: Vec<String> = addresses.iter()
+    let control_urls: Vec<String> = addresses
+        .iter()
         .copied()
         .map(|ip| format!("http://{ip}:{port}/?role=remote&key={control_key}"))
         .collect();
-    let stage_urls: Vec<String> = addresses.into_iter()
+    let stage_urls: Vec<String> = addresses
+        .into_iter()
         .map(|ip| format!("http://{ip}:{port}/?role=stage&key={stage_key}"))
         .collect();
     let control_qr_svgs: Vec<String> = control_urls.iter().map(|url| qr_svg(url)).collect();
@@ -93,21 +118,39 @@ pub fn start(app: AppHandle, store: &AppStore) -> Result<LanInfo, String> {
 
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
-    let worker = thread::Builder::new().name("proyecta-lan".to_owned()).spawn(move || {
-        while !thread_stop.load(Ordering::Acquire) {
-            match listener.accept() {
-                Ok((stream, _peer)) => handle_connection(stream, &app, &control_key, &stage_key),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(40)),
-                Err(error) => {
-                    eprintln!("Proyecta LAN server stopped accepting requests: {error}");
-                    break;
+    let worker = thread::Builder::new()
+        .name("proyecta-lan".to_owned())
+        .spawn(move || {
+            while !thread_stop.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((stream, _peer)) => {
+                        handle_connection(stream, &app, &control_key, &stage_key)
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(40))
+                    }
+                    Err(error) => {
+                        eprintln!("Proyecta LAN server stopped accepting requests: {error}");
+                        break;
+                    }
                 }
             }
-        }
-    }).map_err(|error| format!("No se pudo crear el servidor LAN: {error}"))?;
+        })
+        .map_err(|error| format!("No se pudo crear el servidor LAN: {error}"))?;
 
-    let info = LanInfo { running: true, port: Some(port), control_urls, stage_urls, control_qr_svgs, stage_qr_svgs };
-    *slot = Some(LanServer { info: info.clone(), stop, worker: Some(worker) });
+    let info = LanInfo {
+        running: true,
+        port: Some(port),
+        control_urls,
+        stage_urls,
+        control_qr_svgs,
+        stage_qr_svgs,
+    };
+    *slot = Some(LanServer {
+        info: info.clone(),
+        stop,
+        worker: Some(worker),
+    });
     Ok(info)
 }
 
@@ -122,26 +165,42 @@ fn qr_svg(value: &str) -> String {
 }
 
 pub fn stop(store: &AppStore) -> Result<LanInfo, String> {
-    let mut slot = store.lan_server.lock().map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
+    let mut slot = store
+        .lan_server
+        .lock()
+        .map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
     if let Some(mut server) = slot.take() {
         let port = server.info.port;
         server.shutdown();
-        return Ok(LanInfo { port, ..LanInfo::default() });
+        return Ok(LanInfo {
+            port,
+            ..LanInfo::default()
+        });
     }
     Ok(LanInfo::default())
 }
 
 pub fn status(store: &AppStore) -> Result<LanInfo, String> {
-    let slot = store.lan_server.lock().map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
-    Ok(slot.as_ref().map(|server| server.info.clone()).unwrap_or_default())
+    let slot = store
+        .lan_server
+        .lock()
+        .map_err(|_| "No se pudo acceder al servidor local".to_owned())?;
+    Ok(slot
+        .as_ref()
+        .map(|server| server.info.clone())
+        .unwrap_or_default())
 }
 
 fn local_ipv4_addresses() -> Vec<Ipv4Addr> {
-    let Ok(output) = Command::new("ipconfig").output() else { return Vec::new(); };
+    let Ok(output) = Command::new("ipconfig").output() else {
+        return Vec::new();
+    };
     let text = String::from_utf8_lossy(&output.stdout);
     let mut addresses = Vec::new();
     for token in text.split(|character: char| !(character.is_ascii_digit() || character == '.')) {
-        let Ok(address) = token.parse::<Ipv4Addr>() else { continue; };
+        let Ok(address) = token.parse::<Ipv4Addr>() else {
+            continue;
+        };
         let octets = address.octets();
         let private = octets[0] == 10
             || (octets[0] == 172 && (16..=31).contains(&octets[1]))
@@ -158,7 +217,12 @@ fn handle_connection(mut stream: TcpStream, app: &AppHandle, control_key: &str, 
     let request = match read_request(&mut stream) {
         Ok(request) => request,
         Err(message) => {
-            write_response(&mut stream, 400, "text/plain; charset=utf-8", message.as_bytes());
+            write_response(
+                &mut stream,
+                400,
+                "text/plain; charset=utf-8",
+                message.as_bytes(),
+            );
             return;
         }
     };
@@ -169,32 +233,66 @@ fn handle_connection(mut stream: TcpStream, app: &AppHandle, control_key: &str, 
 fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
     let mut reader = BufReader::new(stream);
     let mut first_line = String::new();
-    reader.read_line(&mut first_line).map_err(|error| error.to_string())?;
-    if first_line.len() > MAX_HEADER_BYTES { return Err("HTTP request line too long".to_owned()); }
+    reader
+        .read_line(&mut first_line)
+        .map_err(|error| error.to_string())?;
+    if first_line.len() > MAX_HEADER_BYTES {
+        return Err("HTTP request line too long".to_owned());
+    }
     let mut fields = first_line.split_whitespace();
-    let method = fields.next().ok_or_else(|| "Missing HTTP method".to_owned())?.to_owned();
-    let target = fields.next().ok_or_else(|| "Missing HTTP path".to_owned())?.to_owned();
+    let method = fields
+        .next()
+        .ok_or_else(|| "Missing HTTP method".to_owned())?
+        .to_owned();
+    let target = fields
+        .next()
+        .ok_or_else(|| "Missing HTTP path".to_owned())?
+        .to_owned();
     let mut headers = HashMap::new();
     let mut header_bytes = first_line.len();
     loop {
         let mut line = String::new();
-        let read = reader.read_line(&mut line).map_err(|error| error.to_string())?;
+        let read = reader
+            .read_line(&mut line)
+            .map_err(|error| error.to_string())?;
         header_bytes += read;
-        if header_bytes > MAX_HEADER_BYTES { return Err("HTTP headers too large".to_owned()); }
-        if read == 0 || line == "\r\n" || line == "\n" { break; }
+        if header_bytes > MAX_HEADER_BYTES {
+            return Err("HTTP headers too large".to_owned());
+        }
+        if read == 0 || line == "\r\n" || line == "\n" {
+            break;
+        }
         if let Some((name, value)) = line.split_once(':') {
             headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
         }
     }
-    let content_length = headers.get("content-length").map(|length| length.parse::<usize>())
-        .transpose().map_err(|_| "Invalid Content-Length".to_owned())?.unwrap_or(0);
-    if content_length > MAX_BODY_BYTES { return Err("HTTP body too large".to_owned()); }
+    let content_length = headers
+        .get("content-length")
+        .map(|length| length.parse::<usize>())
+        .transpose()
+        .map_err(|_| "Invalid Content-Length".to_owned())?
+        .unwrap_or(0);
+    if content_length > MAX_BODY_BYTES {
+        return Err("HTTP body too large".to_owned());
+    }
     let mut body = vec![0; content_length];
-    reader.read_exact(&mut body).map_err(|error| error.to_string())?;
-    Ok(Request { method, target, headers, body })
+    reader
+        .read_exact(&mut body)
+        .map_err(|error| error.to_string())?;
+    Ok(Request {
+        method,
+        target,
+        headers,
+        body,
+    })
 }
 
-fn route(request: Request, app: &AppHandle, control_key: &str, stage_key: &str) -> (u16, &'static str, Vec<u8>) {
+fn route(
+    request: Request,
+    app: &AppHandle,
+    control_key: &str,
+    stage_key: &str,
+) -> (u16, &'static str, Vec<u8>) {
     if !origin_matches_host(&request) {
         return text_response(403, "Origin is not allowed");
     }
@@ -211,8 +309,20 @@ fn route(request: Request, app: &AppHandle, control_key: &str, stage_key: &str) 
             Ok(snapshot) => json_response(200, &snapshot),
             Err(error) => text_response(500, &error),
         },
+        ("GET", "/api/songbook") if is_stage => {
+            let store = app.state::<AppStore>();
+            let response = match store.snapshot.lock() {
+                Ok(snapshot) => json_response(200, &portable_songbook(&snapshot.songs)),
+                Err(_) => text_response(500, "No se pudo acceder al cancionero"),
+            };
+            response
+        }
         ("POST", "/api/action") if is_control => {
-            let content_type = request.headers.get("content-type").map(String::as_str).unwrap_or("");
+            let content_type = request
+                .headers
+                .get("content-type")
+                .map(String::as_str)
+                .unwrap_or("");
             if !content_type.starts_with("application/json") {
                 return text_response(415, "Content-Type must be application/json");
             }
@@ -224,14 +334,32 @@ fn route(request: Request, app: &AppHandle, control_key: &str, stage_key: &str) 
                 Err(error) => text_response(400, &format!("Invalid action: {error}")),
             }
         }
-        ("GET", "/") | ("GET", "/api/state") | ("POST", "/api/action") => text_response(403, "Invalid access key or role"),
+        ("GET", "/")
+        | ("GET", "/api/state")
+        | ("GET", "/api/songbook")
+        | ("POST", "/api/action") => text_response(403, "Invalid access key or role"),
         _ => text_response(404, "Not found"),
     }
 }
 
+fn portable_songbook(songs: &[lumenstage_core::Song]) -> serde_json::Value {
+    let mut songs = songs.to_vec();
+    for song in &mut songs {
+        song.source_metadata = None;
+        for slide in &mut song.slides {
+            slide.image_path = None;
+        }
+    }
+    serde_json::json!({"formatVersion": 1, "songs": songs})
+}
+
 fn origin_matches_host(request: &Request) -> bool {
-    let Some(origin) = request.headers.get("origin") else { return true; };
-    let Some(host) = request.headers.get("host") else { return false; };
+    let Some(origin) = request.headers.get("origin") else {
+        return true;
+    };
+    let Some(host) = request.headers.get("host") else {
+        return false;
+    };
     origin == &format!("http://{host}")
 }
 
@@ -244,7 +372,11 @@ fn query_value(target: &str, name: &str) -> Option<String> {
 
 fn current_state(app: &AppHandle, stage: bool) -> Result<AppSnapshot, String> {
     let store = app.state::<AppStore>();
-    let snapshot = store.snapshot.lock().map_err(|_| "App state lock poisoned".to_owned())?.clone();
+    let snapshot = store
+        .snapshot
+        .lock()
+        .map_err(|_| "App state lock poisoned".to_owned())?
+        .clone();
     Ok(state_for_role(snapshot, stage))
 }
 
@@ -260,12 +392,22 @@ fn state_for_role(mut snapshot: AppSnapshot, stage: bool) -> AppSnapshot {
         }
     }
     if stage {
-        if snapshot.alert.as_ref().is_some_and(|alert| alert.destination == AlertDestination::Projector) {
+        if snapshot
+            .alert
+            .as_ref()
+            .is_some_and(|alert| alert.destination == AlertDestination::Projector)
+        {
             snapshot.alert = None;
         }
     } else {
-        for entry in &mut snapshot.service { entry.notes.clear(); }
-        if snapshot.alert.as_ref().is_some_and(|alert| alert.destination == AlertDestination::Stage) {
+        for entry in &mut snapshot.service {
+            entry.notes.clear();
+        }
+        if snapshot
+            .alert
+            .as_ref()
+            .is_some_and(|alert| alert.destination == AlertDestination::Stage)
+        {
             snapshot.alert = None;
         }
     }
@@ -275,17 +417,31 @@ fn state_for_role(mut snapshot: AppSnapshot, stage: bool) -> AppSnapshot {
 fn apply_action(app: &AppHandle, action: RemoteAction) -> Result<AppSnapshot, String> {
     let store = app.state::<AppStore>();
     {
-        let mut snapshot = store.snapshot.lock().map_err(|_| "App state lock poisoned".to_owned())?;
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "App state lock poisoned".to_owned())?;
         match action {
             RemoteAction::GoLive => snapshot.go_live()?,
-            RemoteAction::StepLive { delta } if delta == -1 || delta == 1 => snapshot.step_live(delta),
+            RemoteAction::StepLive { delta } if delta == -1 || delta == 1 => {
+                snapshot.step_live(delta)
+            }
             RemoteAction::StepLive { .. } => return Err("Step delta must be -1 or 1".to_owned()),
-            RemoteAction::SelectPreview { entry_id, slide_index } => snapshot.select_preview(entry_id, slide_index)?,
+            RemoteAction::SelectPreview {
+                entry_id,
+                slide_index,
+            } => snapshot.select_preview(entry_id, slide_index)?,
             RemoteAction::SetBlank { blank } => snapshot.set_blank_mode(blank),
             RemoteAction::SendAlert { text, destination } => {
                 let text = text.trim();
-                if text.is_empty() { return Err("Alert text cannot be empty".to_owned()); }
-                snapshot.alert = Some(AlertMessage { id: Uuid::new_v4(), text: text.to_owned(), destination });
+                if text.is_empty() {
+                    return Err("Alert text cannot be empty".to_owned());
+                }
+                snapshot.alert = Some(AlertMessage {
+                    id: Uuid::new_v4(),
+                    text: text.to_owned(),
+                    destination,
+                });
                 snapshot.version = snapshot.version.saturating_add(1);
             }
             RemoteAction::ClearAlert => {
@@ -309,13 +465,21 @@ fn html_response(body: &'static str) -> (u16, &'static str, Vec<u8>) {
 }
 
 fn text_response(status: u16, body: &str) -> (u16, &'static str, Vec<u8>) {
-    (status, "text/plain; charset=utf-8", body.as_bytes().to_vec())
+    (
+        status,
+        "text/plain; charset=utf-8",
+        body.as_bytes().to_vec(),
+    )
 }
 
 fn write_response(stream: &mut TcpStream, status: u16, content_type: &'static str, body: &[u8]) {
     let reason = match status {
-        200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found",
-        415 => "Unsupported Media Type", _ => "Internal Server Error",
+        200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        415 => "Unsupported Media Type",
+        _ => "Internal Server Error",
     };
     let headers = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'\r\n\r\n",
@@ -332,18 +496,46 @@ mod tests {
 
     fn snapshot_with_private_note() -> AppSnapshot {
         let mut snapshot = AppSnapshot::default();
-        let song_id = snapshot.upsert_song(SongDraft {
-            id: None,
-            title: "Prueba LAN".to_owned(),
-            author: "Test".to_owned(),
-            slides: split_lyrics("Verso"),
-            chords: "Do".to_owned(),
-            artist: String::new(), key: String::new(), bpm: None, time_signature: String::new(),
-            notes: String::new(), source_id: None, source_format: None, source_metadata: None,
-        }).expect("song should be valid");
+        let song_id = snapshot
+            .upsert_song(SongDraft {
+                id: None,
+                title: "Prueba LAN".to_owned(),
+                author: "Test".to_owned(),
+                slides: split_lyrics("Verso"),
+                chords: "Do".to_owned(),
+                artist: String::new(),
+                key: String::new(),
+                bpm: None,
+                time_signature: String::new(),
+                notes: String::new(),
+                source_id: None,
+                source_format: None,
+                source_metadata: None,
+            })
+            .expect("song should be valid");
         snapshot.add_song(song_id).expect("song should be addable");
         snapshot.service[0].notes = "Indicación privada".to_owned();
         snapshot
+    }
+
+    #[test]
+    fn portable_songbook_excludes_paths_and_projection_state() {
+        let mut snapshot = snapshot_with_private_note();
+        let song = &mut snapshot.songs[0];
+        song.notes = "Nota musical".into();
+        song.source_metadata = Some(serde_json::json!({"path":"privado"}));
+        song.slides[0].image_path = Some("privado.png".into());
+        let id = song.id;
+        let exported = portable_songbook(&snapshot.songs);
+        assert!(exported.get("service").is_none());
+        let mut restored = lumenstage_core::rehearsal::RehearsalLibrary::default();
+        restored
+            .import(&exported.to_string(), "proyecta.json")
+            .unwrap();
+        assert_eq!(restored.songs[0].id, id);
+        assert_eq!(restored.songs[0].notes, "Nota musical");
+        assert!(restored.songs[0].source_metadata.is_none());
+        assert!(restored.songs[0].slides[0].image_path.is_none());
     }
 
     #[test]
@@ -380,10 +572,19 @@ mod tests {
     fn lan_snapshots_exclude_library_history_and_large_local_images() {
         let mut snapshot = snapshot_with_private_note();
         snapshot.songs.push(lumenstage_core::Song {
-            id: Uuid::new_v4(), title: "No se transmite".into(), author: String::new(),
-            slides: Vec::new(), chords: String::new(), artist: String::new(), key: String::new(),
-            bpm: None, time_signature: String::new(), notes: String::new(), source_id: None,
-            source_format: None, source_metadata: None,
+            id: Uuid::new_v4(),
+            title: "No se transmite".into(),
+            author: String::new(),
+            slides: Vec::new(),
+            chords: String::new(),
+            artist: String::new(),
+            key: String::new(),
+            bpm: None,
+            time_signature: String::new(),
+            notes: String::new(),
+            source_id: None,
+            source_format: None,
+            source_metadata: None,
         });
         snapshot.service[0].background_image = Some("data:image/png;base64,private-image".into());
         snapshot.service[0].slides[0].image_path = Some("data:image/png;base64,slide-image".into());

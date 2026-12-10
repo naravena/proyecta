@@ -1,0 +1,19 @@
+.setlists h1 { font-weight: var(--weight-medium); }
+.setlist-list { display: grid; gap: var(--space-3); }
+.setlists .set-card { display: flex; flex-direction: column; min-height: var(--control-min); border-radius: var(--radius-medium); padding: var(--space-4); }
+.local-notice { padding: var(--space-4); border-radius: var(--radius-medium); background: var(--surface); color: var(--muted); line-height: var(--line-body); font-size: var(--type-label); }
+#setlist-form label, #add-to-setlist-form label { display: block; margin-bottom: var(--space-4); }
+#setlist-form .dialog-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+#setlist-form .setlist-song { flex-wrap: wrap; border-radius: var(--radius-small); font-size: var(--type-body); }
+#setlist-form .setlist-song strong { min-width: 6rem; }
+#setlist-form .setlist-song small { font-size: var(--type-label); }
+#setlist-form .entry-actions { flex-wrap: wrap; }
+#setlist-form .entry-actions button { min-width: var(--control-min); min-height: var(--control-min); font-size: var(--type-body); border-radius: var(--radius-full); }
+#setlist-form .field, #add-to-setlist-form .field { font-size: var(--type-body); }
+dialog[data-kind='add-to-setlist'] { margin: auto auto var(--safe-bottom); border-radius: var(--radius-large) var(--radius-large) 0 0; }
+.keep-reading-key { display: flex !important; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; min-height: var(--control-min); line-height: var(--line-body); }
+.keep-reading-key input { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--accent); }
+@media (min-width: 840px) { .setlist-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 599px) {
+  dialog[data-kind='setlist'] { width: calc(100% - var(--safe-left) - var(--safe-right)); max-width: none; max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); border-radius: 0; padding: var(--space-4); }
+}

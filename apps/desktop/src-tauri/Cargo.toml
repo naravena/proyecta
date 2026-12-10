@@ -13,13 +13,18 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 base64 = "0.23.1"
-lumenstage-core = { path = "../../../crates/core-engine" }
+lumenstage-core.workspace = true
+proyecta-songbook-store = { path = "../../../crates/songbook-store" }
+proyecta-turso-sync = { path = "../../../crates/turso-sync" }
 rfd = "0.15"
 serde.workspace = true
 serde_json.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.11"
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 tauri = { version = "2", features = ["protocol-asset"] }
 uuid.workspace = true
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

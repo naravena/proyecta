@@ -1,0 +1,15 @@
+{
+  "name": "proyecta-turso-ops",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test/run.mjs",
+    "migrate": "node migrate.mjs"
+  },
+  "dependencies": {
+    "@libsql/client": "0.18.0"
+  },
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "13.1.0"
+  }
+}

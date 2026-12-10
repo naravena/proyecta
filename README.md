@@ -24,46 +24,38 @@ Aún faltan la validación manual en el PC de las nuevas funciones, formatos bí
 
 ## Descargar para Windows
 
-Las versiones publicadas estarán en [Releases](https://github.com/naravena/proyecta/releases). Al subir una etiqueta `v*` (por ejemplo, `v0.1.0`), GitHub Actions compilará Proyecta y publicará un instalador `.exe` recomendado y uno `.msi` alternativo. El `.exe` es el instalador de Windows, no una versión portable.
+Las versiones autorizadas estarán en [Releases](https://github.com/naravena/proyecta/releases).
+El workflow manual Windows prepara candidatos EXE/MSI y checksums en Actions;
+crear un tag no publica automáticamente. El EXE es instalador, no portable.
+Seguir [distribución controlada](docs/DISTRIBUTION.md) antes de entregar o publicar.
 
-Para publicar una versión, primero sube los cambios a `main` y luego ejecuta:
+## Desarrollo y candidatos
 
-```powershell
-git tag v0.1.0
-git push origin v0.1.0
-```
+Desde la raíz, usar Bun 1.4.5: `bun install --frozen-lockfile`. Rust/Cargo
+según CI. Windows requiere MSVC «Desarrollo para el escritorio con C++» y
+WebView2; Android requiere JDK 21, SDK 36, NDK 27.2 y el target Rust
+aarch64-linux-android; Web requiere wasm32-unknown-unknown y wasm-bindgen
+CLI 0.2.130 (o definir WASM_BINDGEN); la API no requiere Rust.
 
-La etiqueta debe coincidir con la versión de `apps/desktop/src-tauri/tauri.conf.json`. Cuando termine el workflow, los instaladores aparecerán en **Releases**.
+| Comando Bun | Resultado |
+| --- | --- |
+| `bun run dev:desktop` | Desktop Tauri de desarrollo |
+| `bun run dev:android` | Android Tauri de desarrollo en dispositivo/emulador |
+| `bun run dev:web` | Ensayo Web/WASM local en http://127.0.0.1:4173 |
+| `bun run build:desktop` | EXE NSIS/MSI en target/release/bundle |
+| `bun run build:android` | APK local ARM64 **sin firma de distribución** en apps/ensayo/src-tauri/gen/android/app/build/outputs/apk |
+| `bun run build:web` | Assets PWA completos en apps/ensayo/web |
+| `bun run build:api` | Bundle Edge en supabase/functions/proyecta/api.generated.js, sin deploy |
+| `bun run build:all` | Los cuatro builds locales, no publica nada |
+| `bun test` | Descubrimiento nativo Bun; para la regresión del repo usar `bun run test` |
 
-## Compilar en Windows
+En Actions, **Prepare application candidates (no publication)** selecciona
+Desktop, Android, Web o todas y reutiliza los workflows existentes. Para
+Android proporcionar el mayor versionCode instalado: el workflow protegido
+genera uno superior y verifica la firma original. Los artefactos llevan el
+SHA del código y checksums. No se crean releases ni se activa producción.
 
-Instala Rust mediante `rustup` (incluye Cargo) y la carga de trabajo **Desarrollo para el escritorio con C++** de Visual Studio Build Tools. Tauri también necesita el entorno de ejecución de WebView2, que ya está instalado en la mayoría de los Windows actuales.
-
-Abre PowerShell en esta carpeta y ejecuta:
-
-```powershell
-cargo check --workspace
-cargo run -p proyecta-desktop
-```
-
-Si PowerShell indica que no reconoce `cargo` después de instalar Rust, cierra y vuelve a abrir la terminal para que cargue la nueva configuración de `PATH`. Normalmente, Cargo se instala en `$env:USERPROFILE\.cargo\bin\cargo.exe`.
-
-Para generar una compilación optimizada:
-
-```powershell
-cargo build --release -p proyecta-desktop
-```
-
-El ejecutable de desarrollo se genera en `target\release`. Para distribuir Proyecta, descarga el instalador publicado en [Releases](https://github.com/naravena/proyecta/releases).
-
-## Pruebas básicas
-
-Para ejecutar las pruebas de regresión del workspace:
-
-```powershell
-cargo test --workspace
-```
-
-Las pruebas actuales cubren la división de letras por párrafos, la repetición de canciones en un servicio, la separación entre vista previa y directo, los límites de navegación en directo, la conservación de la diapositiva al activar la pantalla negra, la serialización de servicios y el filtrado de datos privados en la red local.
-
-La prueba de extremo a extremo de la interfaz WebView de escritorio queda pendiente. Consulta el [plan de pruebas mínimas](docs/MINIMUM-TESTS.md).
+Consultar [distribución](docs/DISTRIBUTION.md), [staging y aceptación](docs/STAGING.md),
+[mapa del repositorio](docs/REPO_MAP.md) y [estado](docs/STATUS.md). D5–D6
+siguen parcialmente verificadas; no se presume aceptación física ni carga
+de datos reales.

@@ -1,0 +1,12 @@
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache
+/public-assets.js
+  Cache-Control: no-cache
+/wasm/proyecta_ensayo_web_bg.wasm
+  Content-Type: application/wasm
+/wasm/proyecta_ensayo_web.js
+  Content-Type: text/javascript; charset=utf-8

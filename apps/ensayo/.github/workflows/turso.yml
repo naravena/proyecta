@@ -1,0 +1,58 @@
+name: Proyecta · Base de datos Turso
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - database/**
+      - tools/turso/**
+      - .github/workflows/turso.yml
+  pull_request:
+    paths:
+      - database/**
+      - tools/turso/**
+      - .github/workflows/turso.yml
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validar esquema y migraciones
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/turso/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: tools/turso
+      - run: npm test
+        working-directory: tools/turso
+
+  initialize:
+    name: Inicializar proyecta-dev
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: turso-proyecta-dev-migrations
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/turso/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: tools/turso
+      - name: Aplicar migraciones pendientes
+        working-directory: tools/turso
+        env:
+          TURSO_DATABASE_URL: libsql://proyecta-dev-naravena.aws-eu-west-1.turso.io
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: npm run migrate

@@ -1,0 +1,12 @@
+{
+  "id": "./",
+  "name": "Proyecta Ensayo",
+  "short_name": "Ensayo",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff8ff",
+  "theme_color": "#fff8ff",
+  "icons": [{"src":"icon.png","sizes":"512x512","type":"image/png","purpose":"any"}]
+}

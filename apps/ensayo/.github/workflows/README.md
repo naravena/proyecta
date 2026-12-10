@@ -1,0 +1,1 @@
+Workflows originales preservados para trazabilidad, no activos en el monorepo. Las operaciones Turso permanecen en el repositorio original. Android de validación: ../../../../.github/workflows/ensayo-android.yml.
