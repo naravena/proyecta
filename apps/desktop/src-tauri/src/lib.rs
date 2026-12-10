@@ -4,6 +4,7 @@ use std::{
     sync::Mutex,
 };
 
+mod bible_store;
 mod lan;
 mod persistence;
 
@@ -29,6 +30,7 @@ struct AppStore {
     snapshot: Mutex<AppSnapshot>,
     persistence: Mutex<persistence::DesktopPersistence>,
     assets_dir: PathBuf,
+    bible_path: PathBuf,
     lan_server: Mutex<Option<lan::LanServer>>,
     collaboration: Mutex<proyecta_songbook_store::collaboration::Collaboration>,
 }
@@ -237,9 +239,12 @@ fn materialize_image(assets_dir: &Path, value: &str) -> Result<String, String> {
     Ok(destination.to_string_lossy().into_owned())
 }
 
-fn choose_bible_module() -> Result<Option<BibleModule>, String> {
+fn choose_bible_module() -> Result<Option<Vec<u8>>, String> {
     let Some(path) = rfd::FileDialog::new()
-        .add_filter("Módulo bíblico Proyecta (JSON)", &["json"])
+        .add_filter(
+            "Traducción bíblica (OSIS JSON o módulo Proyecta)",
+            &["json"],
+        )
         .pick_file()
     else {
         return Ok(None);
@@ -250,9 +255,10 @@ fn choose_bible_module() -> Result<Option<BibleModule>, String> {
         return Err("El módulo supera el límite de 64 MB".into());
     }
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let module: BibleModule = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("El módulo no cumple el formato de Proyecta: {error}"))?;
-    Ok(Some(module))
+    if bytes.len() as u64 > MAX_MODULE_BYTES {
+        return Err("El módulo supera el límite de 64 MB".into());
+    }
+    Ok(Some(bytes))
 }
 
 fn choose_songbook_file() -> Result<Option<Vec<u8>>, String> {
@@ -551,17 +557,121 @@ fn add_media_to_service(
 #[tauri::command]
 fn import_bible_module(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     store: State<'_, AppStore>,
-) -> Result<Option<AppSnapshot>, String> {
-    let Some(module) = choose_bible_module()? else {
+) -> Result<Option<serde_json::Value>, String> {
+    if window.label() != "main" {
+        return Err("Biblioteca bíblica privada".into());
+    }
+    let Some(bytes) = choose_bible_module()? else {
         return Ok(None);
     };
-    store
-        .snapshot
-        .lock()
-        .map_err(|_| "State lock poisoned".to_owned())?
-        .add_bible_module(module)?;
-    commit(&app, &store).map(Some)
+    if let Ok(module) = serde_json::from_slice::<BibleModule>(&bytes) {
+        store
+            .snapshot
+            .lock()
+            .map_err(|_| "Estado bloqueado")?
+            .add_bible_module(module)?;
+        return commit(&app, &store).and_then(|state| {
+            serde_json::to_value(state)
+                .map(Some)
+                .map_err(|e| e.to_string())
+        });
+    }
+    let id = bible_store::BibleStore::open(&store.bible_path)?.import(&bytes)?;
+    Ok(Some(serde_json::json!({"translation":id})))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+enum BibleRequest {
+    Editions,
+    Books {
+        id: String,
+    },
+    Chapter {
+        id: String,
+        book: String,
+        chapter: u16,
+    },
+    Search {
+        id: String,
+        text: String,
+    },
+    Selection {
+        id: String,
+        verses: Vec<String>,
+    },
+    Compare {
+        id: String,
+        verses: Vec<String>,
+    },
+    Delete {
+        id: String,
+    },
+    History,
+}
+
+#[tauri::command]
+fn bible_query(
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    request: BibleRequest,
+) -> Result<serde_json::Value, String> {
+    if window.label() != "main" {
+        return Err("Biblioteca bíblica privada".into());
+    }
+    let db = bible_store::BibleStore::open(&store.bible_path)?;
+    let response = match request {
+        BibleRequest::Editions => serde_json::to_value(db.editions()?),
+        BibleRequest::Books { id } => serde_json::to_value(db.books(&id)?),
+        BibleRequest::Chapter { id, book, chapter } => {
+            serde_json::to_value(db.chapter(&id, &book, chapter, None)?)
+        }
+        BibleRequest::Search { id, text } => serde_json::to_value(db.search(&id, &text)?),
+        BibleRequest::Selection { id, verses } => {
+            serde_json::to_value(db.selection(&id, &verses)?.1)
+        }
+        BibleRequest::Compare { id, verses } => serde_json::to_value(db.compare(&id, &verses)?),
+        BibleRequest::Delete { id } => {
+            db.delete(&id)?;
+            Ok(serde_json::Value::Null)
+        }
+        BibleRequest::History => serde_json::to_value(db.history()?),
+    };
+    response.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_bible_selection(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    translation: String,
+    verses: Vec<String>,
+    project: bool,
+) -> Result<AppSnapshot, String> {
+    if window.label() != "main" {
+        return Err("Biblioteca bíblica privada".into());
+    }
+    let db = bible_store::BibleStore::open(&store.bible_path)?;
+    let (version, selected) = db.selection(&translation, &verses)?;
+    let label =
+        |v: &bible_store::Verse| format!("{} {}:{} · {version}", v.book, v.chapter, v.number);
+    let title = label(&selected[0]);
+    let slides = selected
+        .iter()
+        .flat_map(|v| lumenstage_core::bible::verse_slides(&label(v), &v.text))
+        .collect();
+    db.remember(&translation, &title, &verses)?;
+    {
+        let mut state = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+        state.add_bible_slides(title, slides)?;
+        if project {
+            state.go_live()?;
+        }
+    }
+    commit(&app, &store)
 }
 
 #[tauri::command]
@@ -1119,6 +1229,7 @@ pub fn run() {
                 snapshot: Mutex::new(snapshot),
                 persistence: Mutex::new(persistence),
                 assets_dir,
+                bible_path: data_dir.join("bible.sqlite3"),
                 lan_server: Mutex::new(None),
                 collaboration: Mutex::new(
                     proyecta_songbook_store::collaboration::Collaboration::new(data_dir.clone()),
@@ -1148,6 +1259,8 @@ pub fn run() {
             clear_service_background,
             add_media_to_service,
             import_bible_module,
+            bible_query,
+            add_bible_selection,
             import_songbook_json,
             add_bible_passage,
             set_slide_background,

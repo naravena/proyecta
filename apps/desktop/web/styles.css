@@ -572,3 +572,6 @@ html[data-ui-density="compact"] .service-list, html[data-ui-density="compact"] .
 .shared-dialog textarea { min-height: 140px; }
 .shared-dialog button { margin: 4px; }
 .shared-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bible-verse { display: grid; grid-template-columns: auto max-content 1fr; align-items: start; gap: .6rem; padding: .5rem 0; cursor: pointer; }
+.bible-verse span, .bible-preview p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.projector-content.bible-projection { white-space: pre-wrap; overflow-wrap: anywhere; font-size: min(var(--projection-size, 64px), 4vw, 6vh); }

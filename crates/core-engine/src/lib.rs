@@ -1,3 +1,4 @@
+pub mod bible;
 pub mod publication;
 pub mod rehearsal;
 
@@ -756,6 +757,17 @@ impl AppSnapshot {
             .ok_or_else(|| "No se encontró el módulo bíblico".to_owned())?;
         let (title, text) = Self::lookup_bible_passage(module, reference)?;
         let slides = text.split("\n\n").map(Slide::text).collect();
+        self.add_bible_slides(title, slides)
+    }
+
+    pub fn add_bible_slides(
+        &mut self,
+        title: String,
+        slides: Vec<Slide>,
+    ) -> Result<EntityId, String> {
+        if slides.is_empty() {
+            return Err("Selecciona al menos un versículo".into());
+        }
         let id = Uuid::new_v4();
         self.service.push(ServiceEntry {
             id,

@@ -19,6 +19,8 @@ proyecta-turso-sync = { path = "../../../crates/turso-sync" }
 rfd = "0.15"
 serde.workspace = true
 serde_json.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.11"
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 tauri = { version = "2", features = ["protocol-asset"] }
 uuid.workspace = true
