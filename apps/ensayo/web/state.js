@@ -1,4 +1,8 @@
 // Presentation only. Songs and business rules remain in Rust.
+export const preference = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key,value) { try { localStorage.setItem(key,value); } catch { /* Optional display preference only. */ } },
+};
 export const state = {
   library: { songs: [], setlists: [] },
   tab: 'library',
@@ -10,8 +14,8 @@ export const state = {
   cloudStatus: {configured:false,url:'',workspaceId:'',writeEnabled:false,pending:0,conflicts:[],versions:{}},
   syncing: false,
   editingCloudVersion: null,
-  fontSize: Math.min(34, Math.max(16, Number(localStorage.getItem('ensayo-font')) || 22)),
-  dark: localStorage.getItem('ensayo-dark') === 'true',
+  fontSize: Math.min(34, Math.max(16, Number(preference.get('ensayo-font')) || 22)),
+  dark: preference.get('ensayo-dark') === 'true',
   showChords: true,
   editingSetlist: null,
   addToSetlist: null,

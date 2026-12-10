@@ -1,6 +1,6 @@
 # Mapa de repositorio
 
-Estado actual: F4 cerrada en desarrollo con los tres runs PASS confirmados por el usuario (STATUS). F5.1 Desktop enviada en 477b988 con tres CI PASS; F5.2 Ensayo enviada en 30faaf0; regresión integral local PASS, candidato final 8c1feaf [full-ci]: API PASS sobre árbol backend idéntico, Core/Ensayo/Android en curso; cierre formal pendiente. Los apartados H3 siguientes son históricos.
+Estado actual: arquitectura 1.2; F0–F6 implementadas y validadas en desarrollo. F5 integración de0eea0 PASS; F6 código 81086df y pruebas 3d68370 con CI Web/Ensayo/Core pertinente PASS. Rutas nuevas: crates/ensayo-web, apps/ensayo/web/adapters, manifest/SW, tools/build-ensayo-web.mjs y .github/workflows/web.yml. Distribución física/staging pendiente, sin producción ni F7. Cierre H5 al final; los apartados previos son históricos.
 
 ## H4 — preparación F5.1 (parcial)
 
@@ -141,3 +141,41 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - `apps/shared-web/collaboration.js`: fuente UI reusable con invoke inyectado; copias en `apps/{desktop,ensayo}/web/collaboration.js`. `tools/sync-client-assets.mjs` genera/verifica y CI selecciona sus consumidores transitivos.
 - `crates/songbook-store/examples/collaboration_bridge.rs`: bridge sintético offline para prueba UI real de perfiles cifrados/SQLite, tono personal, propuestas y confirmaciones; no tráfico de producción.
 - `collaboration.rs` conserva perfil local al re-vincular, separa servidores en selección esperada y reutiliza transposición Rust para lectura personal/publicada. `api.rs` pagina borradores sin ampliar límites de operación remota. GET bandas añade miembros autorizados mínimos para formularios de participantes.
+
+## H5 — F5 cerrada en integración; inicio F6
+
+- HEAD de partida `de0eea0`, rama `feat/ecosystem-h5`; `4c8e916` ancestro verificado.
+- CI de integración consultada: Core 48445936368, API 48445936079 y Ensayo/Android 48445935957: todos sus jobs PASS. Sustituye el estado histórico pendiente/cancelado de H4; no se repiten pruebas F5.
+- F0–F5 implementadas y validadas en desarrollo. Firma original/actualización APK física, staging, Turso real e iPhone/Safari físico son pendientes de distribución, no bloquean F6 local. No producción ni F7.
+- Inicio F6.1: instalar target WASM y Bun 1.4.5 oficial en temporal; reutilizar core y UI. Cambios Desktop generados preexistentes excluidos.
+## H5 — F6.1 dominio WASM validado
+
+- Nuevo crates/ensayo-web: adaptador JSON/wasm-bindgen 0.2.130 del core existente; ninguna lógica musical JS. Build WASM release real PASS, ejecución Bun PASS (ChordPro/UUID/transposición/límites); fmt y Clippy estricto del adaptador PASS. Aserción inicial corregida a chordsBody, contrato real de Slide.
+- commands.js conserva firma/consumidores nativos y selecciona adaptador web por import dinámico. Persistencia web inicial en IndexedDB, pendiente de validación F6.2; UI todavía no activa arranque web.
+- Build reproducible tools/build-ensayo-web.mjs; binarios generados ignorados, CLI oficial temporal. Bun frozen PASS. Falta paridad exhaustiva nativo/browser y CI web al completar integración. F6 no cerrada.
+
+
+## H5 — F6.2 persistencia/sync web en validación
+
+- adapters/storage.js: IndexedDB transaccional, biblioteca con revisión optimista entre pestañas; perfiles AES-GCM/PBKDF2 WebCrypto (sal/IV aleatorios), sesión nunca en localStorage/SW/logs. Perfiles/iglesias/usuarios/bandas aíslan cola/borradores/cache/cursor/snapshot; conflicto conserva operación y borrador, resolución explícita cambia UUID. HTTPS Bearer sin credenciales ambientales/redirects, autorización al reconectar, revocación/caducidad detiene envío.
+- adapters/collaboration.js reutiliza UI shared-web y endpoints F4/F5, sincronización foreground 30s/guardar/reconectar, single-flight y backoff; snapshots persistidos por páginas con intercambio al completar. No promesa de almacenamiento absoluto: cuota/errores no confirman escrituras. No API ni Turso real modificados.
+- Local PASS en Chromium y WebKit: UI/WASM real, importar/transponer/repertorio, reapertura IndexedDB y lectura offline, vault cifrado/cierre/reapertura. Pendiente cobertura dirigida del transporte/idempotencia/conflictos/revocación y regresión UI nativa al cierre F6. No declarar F6 completa.
+- Próxima acción F6.3: manifest/SW/instalación offline/actualización y ampliar pruebas de sincronización antes de cierre. Dispositivos Safari/iPhone, staging y firma siguen pendientes de distribución.
+
+## H5 — F6.3 candidato funcional; validación final de CI pendiente
+
+- Manifest/icono 512 existente, instalación guiada en Conectar, áreas seguras y misma navegación Ensayo. Exportación JSON por descarga web sin cambiar formato nativo; HTTPS y LAN independientes sin evasiones. No frontend alternativo.
+- SW: lista de recursos públicos generada y hash de contenido; arranque offline probado. Actualización espera cierre de pestañas, sin skipWaiting, sin borrado de IndexedDB. Sesiones/API no se cachean. Build Bun/Cargo/wasm-bindgen reproducible, generados ignorados; workflow web específico frozen/WASM/Chromium/WebKit sin empaquetar APK/EXE ni deploy.
+- PASS local: build WASM, paridad JSON nativa/WASM en 25 transposiciones y límite, fmt, Clippy workspace all-targets estricto, 56 tests workspace y doc-tests; UI Ensayo anterior y shared-web con Rust/SQLite real. Chromium/WebKit: arranque offline, edición/importación/repertorio/reapertura, vault cifrado, actualización SW conserva registro de cola/borrador/cursor, transporte HTTPS sintético, conflicto 409, aislamiento por banda, recuperación al reiniciar, ACK perdido/reintento del mismo UUID, borrador tras ACK, revocación 401 y ausencia de API en caché.
+- Pruebas SW y fixtures de transporte separadas: Playwright no intercepta peticiones controladas por SW; unregister únicamente en test tras verificar offline/update, no en producto. Primera prueba diagnosticó DNS WebKit por esa limitación; corregido harness, sin relajar HTTPS/CORS de producto.
+- Sin cambios de backend/contratos/producción ni F7. Firma APK, Safari/iPhone/iPad y LAN físicos, instalación física, staging CORS/API real y multidispositivo físico son puertas pendientes de distribución. No declarar esas pruebas realizadas. Guía: docs/ENSAYO_WEB.md, decisión aplicada en ADR-007.
+- Desarrollo implementado; cierre condicionado a comprobar CI final. Siguiente: push de candidato y consulta resumida de runs; logs solo ante fallos. Cambios Desktop generados preexistentes excluidos.
+
+## H5 — F6 cierre de desarrollo
+
+- Implementación: b6e286b (documentación F5/continuidad), 990a698 (WASM), bf74a59 (persistencia/sync), a51aad2 (PWA/CI), 81086df (concurrencia/preferencias), 3d68370 (aislamiento de usuario/iglesia). Todos publicados en feat/ecosystem-h5, sin merges/force push ni cambios de backend/producción/F7. Commit funcional previsto realizado: feat(pwa): enable cross-platform ensayo web application.
+- CI del código funcional 81086df: Web 48515925089, Ensayo/UI 48515925286 y Core selectivo 48515925296 PASS. El core musical/adaptador Rust productivo es idéntico a bf74a59 (Core Windows 48514341438 PASS); el único añadido posterior Rust es el bridge de paridad, compilado y probado por Web. El código backend/contratos/datos no cambia respecto a F5 validada: sin repetir sus suites.
+- 3d68370 solo amplía la prueba de aislamiento entre usuarios e iglesias. Web 48516306880 PASS (incluye Chromium/WebKit, WASM y paridad nativa); Core selectivo 48516306897 PASS. Ensayo/UI 48516306969 PASS; Android omitido por selección (sin empaquetado web). Todos los controles pertinentes revisados: cierre de desarrollo F6 confirmado.
+- Validación local final: 56 tests Rust + doc-tests, fmt/Clippy workspace estrictos, UI nativa/shared con Rust/SQLite real y web Chromium/WebKit PASS. Actualización SW conserva estado de cola/borrador/cursor; ACK perdido conserva UUID y borrador; cuota simulada aborta sin perder cola; localStorage bloqueado no impide arranque. No se afirma instalación Safari física ni una prueba multidispositivo real: el transporte automatizado usa fixtures HTTPS y los contratos F4 existentes.
+- Guía de build/instalación y límites: docs/ENSAYO_WEB.md. F6 implementada en desarrollo; pendientes exclusivamente de distribución: iPhone/iPad/Safari y LAN físicos, instalación real, staging HTTPS con origen CORS autorizado/API y varios dispositivos reales, firma/upgrade APK original. Sin autorización para desplegar producción ni iniciar F7.
+- Generados Desktop preexistentes siguen intactos y fuera de commits. Build web generado localmente e ignorado, reproducible en CI. Siguiente acción: distribución solo tras las validaciones anteriores y autorización; no repetir fases F0–F6 cerradas.

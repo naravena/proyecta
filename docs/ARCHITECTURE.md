@@ -1,6 +1,6 @@
 # Proyecta Ecosystem — arquitectura 1.2
 
-Estado: arquitectura 1.2 ratificada; F0–F3 validadas en desarrollo, F4 en ejecución. Véanse ADR-001 a ADR-008 y ECOSYSTEM_ROADMAP.md.
+Estado: arquitectura 1.2 ratificada; F0–F5 implementadas y validadas en desarrollo (integración de0eea0); F6 implementada y validada en desarrollo; distribución física pendiente. Véanse ADR-001 a ADR-008 y ECOSYSTEM_ROADMAP.md.
 
 ## Límites
 Monorepo naravena/proyecta; Desktop Windows, Ensayo Android y PWA iOS/web son productos independientes. API Cloudflare Workers + Turso. Rust compartido para música; SQLite nativo, IndexedDB web. JS existente, TS selectivo; misma UI Ensayo para Android/PWA. Bun para tooling, no runtime Workers (workerd). No frameworks adicionales sin justificación.

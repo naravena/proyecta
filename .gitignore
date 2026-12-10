@@ -1,4 +1,7 @@
 /target
+/apps/ensayo/web/wasm/
+/apps/ensayo/web/public-assets.js
+/apps/ensayo/web/icon.png
 /.cargo-home
 /apps/desktop/node_modules
 /apps/desktop/dist

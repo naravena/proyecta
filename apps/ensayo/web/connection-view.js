@@ -1,6 +1,7 @@
 import { state } from './state.js';
 import { esc } from './format.js';
 import { button } from './components.js';
+import { hasTauri } from './commands.js';
 
 export function cloudHint() {
   const status = state.cloudStatus;
@@ -19,6 +20,7 @@ export function connectionStateMarkup() {
 }
 
 export function connectionMarkup() {
+  if (!hasTauri) return `<section class="connections"><h1>Conecta tu cancionero</h1><section class="panel"><h2>Perfiles y colaboración HTTPS</h2><p>Biblioteca, propuestas y repertorios de tu banda.</p><button class="button primary" data-action="shared-library">Abrir perfiles y colaboración</button></section><section class="panel"><h2>Instalar Ensayo</h2><p>En iPhone/iPad: Compartir → Añadir a pantalla de inicio. En otros navegadores utiliza Instalar aplicación. Abre una vez con conexión antes de usarla offline.</p><p>El navegador puede eliminar datos por cuota o configuración. Exporta copias de tus canciones; no borres los datos del sitio si tienes cambios pendientes.</p></section><section class="panel"><h2>PC y Wi-Fi local</h2><p>Abre por separado el enlace HTTP/QR de Escenario del PC. Importa aquí el archivo exportado; esta aplicación HTTPS no evita las restricciones de mixed content ni CORS.</p></section><section class="panel"><h2>Usar un archivo</h2>${button('import','Importar archivo','down')}${button('export','Exportar canciones','up')}</section></section>`;
   return `<section class="connections"><h1>Conecta tu cancionero</h1><section class="panel"><h2>Perfiles y colaboración HTTPS</h2><p>Biblioteca oficial, propuestas, repertorios y tonos de tu banda. Disponible offline tras sincronizar. El transporte antiguo permanece aislado.</p><button class="button primary" data-action="shared-library">Abrir perfiles y colaboración</button></section><div id="connection-state">${connectionStateMarkup()}</div>
     <section class="panel"><h2>Cancionero compartido · Turso</h2><form id="cloud-form">
     <label for="cloud-url">URL de la base de datos</label><input id="cloud-url" name="url" class="field" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" required value="${esc(state.cloudStatus.url || 'libsql://proyecta-dev-naravena.aws-eu-west-1.turso.io')}" />
