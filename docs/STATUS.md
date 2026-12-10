@@ -479,3 +479,19 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
   del dispositivo antes de adb install -r y seguir el plan de STAGING.
   Sin nuevas suites, release, datos reales, producción, cambios en
   proyecta-dev o servicios de pago.
+
+## 2026-12-10 — D5–D6: Android actualizado, vinculación pendiente
+
+- ADB autorizado: es.proyecta.ensayo.preview 2000 → 2001 con adb install -r
+  PASS, sin desinstalar ni borrar datos; MainActivity abierta. No se
+  comprobó aún persistencia funcional ni vinculación en el teléfono.
+- Windows: copia de directorios de datos con Desktop cerrado, EXE/MSI
+  existentes listos; no se instaló todavía. Auxiliar local de vínculos
+  PowerShell parseado sin errores, DPAPI, portapapeles y sesión temporal.
+- Preparada canción sintética Prueba física Proyecta; snapshot de iglesia
+  PASS. PWA consumió invitación de prueba y revocó sesión; el ámbito banda
+  no incluye el cancionero. Reintento del flujo completo bloqueado por
+  429 de refuerzo; no se cambió ni eludió el límite. Falta sincronización
+  entre las tres apps cuando estén vinculadas.
+- Sin compilaciones, pipelines manuales, carga real, producción ni
+  proyecta-dev. Plan de 87 canciones ya preparado y sujeto a aceptación.

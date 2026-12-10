@@ -371,3 +371,28 @@ origen o título/artista. Después comparar los 87 UUID y todo el Song JSON,
 comprobar FK/integridad, una segunda ejecución sin nuevas revisiones y el
 snapshot completo en un perfil nuevo. Si falla, detener la activación y
 restaurar en copia. Ningún dato real cargado en esta fase.
+
+### Estado de la aceptación física
+
+Android conectado por USB: preview 2000 → 2001 con adb install -r, sin
+desinstalar. MainActivity quedó abierta; retención de datos y vinculación
+todavía requieren comprobarlas desde la app. Windows: respaldo de datos
+Roaming y Local con Desktop cerrado en el PC de aceptación; elegir un solo
+instalador e iniciar la aplicación. No se instaló Windows automáticamente.
+
+Staging tiene la canción sintética **Prueba física Proyecta**. Para verla,
+abrir el perfil **sin banda**: el cancionero se sincroniza en el ámbito de
+iglesia; seleccionar **Banda sintética** para probar repertorios. El
+snapshot API de iglesia contiene la canción. La PWA real aceptó un vínculo
+de prueba y se revocó esa sesión; la comprobación de la canción en ámbito
+de banda no es una prueba válida del cancionero. El reintento en ámbito
+correcto quedó bloqueado por 429 del refuerzo administrativo: respetar
+Retry-After de 900 s, sin tocar el limitador ni intentar de nuevo en bucle.
+
+En el PC de aceptación existe Nuevo-Vinculo.ps1 bajo
+LOCALAPPDATA/Proyecta-Aceptacion. Ejecutar en PowerShell 7 después del
+cooldown, con -Tipo Propietario solo para el equipo del propietario o
+-Tipo Miembro para cada otro equipo. Crea un vínculo de un uso de staging,
+lo pone en el portapapeles sin imprimirlo y revoca la sesión temporal que
+lo emitió. Para otro equipo, usar canal privado y vaciar el portapapeles
+después. No generar vínculos antes de que el dispositivo esté listo.
