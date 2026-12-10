@@ -67,3 +67,7 @@ cargo test --workspace
 Las pruebas actuales cubren la división de letras por párrafos, la repetición de canciones en un servicio, la separación entre vista previa y directo, los límites de navegación en directo, la conservación de la diapositiva al activar la pantalla negra, la serialización de servicios y el filtrado de datos privados en la red local.
 
 La prueba de extremo a extremo de la interfaz WebView de escritorio queda pendiente. Consulta el [plan de pruebas mínimas](docs/MINIMUM-TESTS.md).
+
+## Ecosistema y distribución controlada
+
+Desktop, Ensayo Android y PWA comparten dominio Rust. F0–F6 validadas en desarrollo; F7 no acredita producción. [Distribución](docs/DISTRIBUTION.md), [PWA](docs/ENSAYO_WEB.md), [staging y aceptación](docs/STAGING.md), [estado y pruebas](docs/STATUS.md). Candidatos manuales con checksums, sin publicación automática; firma APK original y aceptación física pendientes.

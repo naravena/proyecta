@@ -23,4 +23,4 @@ LAN: abrir por separado la página HTTP/QR de Escenario existente; importar el c
 
 ## Puertas de distribución
 
-Pendientes: Safari e instalación física iPhone/iPad, LAN física, staging HTTPS con origen autorizado y API real, interacción entre dispositivos físicos, actualización APK con firma original. No son bloqueos para desarrollo sintético; no autorizan distribución/producción ni F7.
+Pendientes: Safari e instalación física iPhone/iPad, LAN física, staging HTTPS con origen autorizado y API real, interacción entre dispositivos físicos, actualización APK con firma original. No son bloqueos para desarrollo sintético; no autorizan distribución/producción automática. F7 prepara candidatos manuales; véanse [distribución](DISTRIBUTION.md) y [staging](STAGING.md).

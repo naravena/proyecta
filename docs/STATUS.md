@@ -299,3 +299,14 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Validación local final: 56 tests Rust + doc-tests, fmt/Clippy workspace estrictos, UI nativa/shared con Rust/SQLite real y web Chromium/WebKit PASS. Actualización SW conserva estado de cola/borrador/cursor; ACK perdido conserva UUID y borrador; cuota simulada aborta sin perder cola; localStorage bloqueado no impide arranque. No se afirma instalación Safari física ni una prueba multidispositivo real: el transporte automatizado usa fixtures HTTPS y los contratos F4 existentes.
 - Guía de build/instalación y límites: docs/ENSAYO_WEB.md. F6 implementada en desarrollo; pendientes exclusivamente de distribución: iPhone/iPad/Safari y LAN físicos, instalación real, staging HTTPS con origen CORS autorizado/API y varios dispositivos reales, firma/upgrade APK original. Sin autorización para desplegar producción ni iniciar F7.
 - Generados Desktop preexistentes siguen intactos y fuera de commits. Build web generado localmente e ignorado, reproducible en CI. Siguiente acción: distribución solo tras las validaciones anteriores y autorización; no repetir fases F0–F6 cerradas.
+## H6 — F7.1 y F7.2 en curso
+
+- Base 8af4b3b y ascendencia 3d43a2e verificadas. Consulta CI del merge por SHA completo: cero runs devueltos; no se afirma integración validada. Commit 18a784c publicado: backup sintético cerrado/restauración separada/upgrade/FK/integridad/origen intacto; 20 pruebas datos/contratos PASS y Bun frozen PASS.
+- F7.2: candidatos manuales sin publicación Windows/PWA/Android; Android exige secreto de clave original y certificado conocido, nunca genera sustituto. Firma ausente en ruta local esperada. Regresión integral pendiente de concluir. Generados Desktop excluidos.
+
+## H6 — F7.2 candidatos preparados / F7.3 plan preparado
+
+- Workflows manuales Windows EXE/MSI, Android ARM64 con certificado original obligatorio y PWA tar.gz: artefactos Actions/checksums por SHA, sin release/deploy. Eliminada publicación automática por tags Windows. Android usa entorno release-candidate y secreto original, no nueva clave. No se afirma APK firmado generado.
+- Guías DISTRIBUTION/STAGING: versiones independientes, instalación/upgrade, firma/recuperación, backup/rollback, comparación SQL real solo lectura pendiente, CORS/secretos/hosting y aceptación física.
+- Regresión local hasta aquí: 20 datos/contratos y 16 Worker workerd PASS, TS check PASS, cargo test workspace/doc-tests PASS, 4 tests selección/retry y 2 guards Android PASS. Diagnósticos Maven de esa prueba son fixtures esperados, no descargas fallidas reales.
+- Bloqueos externos: firma local ausente, dispositivos físicos no conectados, base/conector Turso y dominios/cuenta staging no disponibles. No producción, despliegue ni revocación. Más regresión/CI pendiente antes de cierre técnico.
