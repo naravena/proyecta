@@ -1,12 +1,62 @@
 # F7.3 — staging y transición (sin ejecutar)
 
-## Acceso pendiente
+## Inspección Turso — 2026-12-10 (parcial, solo lectura)
 
-No hay conector Turso disponible ni base staging identificada en esta sesión.
-Se autoriza inspección real solo lectura, pero falta acceso concreto; no se han
-consultado esquema ni datos reales. Propietario: proporcionar conexión servidor
-restringida de lectura mediante canal seguro y confirmar base objetivo. No enviar
-credenciales al chat ni incluirlas en artefactos/frontend.
+- WSL accesible; CLI `~/.turso/turso` v1.0.34 instalada fuera del PATH de `sh`.
+  Autenticación confirmada mediante `auth whoami` con salida descartada y `db list`.
+- Ocho bases visibles: aravena-reformas-wa, attendance-db, music-academy,
+  ocr-laura, padel-project-wa, proyecta-dev, rosalba-ingresos y sierra-blanca-consumo.
+  Todas figuran como SQLite, grupo default. Ninguna staging identificada.
+- Ensayo documenta `libsql://proyecta-dev-naravena.aws-eu-west-1.turso.io`
+  en [TURSO.md](../apps/ensayo/docs/TURSO.md). Coincide con el inventario real;
+  no acredita la configuración privada actual de cada dispositivo. Las 87 canciones
+  citadas allí son evidencia histórica, no un recuento actual.
+- **Compatibilidad no determinada**: no se consultaron esquema, tablas, índices,
+  relaciones, registro de migraciones ni recuentos reales. La sesión de control
+  no aporta credencial SQL y no hay token de base en caché de la CLI ni variables
+  TURSO_DATABASE_URL/TURSO_AUTH_TOKEN en el entorno WSL comprobado.
+- No se ejecutó `db shell`: [código oficial v1.0.34](https://github.com/tursodatabase/turso-cli/blob/v1.0.34/internal/cmd/db_shell.go)
+  (`tokenFromDb`) genera un token cuando no hay uno en caché. Se respeta la
+  prohibición de generar tokens; solo se inspeccionaron nombres/tipos de claves
+  de configuración, sin imprimir valores secretos. No hubo consultas a otras bases.
+
+### Diferencias y riesgos pendientes
+
+El [migrador](../tools/turso/migrations.mjs) exige historial consecutivo y SHA256
+exactos: rechaza tablas sin registro o historial divergente. No fabricar historial
+ni aplicar 0001 sobre tablas existentes. Checksums locales, no contrastados con remoto:
+
+| Migración | SHA256 |
+| --- | --- |
+| 0001_initial.sql | 053e975222fc3c149c551995acdd13ef3f610aaf5b79626cd3c59825e2adc829 |
+| 0002_ecosystem.sql | 6a004782c80f891bf4d0026074bddd5189a398bb373685ecc1561627c2c51d77 |
+| 0003_passkey_metadata.sql | c6fd38826fffc8c1e08fa788f127259661cb7f29295f4fe5a5e18b310c86eb61 |
+| 0004_restricted_song_purge.sql | 0ee52d141991e126899c0fea9d507220233099e49683b8d7a546c6cd2243f630 |
+| 0005_collaboration_documents.sql | 9bbe10d32c37f223517e3f6b0470fa294928ae87a399a81790c413ae60edea64 |
+
+0002 incorpora identidad/seguridad/bandas/publicaciones y reconstruye sync_changes:
+verificar conservación de secuencias/feed y restricciones. 0003 requiere passkeys e
+invitations previas; 0004 sustituye el trigger de borrado de revisiones; 0005 añade
+documentos y metadatos colaborativos. Riesgos por verificar: drift, FK huérfanas,
+datos incompatibles con CHECK/UNIQUE, actor técnico legado frente a identidad real
+y clientes directos que puedan seguir escribiendo durante una transición.
+
+### Plan hacia staging (sin ejecutar)
+
+Reanudar con una credencial SQL **ya existente**, por canal seguro/entorno local,
+sin pegarla al chat ni al repositorio. Confirmar base objetivo; consultar metadatos
+sqlite_schema (incluidos triggers/views), PRAGMA y schema_migrations, contar filas
+por tabla y violaciones FK solo de forma agregada, sin leer contenido personal.
+Comparar DDL e historial/checksums con 0001–0005; no basta con los nombres de tablas.
+Si falta/diverge historial, diseñar reconciliación/importación explícita en copia,
+sin falsear registro ni reescribir migraciones aplicadas.
+
+Tras autorización independiente para recursos/copia: staging aislada sintética,
+migraciones versionadas, luego ensayo con clon autorizado protegido/anonimizado.
+Comparar IDs, revisiones, tombstones, repertorios, historial, operaciones/feed y
+recuentos antes/después; validar integridad, rollback transaccional y restauración.
+No apuntar clientes antiguos a staging ni cortar producción. El procedimiento
+operativo y sus puertas de autorización siguen debajo.
 
 1. Inspeccionar sqlite_schema y schema_migrations, PRAGMA table_info/index_list/
    foreign_key_list y recuentos agregados sin datos personales. Comparar con
