@@ -190,7 +190,7 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 
 ## D7 — consolidación operativa
 
-- integration 8edf541 ya es ancestro de deployment y main; no requiere
+- integration 8edf541 ya es ancestro de deployment; main está en 837043e y no se requiere
   un merge adicional. D7 conserva trazabilidad de la rama feat/android-songbook
   y recupera su endpoint LAN /api/songbook; el consumidor Android ya existe.
 - package.json raíz: desarrollo, builds por producto, build:all y pruebas.

@@ -526,7 +526,7 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 
 ## 2026-12-10 — D7 consolidación
 
-- Base: origin/main y feat/ecosystem-integration en 8edf541, ambos ancestros
+- Base: origin/main en 837043e y feat/ecosystem-integration en 8edf541, ambos ancestros
   de deployment. PR #1: seis commits divergentes. Ensayo monorepo conserva
   funciones de la app trasladada (incluidos hook Node y corrección //); se
   recuperó la ruta LAN del Desktop que faltaba, probada contra importador
