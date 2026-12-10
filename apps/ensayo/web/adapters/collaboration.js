@@ -31,7 +31,7 @@ async function unlock(phrase) {
 }
 async function request(p,path,body,method) {
   const base = new URL(p.base);
-  if (base.protocol !== 'https:' || base.pathname !== '/v1' || base.search || base.hash || base.username || base.password) throw new Error('Usa un servidor HTTPS /v1 válido');
+  if (base.protocol !== 'https:' || !['/v1','/functions/v1/proyecta/v1'].includes(base.pathname) || base.search || base.hash || base.username || base.password) throw new Error('Usa una URL HTTPS válida de la API v1');
   const response = await fetch(p.base + path,{method:method || (body ? 'POST':'GET'),headers:{'Content-Type':'application/json',...(p.session ? {Authorization:`Bearer ${p.session}`} : {})},body:body ? JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
   if (!response.ok) {
     const error = new Error(response.status === 401 || response.status === 403 ? 'Sesión caducada o revocada; vuelve a vincular el perfil. Se conservan borradores.' : 'Sincronización pendiente; revisa conexión y permisos');

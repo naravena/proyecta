@@ -208,3 +208,36 @@ suspensión. Preservar cola, caché y directo offline; cancelar reintentos
 operativos durante agotamiento, reanudar tras reset/restauración del proyecto,
 vincular de nuevo si se revocó sesión, usar snapshot si caduca cursor y
 repetir operaciones con sus UUID. Ninguna ampliación automática ni cobros.
+
+### Supabase Edge Free — staging europeo
+
+CLI oficial 3.6.0 autenticada; una organización visible con un proyecto activo
+ajeno. La CLI no confirmó plan ni consumo: Billing/Usage debe acreditar Free,
+plaza y margen disponible sin opciones de pago. No usar el proyecto existente.
+Preparar un proyecto separado en eu-west-1 y una base Turso staging sintética
+solo con cuotas gratuitas comprobadas; no elegir tamaño de pago ni habilitar HA.
+No usar proyecta-ecosystem ni proyecta-dev en staging.
+
+1. Desde el repo, Bun frozen y bun run --cwd apps/api build:supabase. El bundle
+   generado no entra a Git. La función usa el config de supabase/config.toml.
+   Desplegar solo staging apuntando al ref confirmado, con CLI functions deploy
+   proyecta --project-ref REF --use-api. No enlazar ni ejecutar db push.
+2. Cargar TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, BOOTSTRAP_TOKEN, RATE_LIMIT_KEY,
+   ALLOWED_ORIGIN y RP_ID exclusivamente en secretos de la función. Diferenciar
+   el token de staging por base; no imprimirlo ni exponerlo en Pages ni cliente.
+   Configurar Pages estático con el empaquetado existente; origen HTTPS exacto
+   y RP_ID del host asignado. En perfiles nuevos introducir la base API
+   https://HOST/functions/v1/proyecta/v1. No convertir perfiles existentes
+   automáticamente. No usar anon key ni JWT Supabase en la autenticación v1.
+3. Probar CORS, Bearer válido/revocado/falso y cabeceras de IP forjadas,
+   bootstrap de un uso, scrypt, step-up, passkeys/recuperación, transacciones y
+   replay. Usar cuentas sintéticas y tandas de 1, 5 y 10 concurrentes;
+   separar CPU, memoria y latencia. Confirmar que ráfagas de reconexión respetan
+   el límite global sin perder cola, y mantener ronda de 30 s. No usar datos
+   reales ni publicar si falla una puerta. Verificar límites de CPU alojado
+   y el plan antes de ampliar de 10 a un máximo operativo de 20 simultáneos.
+4. Tras aceptación sintética, validar importación de 87 canciones por orden
+   bootstrap → banda/perfiles → carga idempotente → snapshot. Preparar nuevos
+   candidatos nativos desde el SHA validado: los instaladores H6 verifican
+   integridad pero solo aceptan la ruta antigua, no el mount directo Supabase.
+   APK sigue condicionada a firma original comprobada.

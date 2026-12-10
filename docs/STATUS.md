@@ -379,3 +379,24 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - STAGING registra escenarios 5/10/20 y pausa offline antes de cuota. Pendiente:
   acceso Supabase Free, confirmar Turso/consumo compartido sin overages, staging
   sintético, firma original y equipos físicos. No se tocó proyecta-dev.
+
+## 2026-12-10 — proveedor ratificado: Supabase Edge Free
+
+- CLI oficial Supabase 3.6.0 autenticada, lista una organización y un proyecto
+  activo ajeno en eu-west-1. Billing/Usage no confirmado desde CLI; no se creó
+  proyecto ni se cambió recurso ajeno. Staging europeo preparado en repo.
+- Adaptador Deno mínimo conserva API v1 y Bearer propio; se desactiva solo
+  gateway JWT de esta función. Rate limit global no controlable por headers
+  del cliente, sin aumentar límites. Rust y PWA admiten mount Supabase exacto
+  además de /v1; no se cambia formato de perfiles ni intervalo de sync.
+- TS y bundle Deno PASS, rutas/CORS y salud concurrente 1/5/10 PASS local,
+  workerd 17 PASS (incluido bootstrap/importación/snapshot) y Rust transporte
+  7 PASS. No son pruebas de concurrencia autenticada ni de Turso real alojado.
+- PWA reempaquetada para Pages Free; no está alojada. Instaladores anteriores
+  no admiten el mount nuevo y deben regenerarse antes de entrega; firma original
+  no recuperada. Se preservan IDs y workflows; sin sustituto, CI manual ni
+  publicación. Ninguna escritura remota ni repetición de D1.
+- Pendiente: confirmar Free/cuotas/overages de Supabase y Turso, activar staging
+  aislado, validar recursos reales con 1/5/10, recuperar firma y aceptación física.
+  Sin producción y sin cobros.
+- PWA local Chromium y WebKit PASS: WASM/UI, reapertura IndexedDB, arranque offline por Service Worker y vault cifrado. No equivale a Safari físico.

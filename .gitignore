@@ -27,3 +27,5 @@ __pycache__/
 /apps/api/.wrangler/
 /apps/api/.wrangler-bundle/
 /apps/api/.dev.vars*
+/supabase/.temp/
+/supabase/functions/proyecta/api.generated.js

@@ -38,7 +38,7 @@ impl ApiClient {
         if uri.scheme_str() != Some("https")
             || authority.as_str().contains('@')
             || uri.host().is_none()
-            || uri.path() != "/v1"
+            || !matches!(uri.path(), "/v1" | "/functions/v1/proyecta/v1")
             || uri.query().is_some()
             || base.contains('#')
             || session.len() != 64
@@ -295,7 +295,11 @@ mod tests {
             assert!(ApiClient::new(url, secret.clone()).is_err());
         }
         assert!(ApiClient::new("https://api.test/v1", "legacy-token".into()).is_err());
-        assert!(ApiClient::new("https://api.test/v1", secret).is_ok());
+        assert!(ApiClient::new("https://api.test/v1", secret.clone()).is_ok());
+        assert!(
+            ApiClient::new("https://api.test/functions/v1/proyecta/v1", secret.clone()).is_ok()
+        );
+        assert!(ApiClient::new("https://api.test/functions/v1/other/v1", secret).is_err());
     }
     #[test]
     fn shared_song_fixtures_match_typescript() {

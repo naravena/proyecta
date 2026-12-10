@@ -6,8 +6,7 @@ import {recovery} from './recovery';
 import {syncRead} from './sync/read';
 import {syncOperations} from './sync/operations';
 
-export default {
-  async fetch(req:Request,env:Env):Promise<Response>{
+export async function handle(req:Request,env:Env,rateSubject?:string):Promise<Response>{
     const requestId=uuid();let db;
     const headers=new Headers({'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin'});
     try {
@@ -25,7 +24,8 @@ export default {
       const path=url.pathname.slice(3);
       if(path==='/health' && req.method==='GET')return Response.json({ok:true,apiVersion:1},{headers});
       db=connect(env);
-      const ip=req.headers.get('cf-connecting-ip') || 'unknown'; // Only trusted Cloudflare header, never X-Forwarded-For.
+      // Other runtimes must supply a server-controlled subject, never a forwarded header.
+      const ip=rateSubject ?? (req.headers.get('cf-connecting-ip') || 'unknown');
       await rate(db,env,'request',ip,120,60000);
       if(['/bootstrap','/admin/login','/admin/reinforce','/admin/password','/recovery/code','/recovery/passkey','/invitations/accept'].includes(path)) await rate(db,env,'credential',ip,20,900000);
       const bearer=req.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
@@ -41,5 +41,6 @@ export default {
       // Do not log/serialize SDK, passwords, IP addresses, tokens or personal input.
       return Response.json({code:safe.code,requestId},{status:safe.status,headers});
     }finally{db?.close();}
-  },
-};
+}
+
+export default {fetch:(req:Request,env:Env)=>handle(req,env)};
