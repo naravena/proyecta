@@ -1,6 +1,6 @@
 # Mapa de repositorio
 
-Estado actual: F4 cerrada en desarrollo con los tres runs PASS confirmados por el usuario (STATUS). F5.1 Desktop enviada en 477b988 con tres CI PASS; F5.2 Ensayo enviada en 30faaf0; regresión integral local PASS, candidato final 8c1feaf [full-ci]: API PASS sobre árbol backend idéntico, Core/Ensayo/Android en curso; cierre formal pendiente. Los apartados H3 siguientes son históricos.
+Estado actual: arquitectura 1.2; F0–F6 implementadas y validadas en desarrollo. F5 integración de0eea0 PASS; F6 código 81086df y pruebas 3d68370 con CI Web/Ensayo/Core pertinente PASS. Rutas nuevas: crates/ensayo-web, apps/ensayo/web/adapters, manifest/SW, tools/build-ensayo-web.mjs y .github/workflows/web.yml. Distribución física/staging pendiente, sin producción ni F7. Cierre H5 al final; los apartados previos son históricos.
 
 ## H4 — preparación F5.1 (parcial)
 
@@ -170,3 +170,12 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
 - Pruebas SW y fixtures de transporte separadas: Playwright no intercepta peticiones controladas por SW; unregister únicamente en test tras verificar offline/update, no en producto. Primera prueba diagnosticó DNS WebKit por esa limitación; corregido harness, sin relajar HTTPS/CORS de producto.
 - Sin cambios de backend/contratos/producción ni F7. Firma APK, Safari/iPhone/iPad y LAN físicos, instalación física, staging CORS/API real y multidispositivo físico son puertas pendientes de distribución. No declarar esas pruebas realizadas. Guía: docs/ENSAYO_WEB.md, decisión aplicada en ADR-007.
 - Desarrollo implementado; cierre condicionado a comprobar CI final. Siguiente: push de candidato y consulta resumida de runs; logs solo ante fallos. Cambios Desktop generados preexistentes excluidos.
+
+## H5 — F6 cierre de desarrollo
+
+- Implementación: b6e286b (documentación F5/continuidad), 990a698 (WASM), bf74a59 (persistencia/sync), a51aad2 (PWA/CI), 81086df (concurrencia/preferencias), 3d68370 (aislamiento de usuario/iglesia). Todos publicados en feat/ecosystem-h5, sin merges/force push ni cambios de backend/producción/F7. Commit funcional previsto realizado: feat(pwa): enable cross-platform ensayo web application.
+- CI del código funcional 81086df: Web 48515925089, Ensayo/UI 48515925286 y Core selectivo 48515925296 PASS. El core musical/adaptador Rust productivo es idéntico a bf74a59 (Core Windows 48514341438 PASS); el único añadido posterior Rust es el bridge de paridad, compilado y probado por Web. El código backend/contratos/datos no cambia respecto a F5 validada: sin repetir sus suites.
+- 3d68370 solo amplía la prueba de aislamiento entre usuarios e iglesias. Web 48516306880 PASS (incluye Chromium/WebKit, WASM y paridad nativa); Core selectivo 48516306897 PASS. Ensayo/UI 48516306969 PASS; Android omitido por selección (sin empaquetado web). Todos los controles pertinentes revisados: cierre de desarrollo F6 confirmado.
+- Validación local final: 56 tests Rust + doc-tests, fmt/Clippy workspace estrictos, UI nativa/shared con Rust/SQLite real y web Chromium/WebKit PASS. Actualización SW conserva estado de cola/borrador/cursor; ACK perdido conserva UUID y borrador; cuota simulada aborta sin perder cola; localStorage bloqueado no impide arranque. No se afirma instalación Safari física ni una prueba multidispositivo real: el transporte automatizado usa fixtures HTTPS y los contratos F4 existentes.
+- Guía de build/instalación y límites: docs/ENSAYO_WEB.md. F6 implementada en desarrollo; pendientes exclusivamente de distribución: iPhone/iPad/Safari y LAN físicos, instalación real, staging HTTPS con origen CORS autorizado/API y varios dispositivos reales, firma/upgrade APK original. Sin autorización para desplegar producción ni iniciar F7.
+- Generados Desktop preexistentes siguen intactos y fuera de commits. Build web generado localmente e ignorado, reproducible en CI. Siguiente acción: distribución solo tras las validaciones anteriores y autorización; no repetir fases F0–F6 cerradas.

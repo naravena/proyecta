@@ -1,5 +1,9 @@
 # Estado de integración
 
+Estado actual (2026-12-10): arquitectura 1.2; F0–F6 implementadas y validadas en desarrollo. F5 integración de0eea0: Core/API/Ensayo-Android PASS. F6: Web 48516306880 y Ensayo/UI 48516306969 PASS; Core selectivo 48516306897 PASS. Rama feat/ecosystem-h5. Distribución física/staging/firma pendientes; no producción ni F7. Evidencia y commits en el cierre H5 al final.
+
+## Registros históricos (no representan el estado actual)
+
 F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 validada en consumidores nativos, con evaluación WASM bloqueada documentada. Hilo 2: arquitectura 1.1 ratificada; F2 validada localmente y en CI; F3 implementada y validada localmente y en CI Linux/Windows/workerd. No desplegado. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.
 
 Base auditada: Desktop 4034f00, Ensayo fbdd2c7, core de Ensayo 77ca5dd.
@@ -286,3 +290,12 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Revisión dirigida: commit de página sync rechaza cursores avanzados por otra pestaña; vault cifra con revisión optimista para no sobrescribir perfiles de otra pestaña. Preferencias visuales opcionales toleran localStorage bloqueado, sin almacenar credenciales.
 - Chromium/WebKit PASS tras cambios: preferencias bloqueadas, abort transaccional simulado conserva cola, reapertura/offline/update, fixtures de sync y vault. UI nativa/shared Rust-SQLite PASS sobre candidato anterior; cambio posterior de preferencias mantiene comportamiento y se comprueba por la suite nativa correspondiente en CI. Workspace 56 PASS; no repetición del backend F5 intacto.
 - Candidato anterior a51aad2: Ensayo 48515534784 PASS; Core 48515534342 y Web 48515534895 en curso en consulta única. El push de corrección mantiene pendiente comprobar el nuevo candidato final; no se atribuye PASS anticipado.
+
+## H5 — F6 cierre de desarrollo
+
+- Implementación: b6e286b (documentación F5/continuidad), 990a698 (WASM), bf74a59 (persistencia/sync), a51aad2 (PWA/CI), 81086df (concurrencia/preferencias), 3d68370 (aislamiento de usuario/iglesia). Todos publicados en feat/ecosystem-h5, sin merges/force push ni cambios de backend/producción/F7. Commit funcional previsto realizado: feat(pwa): enable cross-platform ensayo web application.
+- CI del código funcional 81086df: Web 48515925089, Ensayo/UI 48515925286 y Core selectivo 48515925296 PASS. El core musical/adaptador Rust productivo es idéntico a bf74a59 (Core Windows 48514341438 PASS); el único añadido posterior Rust es el bridge de paridad, compilado y probado por Web. El código backend/contratos/datos no cambia respecto a F5 validada: sin repetir sus suites.
+- 3d68370 solo amplía la prueba de aislamiento entre usuarios e iglesias. Web 48516306880 PASS (incluye Chromium/WebKit, WASM y paridad nativa); Core selectivo 48516306897 PASS. Ensayo/UI 48516306969 PASS; Android omitido por selección (sin empaquetado web). Todos los controles pertinentes revisados: cierre de desarrollo F6 confirmado.
+- Validación local final: 56 tests Rust + doc-tests, fmt/Clippy workspace estrictos, UI nativa/shared con Rust/SQLite real y web Chromium/WebKit PASS. Actualización SW conserva estado de cola/borrador/cursor; ACK perdido conserva UUID y borrador; cuota simulada aborta sin perder cola; localStorage bloqueado no impide arranque. No se afirma instalación Safari física ni una prueba multidispositivo real: el transporte automatizado usa fixtures HTTPS y los contratos F4 existentes.
+- Guía de build/instalación y límites: docs/ENSAYO_WEB.md. F6 implementada en desarrollo; pendientes exclusivamente de distribución: iPhone/iPad/Safari y LAN físicos, instalación real, staging HTTPS con origen CORS autorizado/API y varios dispositivos reales, firma/upgrade APK original. Sin autorización para desplegar producción ni iniciar F7.
+- Generados Desktop preexistentes siguen intactos y fuera de commits. Build web generado localmente e ignorado, reproducible en CI. Siguiente acción: distribución solo tras las validaciones anteriores y autorización; no repetir fases F0–F6 cerradas.
