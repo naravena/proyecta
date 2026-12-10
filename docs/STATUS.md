@@ -1,6 +1,7 @@
 # Estado de integración
 
-Estado actual (2026-12-10): arquitectura 1.2; F0–F6 implementadas y validadas en desarrollo. F5 integración de0eea0: Core/API/Ensayo-Android PASS. F6: Web 48516306880 y Ensayo/UI 48516306969 PASS; Core selectivo 48516306897 PASS. Rama feat/ecosystem-h5. Distribución física/staging/firma pendientes; no producción ni F7. Evidencia y commits en el cierre H5 al final.
+Estado actual H6: F0–F6 validadas; F7 validación automatizada y preparación de candidatos/transición en curso. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
+
 
 ## Registros históricos (no representan el estado actual)
 
@@ -316,3 +317,5 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - El conector devolvía listas vacías; fallback API pública confirma integración 8af4b3b: Core 48530921046, Ensayo/Android 48530921030 y Web 48530920885 PASS. No hay bloqueo CI de base.
 - F7 datos/API 18a784c: 48532519492 PASS. a31391a: Core 48533092670 y Ensayo 48533092637 PASS; Web en curso al consultar. Workflow candidato Android rechazado por estructura YAML copiada incorrectamente: corregida selección del job, sin ejecutar firma/publicación.
 - Local PASS: 56 tests Rust + doc-tests, fmt/Clippy workspace estricto, 20 datos/contratos, 16 escenarios workerd y TS, build API/dry-run (972,57 KiB, gzip 184,86 KiB), WASM paridad 25 transposiciones y Chromium/WebKit. Build WASM release 52,29 s en esta muestra; no benchmark comparable por compilaciones concurrentes. Sin optimización justificada.
+
+- Web 48533092738 falló por ausencia de rustfmt al fijar toolchain explícito (no fallo producto). Añadidos componentes rustfmt/clippy, conservando checks. UI nativa y compartida Rust/SQLite PASS local.

@@ -1,6 +1,7 @@
 # Mapa de repositorio
 
-Estado actual: arquitectura 1.2; F0–F6 implementadas y validadas en desarrollo. F5 integración de0eea0 PASS; F6 código 81086df y pruebas 3d68370 con CI Web/Ensayo/Core pertinente PASS. Rutas nuevas: crates/ensayo-web, apps/ensayo/web/adapters, manifest/SW, tools/build-ensayo-web.mjs y .github/workflows/web.yml. Distribución física/staging pendiente, sin producción ni F7. Cierre H5 al final; los apartados previos son históricos.
+Estado actual H6: F0–F6 validadas; F7 validación automatizada y preparación de candidatos/transición en curso. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
+
 
 ## H4 — preparación F5.1 (parcial)
 

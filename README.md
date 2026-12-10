@@ -24,16 +24,10 @@ Aún faltan la validación manual en el PC de las nuevas funciones, formatos bí
 
 ## Descargar para Windows
 
-Las versiones publicadas estarán en [Releases](https://github.com/naravena/proyecta/releases). Al subir una etiqueta `v*` (por ejemplo, `v0.1.0`), GitHub Actions compilará Proyecta y publicará un instalador `.exe` recomendado y uno `.msi` alternativo. El `.exe` es el instalador de Windows, no una versión portable.
-
-Para publicar una versión, primero sube los cambios a `main` y luego ejecuta:
-
-```powershell
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-La etiqueta debe coincidir con la versión de `apps/desktop/src-tauri/tauri.conf.json`. Cuando termine el workflow, los instaladores aparecerán en **Releases**.
+Las versiones autorizadas estarán en [Releases](https://github.com/naravena/proyecta/releases).
+El workflow manual Windows prepara candidatos EXE/MSI y checksums en Actions;
+crear un tag no publica automáticamente. El EXE es instalador, no portable.
+Seguir [distribución controlada](docs/DISTRIBUTION.md) antes de entregar o publicar.
 
 ## Compilar en Windows
 
