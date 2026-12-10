@@ -12,6 +12,9 @@ export function handle(request: Request) {
     prefix => url.pathname.startsWith(prefix + '/v1/'),
   );
   if (!mount) return new Response(null, {status: 404});
+  // Supabase terminates public TLS; the internal request can use HTTP.
+  // Do not infer the public scheme from client-supplied forwarding headers.
+  url.protocol = 'https:';
   url.pathname = url.pathname.slice(mount.length);
 
   // Until a trusted gateway identity is documented, use a shared ceiling.
@@ -19,4 +22,4 @@ export function handle(request: Request) {
   return handleApi(new Request(url, request), env, 'supabase-shared');
 }
 
-if (import.meta.main) Deno.serve(handle);
+Deno.serve(handle);

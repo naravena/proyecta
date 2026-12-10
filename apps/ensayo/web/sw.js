@@ -17,5 +17,15 @@ self.addEventListener('fetch',event=>{
   const relative=url.pathname.slice(base.pathname.length);
   const asset=event.request.mode==='navigate' && url.pathname.startsWith(base.pathname) ? './index.html' : './'+relative;
   if(!self.PUBLIC_ASSETS.includes(asset))return;
-  event.respondWith(caches.open(self.PUBLIC_CACHE).then(async cache=>(await cache.match(new URL(asset,base).href)) || fetch(event.request)));
+  event.respondWith(caches.open(self.PUBLIC_CACHE).then(async cache=>{
+    const cached=await cache.match(new URL(asset,base).href);
+    if(!cached)return fetch(event.request);
+    // Pages redirects /index.html to /. A navigation with redirect:manual
+    // cannot reuse that redirected Response, even when its body is cached.
+    if(event.request.mode==='navigate' && cached.redirected){
+      if(new URL(cached.url).origin!==base.origin)return fetch(event.request);
+      return new Response(cached.body,{status:cached.status,headers:cached.headers});
+    }
+    return cached;
+  }));
 });

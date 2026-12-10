@@ -98,3 +98,12 @@ Para Android solo firma original comprobada; el bloqueo de acceso seguro
 continúa y no se genera sustituta. Pages Free solo estático, sin dominio
 comercial ni Functions; usar el paquete Ensayo con cabeceras de Pages y
 validar HTTPS y offline antes de entregar enlaces públicos.
+
+## Candidatos compatibles con el mount Supabase
+
+Windows x64 EXE/MSI construidos desde a92378b en un worktree separado.
+SHA256SUMS.txt junto a los bundles; sin Authenticode, instalación física ni
+publicación. El paquete PWA corregido se sirve en Pages de staging. Para
+Android la caché original no se transfiere como artifact: recuperar desde
+equipo/backup o en workflow manual protegido del repositorio original con
+verificación del certificado y traslado a release-candidate.

@@ -241,3 +241,40 @@ No usar proyecta-ecosystem ni proyecta-dev en staging.
    candidatos nativos desde el SHA validado: los instaladores H6 verifican
    integridad pero solo aceptan la ruta antigua, no el mount directo Supabase.
    APK sigue condicionada a firma original comprobada.
+
+### Staging desplegado — evidencia del 2026-12-10
+
+- PWA: https://proyecta-ensayo-staging.pages.dev/ (Cloudflare Pages Free, solo
+  estático). API: https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1
+  (proyecto proyecta-staging, eu-west-1). La CLI llama production a la rama
+  principal de ese proyecto desechable y aislado; no es producción Proyecta.
+- Turso staging: proyecta-staging en el grupo/región existentes, límite 32 MB,
+  protección de eliminación activa, 0001–0005 aplicadas solo a esa nueva base.
+  Starter, overages desactivados, 10/100 bases, 281 MB/5 GB, 155,9 M/500 M lecturas,
+  0,1 M/10 M escrituras compartidas. El contador de ubicaciones ya estaba 7/3
+  antes de crear staging; no se añadió ubicación ni grupo.
+- Supabase CLI 3.6.0 aceptó la creación sin tamaño de pago ni HA. No se contrató
+  nada. Para comprobar margen real y factura, abrir Supabase Dashboard →
+  organización → Billing (Subscription/Invoices) y Usage → Edge Function
+  Invocations y Egress, incluyendo el proyecto ajeno; mantener Free. Para CPU/
+  memoria y errores del entorno, abrir proyecto proyecta-staging → Edge
+  Functions → proyecta → Logs/Invocations; no equiparar tiempos siguientes
+  a CPU. No ampliar la carga si falta margen.
+- Seis secretos aprovisionados solo en la función. Token Turso exclusivo de
+  staging con caducidad de 7 días: rotarlo antes de expirar solo desde servidor
+  o dejar staging offline. Bootstrap/propietario sintéticos custodiados con
+  DPAPI Windows. No copiar datos reales ni compartir esas credenciales.
+- Backend alojado: bootstrap, CORS exacto/preflight, Bearer falso y revocado,
+  scrypt/refuerzo/login, permisos de miembro, replay de banda con mismo UUID,
+  409 con payload divergente, passkey ES256 virtual sin UV rechazada y con UV
+  aceptada, recuperación y revocación PASS. Las tandas usan 10 identidades
+  sintéticas distintas, no solo 10 conexiones con un bearer.
+- Snapshot + cambios: 1/1 a 641 ms, 5/5 a 1420–2202 ms, 10/10 a
+  2299–4013 ms, cero errores. Tiempos de pared de la ronda de dos peticiones
+  desde el equipo, una muestra por tanda; no son SLA ni certifican 20 simultáneos.
+- Pages: MIME WASM y no-cache del SW confirmados. Chromium/WebKit contra
+  staging: HTTPS, preflight, recarga offline y reconexión PASS tras resolver
+  redirección de /index.html. Prueba local simula esa redirección. No hay
+  dispositivos físicos ni validación de cola nativa contra staging aún.
+- Las 87 canciones se verificaron en importación local anterior; staging sigue
+  sintético. No se activó producción, no se cambió proyecta-dev ni otro proyecto.

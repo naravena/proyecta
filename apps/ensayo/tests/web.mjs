@@ -5,6 +5,7 @@ const root=resolve('apps/ensayo/web');
 let assetVersion=0;
 export const server=Bun.serve({port:0,hostname:'127.0.0.1',async fetch(request){
   const path=decodeURIComponent(new URL(request.url).pathname);
+  if(path==='/index.html')return Response.redirect(new URL('/',request.url),308);
   const filename=resolve(root,'.'+(path==='/'?'/index.html':path));
   if(filename!==root && !filename.startsWith(root+'\\') && !filename.startsWith(root+'/')) return new Response('',{status:404});
   const file=Bun.file(filename);

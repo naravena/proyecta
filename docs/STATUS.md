@@ -400,3 +400,27 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
   aislado, validar recursos reales con 1/5/10, recuperar firma y aceptación física.
   Sin producción y sin cobros.
 - PWA local Chromium y WebKit PASS: WASM/UI, reapertura IndexedDB, arranque offline por Service Worker y vault cifrado. No equivale a Safari físico.
+
+## 2026-12-10 — staging gratis activo, integración sintética
+
+- Supabase eu-west-1 proyecta-staging, Turso proyecta-staging aislada y Pages Free
+  proyecta-ensayo-staging creados. Turso Starter, overages off, cuota disponible y
+  protección activa; Supabase sin tamaño de pago ni HA. Sin modificación de
+  facturación, tarjetas, producción o proyectos previos. Confirmación manual de
+  métricas/plan Supabase en Billing/Usage pendiente (CLI no las ofrece).
+- Correcciones de entorno alojado: esbuild browser evita dependencias Node de
+  WebSocket al cargar la función; Deno.serve al iniciar y HTTPS normalizado
+  tras terminación TLS; SW reconstruye respuesta navegable para el redirect
+  same-origin de Pages. Bun frozen, bundle y prueba offline Chromium/WebKit PASS.
+- Bootstrap, auth, permisos, KDF, replay de transacción, passkey virtual y
+  revocación PASS en staging; 1/5/10 usuarios reales distintos (identidades
+  sintéticas) en snapshot + cambios, 0 errores. Medidas de pared y cuotas en
+  STAGING; sin inferir CPU, pruebas físicas ni datos productivos.
+- Candidatos EXE/MSI Windows regenerados en worktree desprendido a92378b
+  (incluye mount Supabase), SHA256SUMS verificado por generación; no instalados
+  físicamente ni publicados. PWA empaquetada y disponible en Pages. Firma Android
+  original sigue pendiente; no se generó sustituta. Aceptación/rollback físico,
+  prueba de backup alojado y carga canónica real pendientes.
+- Próximo: validar plan/uso Supabase desde dashboard, renovar token staging de
+  7 días si se sigue probando, recuperar firma por canal protegido y completar
+  dispositivos. No se repitió D1 ni se ejecutaron CI manuales.
