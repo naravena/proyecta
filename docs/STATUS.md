@@ -310,3 +310,9 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
 - Guías DISTRIBUTION/STAGING: versiones independientes, instalación/upgrade, firma/recuperación, backup/rollback, comparación SQL real solo lectura pendiente, CORS/secretos/hosting y aceptación física.
 - Regresión local hasta aquí: 20 datos/contratos y 16 Worker workerd PASS, TS check PASS, cargo test workspace/doc-tests PASS, 4 tests selección/retry y 2 guards Android PASS. Diagnósticos Maven de esa prueba son fixtures esperados, no descargas fallidas reales.
 - Bloqueos externos: firma local ausente, dispositivos físicos no conectados, base/conector Turso y dominios/cuenta staging no disponibles. No producción, despliegue ni revocación. Más regresión/CI pendiente antes de cierre técnico.
+
+## H6 — contraste CI y corrección de workflow
+
+- El conector devolvía listas vacías; fallback API pública confirma integración 8af4b3b: Core 48530921046, Ensayo/Android 48530921030 y Web 48530920885 PASS. No hay bloqueo CI de base.
+- F7 datos/API 18a784c: 48532519492 PASS. a31391a: Core 48533092670 y Ensayo 48533092637 PASS; Web en curso al consultar. Workflow candidato Android rechazado por estructura YAML copiada incorrectamente: corregida selección del job, sin ejecutar firma/publicación.
+- Local PASS: 56 tests Rust + doc-tests, fmt/Clippy workspace estricto, 20 datos/contratos, 16 escenarios workerd y TS, build API/dry-run (972,57 KiB, gzip 184,86 KiB), WASM paridad 25 transposiciones y Chromium/WebKit. Build WASM release 52,29 s en esta muestra; no benchmark comparable por compilaciones concurrentes. Sin optimización justificada.
