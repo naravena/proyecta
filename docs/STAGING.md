@@ -142,3 +142,31 @@ migración, revocación, deploy, hosting ni publicación realizados por este doc
   conservación de UUID, texto, acordes, tonos y metadatos, dos pasadas sin duplicados
   y visibilidad por snapshot API. Mantener staging sintético; datos reales solo
   tras validar origen/destino y las puertas de aceptación. No hay bootstrap ejecutado.
+
+### D2–D6 — Cloudflare autenticado; staging pendiente de autorización
+
+La cuenta OAuth existente tiene una suscripción Free, cero Workers y cero
+proyectos Pages; hay un subdominio workers.dev de cuenta disponible. La única
+zona activa no se usará para Proyecta. No hay un despliegue existente que
+reutilizar: se reutilizan la cuenta, el subdominio y el código, no la zona.
+Staging propuesto: Worker proyecta-api-staging, Pages de subida directa
+proyecta-ensayo-staging y base Turso separada con datos sintéticos. Confirmar
+los hosts HTTPS asignados antes de configurar ALLOWED_ORIGIN y RP_ID; no
+autorizar comodines ni URLs de preview para passkeys.
+
+Los entornos staging y production de Wrangler tienen nombres distintos y
+exposición pública deshabilitada por defecto. Ambos dry-run pasan. Solo tras
+autorización: habilitar Workers Paid si sigue en Free, crear staging, verificar
+host Pages exacto, configurar variables públicas por entorno y cargar en un
+lote los cuatro secretos del Worker por stdin desde un proceso de servidor.
+No usar la base reservada proyecta-ecosystem en staging. No habilitar producción.
+
+Ensayo local dirigido (workerd + libSQL local): bootstrap de propietario,
+importar las 87 canciones dos veces dentro de su iglesia, leer snapshot
+paginado y comparar UUID y JSON completos sin duplicados. PASS. La prueba no
+es cloud ni cambia datos remotos. Para datos reales, primero bootstrap en el
+destino explícitamente confirmado, luego primera banda/perfiles, importar
+durante la ventana sin clientes vinculados y comprobar el snapshot inicial.
+El importador histórico apuntado a proyecta-dev no se ejecuta. Solicitar al
+propietario el autenticador físico y custodiar la contraseña y recuperación
+sin imprimirlas; no reutilizar la credencial local de prueba.

@@ -8,6 +8,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {gateway} from './hrana.mjs';
 import {authenticator} from './authenticator.mjs';
 import {readMigrations,applyMigrations} from '../../../tools/turso/migrations.mjs';
+import {executeImport,readInitialSongs} from '../../../tools/turso/initial-import.mjs';
 
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
@@ -34,6 +35,36 @@ async function setup(){
   }
   return {mf,g,request,bootstrap,owner,async close(){await mf.dispose();await g.close();}};
 }
+
+test('workerd: owner bootstraps before the initial songbook reaches the snapshot',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner();
+    const sql=await readFile(new URL('../../../database/imports/proyecta-inicial.sql',import.meta.url),'utf8');
+    const songs=readInitialSongs(sql);
+    assert.equal(songs.length,87);
+    assert.equal(await executeImport(s.g.db,sql),87);
+    assert.equal(await executeImport(s.g.db,sql),87);
+    const seen=new Map();
+    let path='/sync/snapshot';
+    for(let page=0;page<10;page++){
+      const {status,body}=await s.request(path,'GET',owner.session);
+      assert.equal(status,200);
+      for(const entry of body.documents){
+        if(entry.entityType!=='song')continue;
+        const {id,song}=entry.document;
+        assert(!seen.has(id));
+        seen.set(id,song);
+      }
+      if(body.complete){
+        assert.deepEqual(seen,new Map(songs.map(song=>[song.id,song])));
+        return;
+      }
+      path='/sync/snapshot?cursor='+encodeURIComponent(body.cursor);
+    }
+    assert.fail('Songbook snapshot did not complete');
+  }finally{await s.close();}
+});
 
 test('workerd: one-time bootstrap, explicit step-up, profile, secret-free errors and session revocation',async()=>{
   const s=await setup();
