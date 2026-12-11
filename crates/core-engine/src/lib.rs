@@ -493,6 +493,18 @@ pub fn parse_songbook_json(bytes: &[u8]) -> Result<Vec<Song>, String> {
     Ok(songs)
 }
 
+/// Merges active church official songs with local songs without mutating local storage.
+pub fn merge_official_songs(mut local: Vec<Song>, official: Vec<Song>) -> Vec<Song> {
+    for song in official {
+        if let Some(existing) = local.iter_mut().find(|item| item.id == song.id) {
+            *existing = song;
+        } else {
+            local.push(song);
+        }
+    }
+    local
+}
+
 /// Canonical musical content invariant shared by native editors and sync validation.
 pub fn validate_music_content(title: &str, slides: &[Slide]) -> Result<(), String> {
     if title.trim().is_empty() {
@@ -578,7 +590,12 @@ impl AppSnapshot {
             .songs
             .iter()
             .find(|song| song.id == song_id)
+            .cloned()
             .ok_or_else(|| "No se encontró la canción".to_owned())?;
+        Ok(self.add_song_record(&song))
+    }
+
+    pub fn add_song_record(&mut self, song: &Song) -> EntityId {
         let entry = ServiceEntry {
             id: Uuid::new_v4(),
             source_id: Some(song.id),
@@ -602,7 +619,7 @@ impl AppSnapshot {
             slide_index: 0,
         });
         self.bump_version();
-        Ok(id)
+        id
     }
 
     pub fn add_custom_text(&mut self, title: String, body: String) -> Result<EntityId, String> {

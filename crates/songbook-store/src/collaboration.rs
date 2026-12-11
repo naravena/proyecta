@@ -125,7 +125,7 @@ impl Collaboration {
         }
     }
     pub fn status(&self) -> Result<Value, String> {
-        let profiles:Vec<_>=self.vault.as_ref().map(|v|v.profiles.iter().map(|p|json!({"id":p.id,"displayName":p.display_name,"workspaceId":p.workspace_id,"userId":p.user_id,"base":p.base,"bands":p.bands})).collect()).unwrap_or_default();
+        let profiles:Vec<_>=self.vault.as_ref().map(|v|v.profiles.iter().map(|p|json!({"id":p.id,"displayName":p.display_name,"workspaceId":p.workspace_id,"workspaceName":p.workspace_name,"userId":p.user_id,"base":p.base,"bands":p.bands})).collect()).unwrap_or_default();
         let mut result = json!({"unlocked":self.vault.is_some(),"profiles":profiles,"active":null});
         if let Some((id, band, scope, path, (_, reports, task))) = &self.active {
             let store = SongbookStore::open(path)?;
@@ -142,6 +142,37 @@ impl Collaboration {
     pub fn documents(&self, kind: &str, after: &str) -> Result<Vec<Value>, String> {
         let (_, _, scope, path, _) = self.active.as_ref().ok_or(LOCKED)?;
         SongbookStore::open(path)?.read_api_documents(scope, kind, after, 100)
+    }
+    /// Active church's non-deleted official songs from local cache (works offline).
+    pub fn official_songs(&self) -> Result<Vec<lumenstage_core::Song>, String> {
+        let Some((_, _, scope, path, _)) = &self.active else {
+            return Ok(Vec::new());
+        };
+        let store = SongbookStore::open(path)?;
+        let mut songs = Vec::new();
+        let mut after = String::new();
+        loop {
+            let rows = store.read_api_documents(scope, "song", &after, 100)?;
+            let count = rows.len();
+            for row in &rows {
+                let doc = &row["document"];
+                if doc["deleted"] != true {
+                    if let Ok(song) =
+                        serde_json::from_value::<lumenstage_core::Song>(doc["song"].clone())
+                    {
+                        songs.push(song);
+                    }
+                }
+            }
+            if count < 100 {
+                break;
+            }
+            let Some(next) = rows.last().and_then(|row| row["document"]["id"].as_str()) else {
+                break;
+            };
+            after = next.to_owned();
+        }
+        Ok(songs)
     }
     pub fn queue(&self, operation: &ApiOperation, draft: &Value) -> Result<(), String> {
         let (_, band, scope, path, _) = self.active.as_ref().ok_or(LOCKED)?;
@@ -181,14 +212,29 @@ pub async fn link_profile(
     token: Zeroizing<String>,
     name: String,
     label: String,
+    existing_session: Option<String>,
 ) -> Result<Profile, String> {
-    let response = ApiClient::link(&base, &token, &name, &label)
-        .await
-        .map_err(|_| "No se pudo vincular el dispositivo; revisa invitación y conexión")?;
+    let response =
+        ApiClient::link_with_session(&base, &token, &name, &label, existing_session.as_deref())
+            .await
+            .map_err(|e| match e {
+                proyecta_turso_sync::api::ApiFailure::Conflict => {
+                    "Esta identidad ya pertenece a esa iglesia o grupo".to_owned()
+                }
+                _ => "No se pudo vincular el dispositivo; revisa invitación y conexión".to_owned(),
+            })?;
+    profile_from_auth(base, name, response)
+}
+
+fn profile_from_auth(base: String, name: String, response: Value) -> Result<Profile, String> {
     let user_id = serde_json::from_value(response["userId"].clone())
         .map_err(|_| "Respuesta de identidad no válida")?;
     let workspace_id = serde_json::from_value(response["workspaceId"].clone())
         .map_err(|_| "Respuesta de iglesia no válida")?;
+    let workspace_name = response["workspaceName"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let session = response["session"]
         .as_str()
         .ok_or("Sesión no válida")?
@@ -201,6 +247,7 @@ pub async fn link_profile(
         base,
         user_id,
         workspace_id,
+        workspace_name,
         display_name: name,
         session,
         bands: Vec::new(),
@@ -209,6 +256,25 @@ pub async fn link_profile(
 
 fn default_foreground() -> bool {
     true
+}
+fn parse_required_uuid<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Uuid, D::Error> {
+    let raw: String = serde::Deserialize::deserialize(d)?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(serde::de::Error::custom(
+            "Selecciona un perfil o elemento válido antes de ejecutar la acción",
+        ));
+    }
+    Uuid::parse_str(trimmed).map_err(|_| serde::de::Error::custom("Identificador UUID no válido"))
+}
+fn parse_optional_uuid<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
+    let opt: Option<String> = serde::Deserialize::deserialize(d)?;
+    match opt.as_deref().map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(raw) => Uuid::parse_str(raw)
+            .map(Some)
+            .map_err(|_| serde::de::Error::custom("Identificador UUID no válido")),
+    }
 }
 #[derive(serde::Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
@@ -223,9 +289,25 @@ pub enum Command {
         token: String,
         name: String,
         label: String,
+        #[serde(
+            default,
+            rename = "existingProfileId",
+            deserialize_with = "parse_optional_uuid"
+        )]
+        existing_profile_id: Option<Uuid>,
+    },
+    CreateWorkspace {
+        base: String,
+        token: String,
+        #[serde(rename = "workspaceName")]
+        workspace_name: String,
+        name: String,
+        password: String,
     },
     Activate {
+        #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
+        #[serde(default, deserialize_with = "parse_optional_uuid")]
         band: Option<Uuid>,
         #[serde(default = "default_foreground")]
         foreground: bool,
@@ -241,6 +323,7 @@ pub enum Command {
     },
     Resolve {
         scope: String,
+        #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
         replacement: Option<ApiOperation>,
         draft: Value,
@@ -250,10 +333,12 @@ pub enum Command {
     },
     Reconnect,
     Bands {
+        #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
     },
     SaveDraft {
         scope: String,
+        #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
         draft: Value,
     },
@@ -270,24 +355,69 @@ pub enum Command {
         chart: String,
         title: String,
         key: String,
+        #[serde(default, deserialize_with = "parse_optional_uuid")]
         id: Option<Uuid>,
         original: Option<lumenstage_core::Song>,
     },
     Account {
+        #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
         operation: AccountCommand,
+    },
+    Qr {
+        text: String,
     },
 }
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum AccountCommand {
-    Invitation { band: Option<Uuid> },
-    CreateBand { name: String, operation: Uuid },
-    RemoveBandMember { band: Uuid, user: Uuid },
+    Invitation {
+        #[serde(default, deserialize_with = "parse_optional_uuid")]
+        band: Option<Uuid>,
+    },
+    CreateBand {
+        name: String,
+        #[serde(deserialize_with = "parse_required_uuid")]
+        operation: Uuid,
+    },
+    Members,
+    AddBandMember {
+        #[serde(deserialize_with = "parse_required_uuid")]
+        band: Uuid,
+        #[serde(deserialize_with = "parse_required_uuid")]
+        user: Uuid,
+    },
+    SetBandMemberRole {
+        #[serde(deserialize_with = "parse_required_uuid")]
+        band: Uuid,
+        #[serde(deserialize_with = "parse_required_uuid")]
+        user: Uuid,
+        role: String,
+        #[serde(rename = "expectedVersion")]
+        expected_version: u64,
+    },
+    SetMemberRole {
+        #[serde(deserialize_with = "parse_required_uuid")]
+        user: Uuid,
+        role: String,
+        #[serde(rename = "expectedVersion")]
+        expected_version: u64,
+    },
+    RemoveBandMember {
+        #[serde(deserialize_with = "parse_required_uuid")]
+        band: Uuid,
+        #[serde(deserialize_with = "parse_required_uuid")]
+        user: Uuid,
+    },
     DeviceLink,
-    Reinforce { password: String },
+    Reinforce {
+        password: String,
+    },
     Sessions,
-    Revoke { device: Option<Uuid> },
+    Revoke {
+        #[serde(default, deserialize_with = "parse_optional_uuid")]
+        device: Option<Uuid>,
+    },
 }
 pub async fn dispatch(
     state: &std::sync::Mutex<Collaboration>,
@@ -309,6 +439,25 @@ pub async fn dispatch(
                 AccountCommand::CreateBand { name, operation } => {
                     client.create_band(name, operation).await
                 }
+                AccountCommand::Members => client.members().await,
+                AccountCommand::AddBandMember { band, user } => {
+                    client.add_band_member(band, user).await
+                }
+                AccountCommand::SetBandMemberRole {
+                    band,
+                    user,
+                    role,
+                    expected_version,
+                } => {
+                    client
+                        .set_band_member_role(band, user, &role, expected_version)
+                        .await
+                }
+                AccountCommand::SetMemberRole {
+                    user,
+                    role,
+                    expected_version,
+                } => client.set_member_role(user, &role, expected_version).await,
                 AccountCommand::RemoveBandMember { band, user } => {
                     client.remove_band_member(band, user).await
                 }
@@ -317,8 +466,18 @@ pub async fn dispatch(
                 AccountCommand::Sessions => client.sessions().await,
                 AccountCommand::Revoke { device } => client.revoke(device).await,
             };
-            result.map_err(|_| {
-                "Operación no autorizada o sin conexión; los datos locales se conservan".into()
+            result.map_err(|e| match e {
+                proyecta_turso_sync::api::ApiFailure::Reauthorize => {
+                    "Sesión caducada o credenciales incorrectas; vuelve a vincular o verificar"
+                        .into()
+                }
+                proyecta_turso_sync::api::ApiFailure::Forbidden => {
+                    "Requiere permiso suficiente o reforzar sesión administrativa (5 min)".into()
+                }
+                proyecta_turso_sync::api::ApiFailure::Conflict => {
+                    "Conflicto de versión o estado; actualiza la vista e inténtalo de nuevo".into()
+                }
+                _ => "Sin conexión o error de servidor; los datos locales se conservan".into(),
             })
         }
         Command::Link {
@@ -326,6 +485,33 @@ pub async fn dispatch(
             token,
             name,
             label,
+            existing_profile_id,
+        } => {
+            let (generation, existing_session) = {
+                let state = lock()?;
+                if state.vault.is_none() {
+                    return Err(LOCKED.into());
+                }
+                let session = match existing_profile_id {
+                    Some(id) => Some(state.profile(id)?.session.clone()),
+                    None => None,
+                };
+                (state.generation, session)
+            };
+            let profile =
+                link_profile(base, Zeroizing::new(token), name, label, existing_session).await?;
+            let mut state = lock()?;
+            if state.generation != generation {
+                return Err("El perfil cambió durante la vinculación".into());
+            }
+            state.add_profile(profile)
+        }
+        Command::CreateWorkspace {
+            base,
+            token,
+            workspace_name,
+            name,
+            password,
         } => {
             let generation = {
                 let state = lock()?;
@@ -334,10 +520,26 @@ pub async fn dispatch(
                 }
                 state.generation
             };
-            let profile = link_profile(base, Zeroizing::new(token), name, label).await?;
+            let response =
+                ApiClient::create_workspace(&base, &token, &workspace_name, &name, &password)
+                    .await
+                    .map_err(|e| {
+                        match e {
+                proyecta_turso_sync::api::ApiFailure::Reauthorize
+                | proyecta_turso_sync::api::ApiFailure::Forbidden => {
+                    "Autorización de plataforma no válida para crear iglesia".to_owned()
+                }
+                proyecta_turso_sync::api::ApiFailure::InvalidRequest => {
+                    "Revisa la URL, el nombre de iglesia y la contraseña (mínimo 15 caracteres)"
+                        .to_owned()
+                }
+                _ => "No se pudo crear la iglesia; revisa conexión".to_owned(),
+            }
+                    })?;
+            let profile = profile_from_auth(base, name, response)?;
             let mut state = lock()?;
             if state.generation != generation {
-                return Err("El perfil cambió durante la vinculación".into());
+                return Err("El perfil cambió durante la creación".into());
             }
             state.add_profile(profile)
         }
@@ -355,6 +557,15 @@ pub async fn dispatch(
                 .as_array()
                 .ok_or("Bandas no válidas")?
                 .clone();
+            let workspace_name = if profile.workspace_name.is_empty() {
+                client
+                    .profile()
+                    .await
+                    .ok()
+                    .and_then(|p| p["workspaceName"].as_str().map(str::to_owned))
+            } else {
+                None
+            };
             let mut state = lock()?;
             if state.generation != generation {
                 return Err("El perfil cambió".into());
@@ -366,6 +577,9 @@ pub async fn dispatch(
                 .find(|p| p.id == id)
                 .ok_or(LOCKED)?;
             target.bands = bands;
+            if let Some(name) = workspace_name {
+                target.workspace_name = name;
+            }
             vault.save()?;
             state.status()
         }
@@ -501,6 +715,14 @@ pub async fn dispatch(
                     state.signal(SyncSignal::Reconnect);
                     state.status()
                 }
+                Command::Qr { text } => {
+                    let svg = qrcode::QrCode::new(text.as_bytes())
+                        .map_err(|_| "No se pudo generar el código QR".to_owned())?
+                        .render::<qrcode::render::svg::Color>()
+                        .min_dimensions(180, 180)
+                        .build();
+                    Ok(json!({ "svg": svg }))
+                }
                 _ => unreachable!(),
             }
         }
@@ -525,6 +747,7 @@ mod tests {
                 base: "https://unused.invalid/v1".into(),
                 user_id: Uuid::new_v4(),
                 workspace_id: Uuid::new_v4(),
+                workspace_name: "Synthetic".into(),
                 display_name: "Synthetic".into(),
                 session: "a".repeat(64),
                 bands: vec![],
@@ -604,7 +827,89 @@ mod tests {
                 .len(),
             1
         );
+        // Empty UUID strings must yield actionable errors instead of low-level length errors.
+        let empty_id: Result<Command, _> = serde_json::from_value(json!({
+            "action": "activate",
+            "id": "",
+            "band": ""
+        }));
+        assert!(empty_id.is_err());
+        let empty_opt: Command = serde_json::from_value(json!({
+            "action": "activate",
+            "id": ids[0],
+            "band": ""
+        }))
+        .unwrap();
+        assert!(matches!(empty_opt, Command::Activate { band: None, .. }));
+
+        // Verify multi-church official_songs() cache isolation and merge with local songs.
+        let song_a = lumenstage_core::rehearsal::parse_chordpro(
+            "{title: Canto Iglesia A}\n{key: G}\n[G]Hola",
+            "a.cho",
+        )
+        .unwrap();
+        let song_b = lumenstage_core::rehearsal::parse_chordpro(
+            "{title: Canto Iglesia B}\n{key: D}\n[D]Hola",
+            "b.cho",
+        )
+        .unwrap();
+        let local_song = lumenstage_core::rehearsal::parse_chordpro(
+            "{title: Canto Local}\n{key: C}\n[C]Local",
+            "local.cho",
+        )
+        .unwrap();
+        reopened.activate_foreground(ids[0], None, false).unwrap();
+        let scope_a = format!(
+            "{}:{}:",
+            reopened.profile(ids[0]).unwrap().workspace_id,
+            reopened.profile(ids[0]).unwrap().user_id
+        );
+        SongbookStore::open(&root.join(format!("api-{}.sqlite3", ids[0])))
+            .unwrap()
+            .accept_api_page(
+                &scope_a,
+                &json!({
+                    "documents": [{
+                        "entityType": "song",
+                        "document": { "id": song_a.id, "version": 1, "revision": 1, "deleted": false, "song": song_a }
+                    }],
+                    "cursor": "c1",
+                    "complete": true
+                }),
+                true,
+            )
+            .unwrap();
+        reopened.activate_foreground(ids[1], None, false).unwrap();
+        let scope_b = format!(
+            "{}:{}:",
+            reopened.profile(ids[1]).unwrap().workspace_id,
+            reopened.profile(ids[1]).unwrap().user_id
+        );
+        SongbookStore::open(&root.join(format!("api-{}.sqlite3", ids[1])))
+            .unwrap()
+            .accept_api_page(
+                &scope_b,
+                &json!({
+                    "documents": [{
+                        "entityType": "song",
+                        "document": { "id": song_b.id, "version": 1, "revision": 1, "deleted": false, "song": song_b }
+                    }],
+                    "cursor": "c2",
+                    "complete": true
+                }),
+                true,
+            )
+            .unwrap();
+        assert_eq!(reopened.official_songs().unwrap(), vec![song_b.clone()]);
+        reopened.activate_foreground(ids[0], None, false).unwrap();
+        assert_eq!(reopened.official_songs().unwrap(), vec![song_a.clone()]);
+        let merged = lumenstage_core::merge_official_songs(
+            vec![local_song.clone()],
+            reopened.official_songs().unwrap(),
+        );
+        assert_eq!(merged, vec![local_song, song_a]);
         reopened.lock();
+        assert!(reopened.official_songs().unwrap().is_empty());
         tokio::task::yield_now().await;
         drop(mutex);
         drop(reopened);

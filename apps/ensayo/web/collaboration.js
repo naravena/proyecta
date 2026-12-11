@@ -1,5 +1,5 @@
 // Native transport only. No session, invitation or unlock phrase is persisted here.
-export async function openCollaboration(invoke, openPublication) {
+export async function openCollaboration(invoke, openPublication, onChange) {
   const dialog = document.createElement("dialog");
   dialog.className = "shared-dialog";
   const heading = document.createElement("h2");
@@ -9,6 +9,9 @@ export async function openCollaboration(invoke, openPublication) {
   const body = document.createElement("div");
   dialog.append(heading, message, body);
   document.body.append(dialog);
+  dialog.addEventListener("close", () => {
+    onChange?.().catch(() => {});
+  });
   let renderVersion = 0;
   let state,
     songs = [],
@@ -173,7 +176,10 @@ export async function openCollaboration(invoke, openPublication) {
     const profile = select(
       profileControls,
       "Perfil",
-      state.profiles.map((p) => [p.id, `${p.displayName} · ${p.workspaceId}`]),
+      state.profiles.map((p) => [
+        p.id,
+        `${p.displayName} · ${p.workspaceName || p.workspaceId}`,
+      ]),
     );
     if (state.profiles.some((p) => p.id === state.active?.id)) {
       profile.value = state.active.id;
@@ -193,7 +199,13 @@ export async function openCollaboration(invoke, openPublication) {
         band.append(option);
       }
     }
+    const requireProfile = () => {
+      if (!profile.value) throw new Error("Selecciona un perfil válido.");
+      return profile.value;
+    };
+    let rosterCache = null;
     profile.onchange = () => {
+      rosterCache = null;
       bands();
       showMembers();
     };
@@ -203,13 +215,13 @@ export async function openCollaboration(invoke, openPublication) {
     button(profileControls, "Abrir perfil y banda", async () => {
       await send({
         action: "activate",
-        id: profile.value,
+        id: requireProfile(),
         band: band.value || null,
       });
       await refresh();
     });
     button(profileControls, "Actualizar bandas", async () => {
-      await send({ action: "bands", id: profile.value });
+      await send({ action: "bands", id: requireProfile() });
       await refresh();
     });
     const groups = document.createElement("details");
@@ -217,40 +229,141 @@ export async function openCollaboration(invoke, openPublication) {
     profileControls.append(groups);
     const groupName = field(groups, "Nombre del grupo");
     button(groups, "Crear grupo (administración)", async () => {
+      const id = requireProfile();
       const name = groupName.value.trim();
       if (!name || name.length > 100) throw new Error("Introduce un nombre de grupo válido.");
-      const key = JSON.stringify([profile.value, name]);
+      const key = JSON.stringify([id, name]);
       if (!bandOperations.has(key)) bandOperations.set(key, crypto.randomUUID());
       await send({
         action: "account",
-        id: profile.value,
+        id,
         operation: { kind: "createBand", name, operation: bandOperations.get(key) },
       });
-      await send({ action: "bands", id: profile.value });
+      await send({ action: "bands", id });
       bandOperations.delete(key);
       await refresh();
     });
     const members = document.createElement("div");
     groups.append(members);
+    const churchMembers = document.createElement("div");
+    groups.append(churchMembers);
+    async function loadRoster() {
+      rosterCache = await send({
+        action: "account",
+        id: requireProfile(),
+        operation: { kind: "members" },
+      });
+      showMembers();
+      showChurchMembers();
+    }
+    button(groups, "Cargar integrantes y roles de la iglesia", loadRoster);
     function showMembers() {
       members.replaceChildren();
       const selectedBand = state.profiles.find((p) => p.id === profile.value)
         ?.bands.find((item) => item.id === band.value);
       if (!selectedBand) return;
+      const bandRoles = rosterCache?.bandMembers?.filter((m) => m.bandId === selectedBand.id) || [];
+      if (rosterCache?.members?.length) {
+        const available = rosterCache.members.filter(
+          (m) => !(selectedBand.members || []).some((bm) => bm.userId === m.userId),
+        );
+        if (available.length) {
+          const addSelect = select(
+            members,
+            "Añadir integrante de la iglesia al grupo",
+            available.map((m) => [m.userId, `${m.displayName} (${m.role})`]),
+          );
+          button(members, "Añadir al grupo", async () => {
+            await send({
+              action: "account",
+              id: requireProfile(),
+              operation: { kind: "addBandMember", band: selectedBand.id, user: addSelect.value },
+            });
+            await send({ action: "bands", id: requireProfile() });
+            await loadRoster();
+          });
+        }
+      }
       for (const member of selectedBand.members || []) {
         const row = document.createElement("div");
         members.append(row);
-        text(row, member.displayName);
-        button(row, "Retirar del grupo", async () => {
-          if (!confirm("¿Retirar este integrante del grupo?")) return;
-          await send({
-            action: "account",
-            id: profile.value,
-            operation: { kind: "removeBandMember", band: selectedBand.id, user: member.userId },
+        const roleInfo = bandRoles.find((r) => r.userId === member.userId);
+        const isProtected = roleInfo ? (roleInfo.protected || roleInfo.role === "director") : false;
+        text(row, `${member.displayName}${roleInfo ? ` · ${roleInfo.role}` : ""}`);
+        if (roleInfo && !roleInfo.protected) {
+          button(row, "Hacer director (admin)", async () => {
+            await send({
+              action: "account",
+              id: requireProfile(),
+              operation: {
+                kind: "setBandMemberRole",
+                band: selectedBand.id,
+                user: member.userId,
+                role: "director",
+                expectedVersion: roleInfo.version,
+              },
+            });
+            await loadRoster();
           });
-          await send({ action: "bands", id: profile.value });
-          await refresh();
-        });
+        } else if (roleInfo?.role === "director") {
+          button(row, "Quitar dirección (admin)", async () => {
+            await send({
+              action: "account",
+              id: requireProfile(),
+              operation: {
+                kind: "setBandMemberRole",
+                band: selectedBand.id,
+                user: member.userId,
+                role: "member",
+                expectedVersion: roleInfo.version,
+              },
+            });
+            await loadRoster();
+          });
+        }
+        if (!isProtected) {
+          button(row, "Retirar del grupo", async () => {
+            if (!confirm("¿Retirar este integrante del grupo?")) return;
+            await send({
+              action: "account",
+              id: requireProfile(),
+              operation: { kind: "removeBandMember", band: selectedBand.id, user: member.userId },
+            });
+            await send({ action: "bands", id: requireProfile() });
+            await refresh();
+          });
+        }
+      }
+    }
+    function showChurchMembers() {
+      churchMembers.replaceChildren();
+      if (!rosterCache?.members?.length) return;
+      text(churchMembers, "Integrantes de la iglesia", "h4");
+      for (const person of rosterCache.members) {
+        const row = document.createElement("div");
+        churchMembers.append(row);
+        text(row, `${person.displayName} · ${person.role}${person.isOwner ? " · propietario" : ""}`);
+        if (!person.isOwner) {
+          const roleSelect = select(row, "Rol iglesia", [
+            ["viewer", "Lector / miembro"],
+            ["editor", "Editor"],
+            ["admin", "Administrador"],
+          ]);
+          roleSelect.value = person.role;
+          button(row, "Guardar rol (admin)", async () => {
+            await send({
+              action: "account",
+              id: requireProfile(),
+              operation: {
+                kind: "setMemberRole",
+                user: person.userId,
+                role: roleSelect.value,
+                expectedVersion: person.version,
+              },
+            });
+            await loadRoster();
+          });
+        }
       }
     }
     showMembers();
@@ -269,27 +382,29 @@ export async function openCollaboration(invoke, openPublication) {
       password.value = "";
       await send({
         action: "account",
-        id: profile.value,
+        id: requireProfile(),
         operation: { kind: "reinforce", password: value },
       });
       message.textContent = "Sesión reforzada temporalmente";
     });
+    const devicesList = document.createElement("div");
     button(account, "Ver dispositivos revocables", async () => {
       const result = await send({
         action: "account",
-        id: profile.value,
+        id: requireProfile(),
         operation: { kind: "sessions" },
       });
+      devicesList.replaceChildren();
       for (const device of result.devices) {
         const row = document.createElement("div");
-        account.append(row);
+        devicesList.append(row);
         text(row, `${device.label}${device.revoked_at ? " · revocado" : ""}`);
         if (!device.revoked_at)
           button(row, "Revocar dispositivo", async () => {
             if (confirm("¿Revocar todas las sesiones de este dispositivo?")) {
               await send({
                 action: "account",
-                id: profile.value,
+                id: requireProfile(),
                 operation: { kind: "revoke", device: device.id },
               });
               await refresh();
@@ -297,6 +412,7 @@ export async function openCollaboration(invoke, openPublication) {
           });
       }
     });
+    account.append(devicesList);
     button(account, "Revocar sesión actual", async () => {
       if (
         confirm(
@@ -305,32 +421,53 @@ export async function openCollaboration(invoke, openPublication) {
       ) {
         await send({
           action: "account",
-          id: profile.value,
+          id: requireProfile(),
           operation: { kind: "revoke", device: null },
         });
         await send({ action: "lock" });
         await refresh();
       }
     });
+    const inviteBox = document.createElement("div");
     const invitation = async (operation) => {
       const result = await send({
         action: "account",
-        id: profile.value,
+        id: requireProfile(),
         operation,
       });
+      inviteBox.replaceChildren();
       const code = new URL(state.profiles.find((p) => p.id === profile.value).base);
       code.hash = result.token;
       const output = field(
-        account,
+        inviteBox,
         "Vínculo temporal de un uso (compartir en privado)",
         code.href,
         "password",
       );
       output.readOnly = true;
-      button(account, "Mostrar / ocultar vínculo", () => {
+      button(inviteBox, "Mostrar / ocultar vínculo", () => {
         output.type = output.type === "password" ? "text" : "password";
       });
-      text(account, `Caduca: ${new Date(result.expiresAt).toLocaleString()}`);
+      if (navigator.clipboard?.writeText) {
+        button(inviteBox, "Copiar código", async () => {
+          await navigator.clipboard.writeText(code.href);
+          message.textContent = "Código de vinculación copiado";
+        });
+      }
+      try {
+        const qr = await send({ action: "qr", text: code.href });
+        if (qr?.svg) {
+          const img = document.createElement("img");
+          img.alt = "Código QR de vinculación temporal";
+          img.src = `data:image/svg+xml;base64,${btoa(qr.svg)}`;
+          img.style.width = "160px";
+          img.style.height = "160px";
+          inviteBox.append(img);
+        }
+      } catch {
+        /* QR rendering is optional on web targets without native SVG generator. */
+      }
+      text(inviteBox, `Caduca: ${new Date(result.expiresAt).toLocaleString()}`);
     };
     button(account, "Invitar a la banda seleccionada", () =>
       invitation({ kind: "invitation", band: band.value || null }),
@@ -338,12 +475,22 @@ export async function openCollaboration(invoke, openPublication) {
     button(account, "Vincular otro dispositivo a mi identidad", () =>
       invitation({ kind: "deviceLink" }),
     );
+    account.append(inviteBox);
     const linking = document.createElement("details");
     text(linking, "Vincular otro perfil o dispositivo", "summary");
     linking.open = !hasProfiles;
     profiles.append(linking);
     const code = field(linking, "Código de invitación o dispositivo", "", "password");
     code.autocomplete = "off";
+    const identityLink = hasProfiles
+      ? select(linking, "Identidad al unirte", [
+          ["", "Nueva identidad en este dispositivo"],
+          ...state.profiles.map((p) => [
+            p.id,
+            `Unir a ${p.displayName} (${p.workspaceName || p.workspaceId})`,
+          ]),
+        ])
+      : null;
     const advanced = document.createElement("details");
     text(advanced, "Configuración avanzada: servidor y token", "summary");
     linking.append(advanced);
@@ -358,7 +505,7 @@ export async function openCollaboration(invoke, openPublication) {
     const label = field(linking, "Nombre de este dispositivo", "Proyecta");
     button(linking, "Vincular", async () => {
       const invitation = code.value.trim();
-      let server = base.value;
+      let server = base.value.trim();
       let secret = token.value.trim();
       code.value = "";
       token.value = "";
@@ -382,6 +529,37 @@ export async function openCollaboration(invoke, openPublication) {
         token: secret,
         name: name.value,
         label: label.value,
+        ...(identityLink?.value ? { existingProfileId: identityLink.value } : {}),
+      });
+      await refresh();
+    });
+    const createChurch = document.createElement("details");
+    text(createChurch, "Crear iglesia adicional (autorización de plataforma)", "summary");
+    linking.append(createChurch);
+    const churchBase = field(createChurch, "API HTTPS (terminada en /v1)", "https://");
+    const platformToken = field(createChurch, "Token de plataforma", "", "password");
+    platformToken.autocomplete = "off";
+    const churchName = field(createChurch, "Nombre de la iglesia");
+    const ownerName = field(createChurch, "Nombre visible del propietario");
+    const ownerPassword = field(
+      createChurch,
+      "Contraseña administrativa (mín. 15 caracteres)",
+      "",
+      "password",
+    );
+    ownerPassword.autocomplete = "off";
+    button(createChurch, "Crear iglesia autorizada", async () => {
+      const secret = platformToken.value.trim();
+      const pw = ownerPassword.value;
+      platformToken.value = "";
+      ownerPassword.value = "";
+      await send({
+        action: "createWorkspace",
+        base: churchBase.value.trim(),
+        token: secret,
+        workspaceName: churchName.value,
+        name: ownerName.value,
+        password: pw,
       });
       await refresh();
     });
@@ -694,11 +872,17 @@ export async function openCollaboration(invoke, openPublication) {
       button(row, "Editar orden, repeticiones y tonos", () =>
         editSetlist(setlist),
       );
-      button(row, "Publicar revisión", () =>
-        queue("setlist.publish", setlist.id, setlist.version, {
+      button(row, "Publicar revisión", () => {
+        if (!setlist.entries?.length) {
+          throw new Error("Añade al menos una canción antes de publicar.");
+        }
+        if (setlist.entries.some((e) => e.proposalId)) {
+          throw new Error("Aprueba las propuestas pendientes antes de publicar.");
+        }
+        return queue("setlist.publish", setlist.id, setlist.version, {
           bandId: state.active.bandId,
-        }),
-      );
+        });
+      });
     }
     button(panel, "Nuevo repertorio", () => editSetlist());
   }
@@ -872,16 +1056,17 @@ export async function openCollaboration(invoke, openPublication) {
         Intl.DateTimeFormat().resolvedOptions().timeZone,
       );
       const participants = participantFields(editor);
-      button(editor, "Guardar evento", () =>
-        queue("event.write", crypto.randomUUID(), 0, {
+      button(editor, "Guardar evento", () => {
+        if (!date.value) throw new Error("Indica la fecha y hora del evento.");
+        return queue("event.write", crypto.randomUUID(), 0, {
           bandId: state.active.bandId,
           name: name.value,
           kind: kind.value,
           startsAt: new Date(date.value).toISOString(),
           timezone: timezone.value,
           participants: participants(),
-        }),
-      );
+        });
+      });
     });
     for (const event of events) {
       const row = document.createElement("div");
@@ -909,6 +1094,11 @@ export async function openCollaboration(invoke, openPublication) {
         button(editor, "Confirmar explícitamente", async () => {
           const selected = songs.find((s) => s.id === song.value);
           if (!selected) throw new Error("Elige una canción oficial");
+          if (!date.value) throw new Error("Indica la fecha y hora real.");
+          const selectedParticipants = participants();
+          if (!selectedParticipants.length) {
+            throw new Error("Indica al menos un integrante participante.");
+          }
           if (
             !confirm(
               "¿Confirmar esta interpretación real? No se deduce de los clics ni del directo.",
@@ -922,7 +1112,7 @@ export async function openCollaboration(invoke, openPublication) {
             revision: selected.revision,
             performedKey: key.value || null,
             performedAt: new Date(date.value).toISOString(),
-            participants: participants(),
+            participants: selectedParticipants,
           });
         });
       });

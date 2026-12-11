@@ -34,7 +34,15 @@ async function request(p,path,body,method,operation) {
   if (base.protocol !== 'https:' || !['/v1','/functions/v1/proyecta/v1'].includes(base.pathname) || base.search || base.hash || base.username || base.password) throw new Error('Usa una URL HTTPS válida de la API v1');
   const response = await fetch(p.base + path,{method:method || (body ? 'POST':'GET'),headers:{'Content-Type':'application/json',...(operation ? {'Idempotency-Key':operation} : {}),...(p.session ? {Authorization:`Bearer ${p.session}`} : {})},body:body ? JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
   if (!response.ok) {
-    const error = new Error(response.status === 401 || response.status === 403 ? 'Sesión caducada o revocada; vuelve a vincular el perfil. Se conservan borradores.' : 'Sincronización pendiente; revisa conexión y permisos');
+    const error = new Error(
+      response.status === 401
+        ? 'Sesión caducada o revocada; vuelve a vincular el perfil. Se conservan borradores.'
+        : response.status === 403
+          ? 'Requiere permiso suficiente o reforzar sesión administrativa (5 min).'
+          : response.status === 409
+            ? 'Conflicto pendiente; revisa conexión y borradores.'
+            : 'Sincronización pendiente; revisa conexión y permisos'
+    );
     error.status = response.status;
     throw error;
   }
@@ -46,6 +54,13 @@ async function status() {
   const data = active ? await read(active.scope) || fresh() : null;
   return {unlocked:Boolean(key),profiles:profiles.map(({session,...p})=>p),active:active ? {...active,pending:data.pending,connection:active.connection || 'Esperando sincronización'}:null};
 }
+export async function officialSongs() {
+  if (!active) return [];
+  const data = await read(active.scope) || fresh();
+  return Object.values(data.documents || {})
+    .filter(row => row.entityType === 'song' && row.document?.deleted !== true && row.document?.song)
+    .map(row => row.document.song);
+}
 async function cycle() {
   if (!active || document.hidden || Date.now() < retryAt) return;
   const current = {...active}, p = profile(current.id), epoch = generation;
@@ -55,14 +70,16 @@ async function cycle() {
     if (actor.userId !== p.userId || actor.workspaceId !== p.workspaceId) throw new Error('La sesión no corresponde a esta cola local');
     const data = await read(current.scope) || fresh();
     const operations = data.pending.slice(0,1);
+    let rejected = null;
     if (operations.length) {
       try {
         const ack = await request(p,'/sync/operations',{operations}); still();
         if (ack.results?.length !== operations.length || ack.results.some((r,i)=>r.entityId !== operations[i].entityId || !Number.isSafeInteger(r.version))) throw new Error('Confirmación incompleta; se conserva cola');
         await update(current.scope, value => ({...value,pending:value.pending.filter(op=>!operations.some(sent=>sent.id === op.id))}));
       } catch (error) {
-        if (error.status !== 409) throw error;
-        await update(current.scope,value=>({...value,conflict:true}));
+        if (error.status === 409) await update(current.scope,value=>({...value,conflict:true}));
+        else if ([400, 403, 404, 413].includes(error.status)) rejected = error;
+        else throw error;
       }
     }
     for (let pageIndex=0;pageIndex<2;pageIndex++) {
@@ -90,12 +107,13 @@ async function cycle() {
       });
       if (page.complete) break;
     }
+    if (rejected) throw rejected;
     const position = await read(current.scope);
     still();active.connection=position?.snapshot?'Descargando cancionero':'Sincronizado'; attempt=0;retryAt=0;
   } catch(error) {
     if (generation === epoch && active?.scope === current.scope) {
       active.connection=error.message;
-      active.stopped=error.status===401 || error.status===403;
+      active.stopped=error.status===401;
       retryAt=Date.now()+Math.min(300000,1000*2**Math.min(attempt++,8))*(0.75+Math.random()/2);
     }
   }
@@ -119,31 +137,51 @@ export async function dispatch(r) {
     case 'link': {
       if (!key) throw new Error('Desbloquea perfiles');
       const epoch=generation;
-      const result=await request({base:r.base},'/invitations/accept',{token:r.token,displayName:r.name,deviceLabel:r.label});
+      const existing = r.existingProfileId ? profile(r.existingProfileId) : null;
+      const result=await request({base:r.base,session:existing?.session},'/invitations/accept',{token:r.token,displayName:r.name,deviceLabel:r.label,...(existing?{linkExisting:true}:{})});
       if (generation!==epoch) throw new Error('El perfil cambió');
       if (!/^[a-f0-9]{64}$/.test(result.session) || !result.userId || !result.workspaceId) throw new Error('Sesión no válida');
       const previous=profiles.find(p=>p.base===r.base && p.userId===result.userId && p.workspaceId===result.workspaceId);
-      const p={id:previous?.id || crypto.randomUUID(),base:r.base,userId:result.userId,workspaceId:result.workspaceId,displayName:r.name,session:result.session,bands:previous?.bands || []};
+      const p={id:previous?.id || crypto.randomUUID(),base:r.base,userId:result.userId,workspaceId:result.workspaceId,workspaceName:result.workspaceName || previous?.workspaceName || '',displayName:r.name,session:result.session,bands:previous?.bands || []};
       profiles=profiles.filter(old=>old.id!==p.id);profiles.push(p);await vaultSave();return status();
     }
-    case 'bands': {const p=profile(r.id),epoch=generation;const result=await request(p,'/bands');if(epoch!==generation) throw new Error('El perfil cambió');if(!Array.isArray(result.bands)) throw new Error('Bandas no válidas');p.bands=result.bands;await vaultSave();return status();}
+    case 'createWorkspace': {
+      if (!key) throw new Error('Desbloquea perfiles');
+      const epoch=generation;
+      const result=await request({base:r.base,session:r.token},'/workspaces',{workspaceName:r.workspaceName,displayName:r.name,password:r.password});
+      if (generation!==epoch) throw new Error('El perfil cambió');
+      if (!/^[a-f0-9]{64}$/.test(result.session) || !result.userId || !result.workspaceId) throw new Error('Sesión no válida');
+      const p={id:crypto.randomUUID(),base:r.base,userId:result.userId,workspaceId:result.workspaceId,workspaceName:result.workspaceName || r.workspaceName,displayName:r.name,session:result.session,bands:[]};
+      profiles.push(p);await vaultSave();return status();
+    }
+    case 'bands': {
+      const p=profile(r.id),epoch=generation;
+      const result=await request(p,'/bands');
+      if(epoch!==generation) throw new Error('El perfil cambió');
+      if(!Array.isArray(result.bands)) throw new Error('Bandas no válidas');
+      p.bands=result.bands;
+      if (!p.workspaceName) {
+        try { const info = await request(p,'/profile'); if (info.workspaceName) p.workspaceName = info.workspaceName; } catch {}
+      }
+      await vaultSave();return status();
+    }
     case 'activate': {
       const p=profile(r.id);
       if(r.band && !p.bands.some(b=>b.id===r.band)) throw new Error('Banda no disponible');
-      generation++;active={id:p.id,bandId:r.band,scope:scopeOf(p,r.band)};retryAt=0;
+      generation++;active={id:p.id,bandId:r.band || null,scope:scopeOf(p,r.band)};retryAt=0;
       await update(active.scope,value=>value || fresh());void sync();return status();
     }
     case 'foreground': if(r.active) void sync();return null;
-    case 'reconnect': await sync();return status();
+    case 'reconnect': if (active) { active.stopped = false; retryAt = 0; } await sync();return status();
     case 'documents': {
       const a=requireScope(active?.scope),data=await read(a.scope) || fresh();
       return Object.values(data.documents).filter(row=>row.entityType===r.kind && row.document.id>r.after).sort((a,b)=>a.document.id.localeCompare(b.document.id)).slice(0,100);
     }
     case 'drafts': {const a=requireScope(active?.scope),data=await read(a.scope) || fresh();return Object.entries(data.drafts).filter(([id])=>id>r.after).sort(([a],[b])=>a.localeCompare(b)).slice(0,100).map(([id,draft])=>({id,draft}));}
     case 'saveDraft': {const a=requireScope(r.scope);await update(a.scope,data=>{data ||= fresh();data.drafts[r.id]=r.draft;return data;});return null;}
-    case 'queue': {const a=requireScope(r.scope);await update(a.scope,data=>{requireScope(r.scope);return enqueue(data || fresh(),r.operation,r.draft);});void sync();return null;}
+    case 'queue': {const a=requireScope(r.scope);await update(a.scope,data=>{requireScope(r.scope);return enqueue(data || fresh(),r.operation,r.draft);});retryAt=0;void sync();return null;}
     case 'resolve': {
-      const a=requireScope(r.scope);await update(a.scope,data=>{requireScope(r.scope);if(!data.pending.some(op=>op.id===r.id)) throw new Error('Pendiente no encontrado');data.pending=data.pending.filter(op=>op.id!==r.id);if(r.replacement) {if(r.replacement.id===r.id) throw new Error('La resolución necesita otro UUID');enqueue(data,r.replacement,r.draft);}return data;});void sync();return null;
+      const a=requireScope(r.scope);await update(a.scope,data=>{requireScope(r.scope);if(!data.pending.some(op=>op.id===r.id)) throw new Error('Pendiente no encontrado');data.pending=data.pending.filter(op=>op.id!==r.id);if(r.replacement) {if(r.replacement.id===r.id) throw new Error('La resolución necesita otro UUID');enqueue(data,r.replacement,r.draft);}return data;});retryAt=0;void sync();return null;
     }
     case 'account': {
       const p=profile(r.id), op=r.operation;
@@ -151,6 +189,10 @@ export async function dispatch(r) {
       if(op.kind==='reinforce') return request(p,'/admin/reinforce',{password:op.password});
       if(op.kind==='invitation') return request(p,'/invitations',op.band?{bandId:op.band}:{});
       if(op.kind==='createBand') return request(p,'/bands',{name:op.name},'POST',op.operation);
+      if(op.kind==='members') return request(p,'/members');
+      if(op.kind==='addBandMember') return request(p,`/bands/${op.band}/members`,{userId:op.user});
+      if(op.kind==='setBandMemberRole') return request(p,`/bands/${op.band}/members/${op.user}`,{role:op.role,expectedVersion:op.expectedVersion},'PATCH');
+      if(op.kind==='setMemberRole') return request(p,`/members/${op.user}`,{role:op.role,expectedVersion:op.expectedVersion},'PATCH');
       if(op.kind==='removeBandMember') return request(p,`/bands/${op.band}/members/${op.user}`,null,'DELETE');
       if(op.kind==='deviceLink') return request(p,'/devices/link',{});
       if(op.kind==='revoke') return request(p,`/sessions/${op.device || 'current'}`,null,'DELETE');

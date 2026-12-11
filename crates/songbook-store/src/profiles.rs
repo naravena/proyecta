@@ -23,6 +23,8 @@ pub struct Profile {
     pub base: String,
     pub user_id: Uuid,
     pub workspace_id: Uuid,
+    #[serde(default)]
+    pub workspace_name: String,
     pub display_name: String,
     pub session: String,
     #[serde(default)]
@@ -130,6 +132,7 @@ mod tests {
             base: "https://synthetic.test/v1".into(),
             user_id: Uuid::new_v4(),
             workspace_id: Uuid::new_v4(),
+            workspace_name: "Synthetic".into(),
             display_name: "Synthetic".into(),
             session: "SECRET_SENTINEL".into(),
             bands: vec![],

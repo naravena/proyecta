@@ -82,6 +82,7 @@ try {
   await page
     .getByRole("button", { name: "Desbloquear / crear almacén" })
     .click();
+  await page.getByText("Synthetic · Iglesia Sintética", { exact: false }).waitFor();
   await page
     .getByLabel("Banda", { exact: true })
     .selectOption({ label: "Synthetic band" });

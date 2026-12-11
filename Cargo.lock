@@ -3394,6 +3394,7 @@ dependencies = [
  "chacha20poly1305",
  "lumenstage-core",
  "proyecta-turso-sync",
+ "qrcode",
  "rusqlite",
  "serde",
  "serde_json",

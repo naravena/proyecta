@@ -398,6 +398,7 @@ impl ApiSync {
         let scope = self.scope();
         let operations = store.api_pending(&scope)?;
         let mut conflict = false;
+        let mut rejected: Option<ApiFailure> = None;
         if !operations.is_empty() {
             match self.client.push(&operations).await {
                 Ok(result) => {
@@ -421,6 +422,11 @@ impl ApiSync {
                     store.acknowledge_api(&scope, &operations)?;
                 }
                 Err(ApiFailure::Conflict) => conflict = true,
+                Err(
+                    e @ (ApiFailure::Forbidden | ApiFailure::Response | ApiFailure::InvalidRequest),
+                ) => {
+                    rejected = Some(e);
+                }
                 Err(e) => return Err(failure(e)),
             }
         }
@@ -449,6 +455,12 @@ impl ApiSync {
         }
         if conflict {
             return Err("Conflicto pendiente de resolución manual; estado remoto descargado sin descartar el borrador".into());
+        }
+        if let Some(reason) = rejected {
+            return Err(match reason {
+                ApiFailure::Forbidden => "Operación pendiente rechazada por permisos o refuerzo requerido; estado remoto actualizado y borrador conservado".into(),
+                _ => "Operación pendiente rechazada por datos inválidos; revisa Pendientes sin perder el borrador".into(),
+            });
         }
         Ok(())
     }

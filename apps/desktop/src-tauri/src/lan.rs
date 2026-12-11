@@ -311,9 +311,14 @@ fn route(
         },
         ("GET", "/api/songbook") if is_stage => {
             let store = app.state::<AppStore>();
-            let response = match store.snapshot.lock() {
-                Ok(snapshot) => json_response(200, &portable_songbook(&snapshot.songs)),
-                Err(_) => text_response(500, "No se pudo acceder al cancionero"),
+            let response = match (store.snapshot.lock(), store.collaboration.lock()) {
+                (Ok(snapshot), Ok(shared)) => {
+                    let official = shared.official_songs().unwrap_or_default();
+                    let songs =
+                        lumenstage_core::merge_official_songs(snapshot.songs.clone(), official);
+                    json_response(200, &portable_songbook(&songs))
+                }
+                _ => text_response(500, "No se pudo acceder al cancionero"),
             };
             response
         }

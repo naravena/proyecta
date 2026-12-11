@@ -33,6 +33,7 @@ struct AppStore {
     bible_path: PathBuf,
     lan_server: Mutex<Option<lan::LanServer>>,
     collaboration: Mutex<proyecta_songbook_store::collaboration::Collaboration>,
+    last_shared_songs: Mutex<Vec<lumenstage_core::Song>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -291,11 +292,27 @@ fn persist_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
     Ok(snapshot.clone())
 }
 
+fn merged_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
+    let mut snapshot = store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .clone();
+    let official = store
+        .collaboration
+        .lock()
+        .map_err(|_| "Almacén bloqueado".to_owned())?
+        .official_songs()?;
+    snapshot.songs = lumenstage_core::merge_official_songs(snapshot.songs, official);
+    Ok(snapshot)
+}
+
 fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
-    let snapshot = persist_snapshot(store)?;
+    let _ = persist_snapshot(store)?;
     if let Ok(shared) = store.collaboration.lock() {
         shared.signal(proyecta_songbook_store::api::SyncSignal::Save);
     }
+    let snapshot = merged_snapshot(store)?;
     app.emit("engine-state", snapshot.clone())
         .map_err(|error| error.to_string())?;
     Ok(snapshot)
@@ -303,11 +320,7 @@ fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
 
 #[tauri::command]
 fn get_snapshot(store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
-    store
-        .snapshot
-        .lock()
-        .map(|state| state.clone())
-        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())
+    merged_snapshot(&store)
 }
 
 #[tauri::command]
@@ -500,11 +513,23 @@ fn add_song_to_service(
     store: State<'_, AppStore>,
     id: EntityId,
 ) -> Result<AppSnapshot, String> {
-    store
+    let mut snapshot = store
         .snapshot
         .lock()
-        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
-        .add_song(id)?;
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+    if snapshot.add_song(id).is_err() {
+        let official = store
+            .collaboration
+            .lock()
+            .map_err(|_| "Almacén bloqueado".to_owned())?
+            .official_songs()?;
+        let song = official
+            .into_iter()
+            .find(|song| song.id == id)
+            .ok_or_else(|| "No se encontró la canción".to_owned())?;
+        snapshot.add_song_record(&song);
+    }
+    drop(snapshot);
     commit(&app, &store)
 }
 
@@ -1101,6 +1126,7 @@ fn get_lan_status(store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
 #[tauri::command]
 async fn shared_action(
     window: tauri::WebviewWindow,
+    app: AppHandle,
     store: State<'_, AppStore>,
     request: proyecta_songbook_store::collaboration::Command,
 ) -> Result<serde_json::Value, String> {
@@ -1111,8 +1137,39 @@ async fn shared_action(
         &request,
         proyecta_songbook_store::collaboration::Command::Status
     );
+    let refresh_library = matches!(
+        &request,
+        proyecta_songbook_store::collaboration::Command::Status
+            | proyecta_songbook_store::collaboration::Command::Activate { .. }
+            | proyecta_songbook_store::collaboration::Command::Lock
+            | proyecta_songbook_store::collaboration::Command::Reconnect
+    );
     let mut result =
         proyecta_songbook_store::collaboration::dispatch(&store.collaboration, request).await?;
+    if refresh_library {
+        let official = store
+            .collaboration
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .official_songs()?;
+        let changed = {
+            let mut last = store
+                .last_shared_songs
+                .lock()
+                .map_err(|_| "Almacén bloqueado")?;
+            if *last != official {
+                *last = official;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            if let Ok(snapshot) = merged_snapshot(&store) {
+                let _ = app.emit("engine-state", snapshot);
+            }
+        }
+    }
     if status {
         if let Some(pinned) = store
             .persistence
@@ -1234,6 +1291,7 @@ pub fn run() {
                 collaboration: Mutex::new(
                     proyecta_songbook_store::collaboration::Collaboration::new(data_dir.clone()),
                 ),
+                last_shared_songs: Mutex::new(Vec::new()),
             });
             Ok(())
         })

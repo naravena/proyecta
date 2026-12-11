@@ -68,15 +68,16 @@ for(const engine of [chromium,webkit]) {
     const user=crypto.randomUUID(),workspace=crypto.randomUUID(),band=crypto.randomUUID();
     const otherUser=crypto.randomUUID(),otherWorkspace=crypto.randomUUID();
     const session='a'.repeat(64), received=new Map(), songId=crypto.randomUUID();
-    const bandOperation=crypto.randomUUID();let groupCreateRequests=0;let rejectWrite=false,revoked=false,loseAck=false,pushes=0;
+    const officialSong={id:songId,title:'Oficial Iglesia',author:'Autor',slides:[{id:crypto.randomUUID(),body:'Letra oficial'}],chords:'[C]Letra oficial',key:'C'};
+    const bandOperation=crypto.randomUUID();let groupCreateRequests=0;let rejectWrite=false,forbidWrite=false,revoked=false,loseAck=false,pushes=0;
     await context.route('https://sync.example/v1/**',async route=>{
       const request=route.request(),url=new URL(request.url());
       const headers={'Access-Control-Allow-Origin':server.url.origin,'Access-Control-Allow-Headers':'authorization,content-type,idempotency-key','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS'};
       if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
       let body={},status=200;
-      if(url.pathname.endsWith('/invitations/accept'))body=request.postDataJSON().token==='second' ? {userId:otherUser,workspaceId:otherWorkspace,session:'b'.repeat(64)} : {userId:user,workspaceId:workspace,session};
+      if(url.pathname.endsWith('/invitations/accept'))body=request.postDataJSON().token==='second' ? {userId:otherUser,workspaceId:otherWorkspace,workspaceName:'Iglesia Dos',session:'b'.repeat(64)} : {userId:user,workspaceId:workspace,workspaceName:'Iglesia Uno',session};
       else if(revoked)status=401;
-      else if(url.pathname.endsWith('/profile'))body=request.headers().authorization===`Bearer ${'b'.repeat(64)}` ? {userId:otherUser,workspaceId:otherWorkspace} : {userId:user,workspaceId:workspace};
+      else if(url.pathname.endsWith('/profile'))body=request.headers().authorization===`Bearer ${'b'.repeat(64)}` ? {userId:otherUser,workspaceId:otherWorkspace,workspaceName:'Iglesia Dos'} : {userId:user,workspaceId:workspace,workspaceName:'Iglesia Uno'};
       else if(url.pathname.endsWith('/bands') && request.method()==='POST'){
         assert.equal(request.headers()['idempotency-key'],bandOperation);
         assert.equal(request.postDataJSON().name,'Grupo');
@@ -86,12 +87,13 @@ for(const engine of [chromium,webkit]) {
       else if(url.pathname.endsWith('/operations')){
         pushes++;
         const {operations}=request.postDataJSON();
-        if(rejectWrite)status=409;
+        if(forbidWrite)status=403;
+        else if(rejectWrite)status=409;
         else {
           body={results:operations.map(op=>{received.set(op.id,op);return {entityId:op.entityId,version:1};})};
           if(loseAck){loseAck=false;return route.abort('failed');}
         }
-      } else body={documents:[{entityType:'song',document:{id:songId}}],cursor:'cursor',complete:true};
+      } else body={documents:[{entityType:'song',document:{id:songId,version:1,revision:1,deleted:false,song:officialSong}}],cursor:'cursor',complete:true};
       return route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
     });
     const profileId=await page.evaluate(async()=>{
@@ -109,6 +111,7 @@ for(const engine of [chromium,webkit]) {
     assert.equal(status,'Sincronizado');
     await context.setOffline(true);
     assert.deepEqual(await page.evaluate(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'documents',kind:'song',after:''})).map(row=>row.document.id)),[songId]);
+    assert.ok(await page.evaluate(async id=>(await (await import('/adapters/web.js')).invoke('get_mobile_library')).songs.some(s=>s.id===id),songId));
     await context.setOffline(false);
     await page.evaluate(async ({id,operation})=>{
       const {dispatch}=await import('/adapters/collaboration.js');
@@ -146,6 +149,18 @@ for(const engine of [chromium,webkit]) {
     assert.equal(received.size,1);assert.ok(received.has(pendingId));
     assert.ok(pushes>=3);
     assert.equal(await page.evaluate(async()=>{const {dispatch}=await import('/adapters/collaboration.js');return (await dispatch({action:'drafts',after:''})).length;}),1);
+    forbidWrite=true;
+    await page.evaluate(async()=>{
+      const {dispatch}=await import('/adapters/collaboration.js');const state=await dispatch({action:'status'});
+      const op={id:crypto.randomUUID(),entityId:crypto.randomUUID(),action:'song.propose',baseVersion:0,document:{title:'Needs permission'}};
+      await dispatch({action:'queue',scope:state.active.scope,operation:op,draft:op.document});
+    });
+    await page.waitForTimeout(150);
+    // 403 must not permanently stop sync or block reconnect.
+    assert.notEqual(await page.evaluate(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'status'})).active.stopped),true);
+    forbidWrite=false;
+    await page.evaluate(async()=>{await (await import('/adapters/collaboration.js')).dispatch({action:'reconnect'});});
+    await page.waitForFunction(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'status'})).active.pending.length===0);
     revoked=true;
     await page.evaluate(async()=>{await (await import('/adapters/collaboration.js')).dispatch({action:'reconnect'});});
     assert.equal(await page.evaluate(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'status'})).active.stopped),true);

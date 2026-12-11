@@ -74,7 +74,7 @@ async function addToSetlist(context) {
   showDialog(addToSetlistMarkup(), 'add-to-setlist');
 }
 const actions = {
-  'shared-library': () => openCollaboration(invoke),
+  'shared-library': async () => { await openCollaboration(invoke, null, async () => { state.library = await invoke('get_mobile_library'); render(); }); },
   theme() { state.dark = !state.dark; preference.set('ensayo-dark', state.dark); render(); },
   async 'cloud-sync'() { await syncCloud(true); },
   async 'cloud-pull'() { await syncCloud(false); },

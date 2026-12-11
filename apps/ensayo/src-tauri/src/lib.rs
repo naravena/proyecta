@@ -53,67 +53,91 @@ struct ImportedLibrary {
     summary: ImportSummary,
 }
 
-#[tauri::command]
-fn get_mobile_library(store: State<'_, MobileStore>) -> Result<RehearsalLibrary, String> {
-    store
+fn merged_library(store: &MobileStore, shared: &SharedStore) -> Result<RehearsalLibrary, String> {
+    let mut library = store
         .0
         .lock()
         .map_err(|_| "No se pudo abrir la biblioteca")?
-        .load()
+        .load()?;
+    let official = shared
+        .0
+        .lock()
+        .map_err(|_| "Almacén bloqueado")?
+        .official_songs()?;
+    library.songs = lumenstage_core::merge_official_songs(library.songs, official);
+    Ok(library)
+}
+
+#[tauri::command]
+fn get_mobile_library(
+    store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
+) -> Result<RehearsalLibrary, String> {
+    merged_library(&store, &shared)
 }
 
 #[tauri::command]
 fn save_mobile_song(
     store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
     draft: EditableSong,
     base_cloud_version: Option<i64>,
 ) -> Result<RehearsalLibrary, String> {
-    let mut db = store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?;
     let id = draft.id;
-    let (library, _) = db.update_cloud_checked(
-        |library| library.save_editable_song(draft),
-        id.zip(base_cloud_version),
-    )?;
-    Ok(library)
+    {
+        let mut db = store
+            .0
+            .lock()
+            .map_err(|_| "No se pudo abrir la biblioteca")?;
+        db.update_cloud_checked(
+            |library| library.save_editable_song(draft),
+            id.zip(base_cloud_version),
+        )?;
+    }
+    merged_library(&store, &shared)
 }
 
 #[tauri::command]
 fn delete_mobile_song(
     store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
     id: EntityId,
 ) -> Result<RehearsalLibrary, String> {
-    store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .update(|library| library.delete_song(id))
-        .map(|(library, _)| library)
+    {
+        store
+            .0
+            .lock()
+            .map_err(|_| "No se pudo abrir la biblioteca")?
+            .update(|library| library.delete_song(id))?;
+    }
+    merged_library(&store, &shared)
 }
 
 #[tauri::command]
 fn import_mobile_songs(
     store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
     content: String,
     filename: String,
 ) -> Result<ImportedLibrary, String> {
-    let (library, summary) = store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .update(|library| library.import(&content, &filename))?;
+    let summary = {
+        store
+            .0
+            .lock()
+            .map_err(|_| "No se pudo abrir la biblioteca")?
+            .update(|library| library.import(&content, &filename))?
+            .1
+    };
+    let library = merged_library(&store, &shared)?;
     Ok(ImportedLibrary { library, summary })
 }
 
 #[tauri::command]
-fn export_mobile_library(store: State<'_, MobileStore>) -> Result<String, String> {
-    let library = store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .load()?;
+fn export_mobile_library(
+    store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
+) -> Result<String, String> {
+    let library = merged_library(&store, &shared)?;
     serde_json::to_string_pretty(&serde_json::json!({"formatVersion": 1, "songs": library.songs}))
         .map_err(|error| error.to_string())
 }
@@ -121,44 +145,62 @@ fn export_mobile_library(store: State<'_, MobileStore>) -> Result<String, String
 #[tauri::command]
 fn save_mobile_setlist(
     store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
     setlist: Setlist,
 ) -> Result<RehearsalLibrary, String> {
-    store
+    let official = shared
         .0
         .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .update(|library| library.save_setlist(setlist))
-        .map(|(library, _)| library)
+        .map_err(|_| "Almacén bloqueado")?
+        .official_songs()?;
+    {
+        let mut db = store
+            .0
+            .lock()
+            .map_err(|_| "No se pudo abrir la biblioteca")?;
+        db.update(|library| {
+            let mut check = RehearsalLibrary {
+                songs: lumenstage_core::merge_official_songs(
+                    library.songs.clone(),
+                    official.clone(),
+                ),
+                setlists: library.setlists.clone(),
+            };
+            check.save_setlist(setlist)?;
+            library.setlists = check.setlists;
+            Ok(())
+        })?;
+    }
+    merged_library(&store, &shared)
 }
 
 #[tauri::command]
 fn delete_mobile_setlist(
     store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
     id: EntityId,
 ) -> Result<RehearsalLibrary, String> {
-    store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .update(|library| {
-            library.setlists.retain(|setlist| setlist.id != id);
-            Ok(())
-        })
-        .map(|(library, _)| library)
+    {
+        store
+            .0
+            .lock()
+            .map_err(|_| "No se pudo abrir la biblioteca")?
+            .update(|library| {
+                library.setlists.retain(|setlist| setlist.id != id);
+                Ok(())
+            })?;
+    }
+    merged_library(&store, &shared)
 }
 
 #[tauri::command]
 fn mobile_rehearsal_view(
     store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
     id: EntityId,
     semitones: i8,
 ) -> Result<Song, String> {
-    store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .load()?
-        .rehearsal_view(id, semitones)
+    merged_library(&store, &shared)?.rehearsal_view(id, semitones)
 }
 
 #[tauri::command]
@@ -337,6 +379,7 @@ fn songbook_url(input: &str) -> Result<reqwest::Url, String> {
 #[tauri::command]
 async fn download_mobile_songbook(
     store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
     url: String,
 ) -> Result<ImportedLibrary, String> {
     let url = songbook_url(&url)?;
@@ -367,7 +410,7 @@ async fn download_mobile_songbook(
         bytes.extend_from_slice(&chunk);
     }
     let content = String::from_utf8(bytes).map_err(|_| "El PC no devolvió un cancionero válido")?;
-    import_mobile_songs(store, content, "proyecta.json".into())
+    import_mobile_songs(store, shared, content, "proyecta.json".into())
 }
 
 #[tauri::command]

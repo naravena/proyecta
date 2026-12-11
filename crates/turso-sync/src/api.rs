@@ -21,6 +21,7 @@ pub enum ApiFailure {
     InvalidRequest,
     Network,
     Reauthorize,
+    Forbidden,
     Conflict,
     Retry,
     Response,
@@ -29,10 +30,10 @@ pub enum ApiFailure {
 pub struct ApiClient {
     client: Client<HttpsConnector<hyper::client::HttpConnector>>,
     base: String,
-    session: String,
+    session: Option<String>,
 }
 impl ApiClient {
-    pub fn new(base: &str, session: String) -> Result<Self, ApiFailure> {
+    fn validate_base(base: &str) -> Result<(), ApiFailure> {
         let uri: Uri = base.parse().map_err(|_| ApiFailure::InvalidRequest)?;
         let authority = uri.authority().ok_or(ApiFailure::InvalidRequest)?;
         if uri.scheme_str() != Some("https")
@@ -41,7 +42,27 @@ impl ApiClient {
             || !matches!(uri.path(), "/v1" | "/functions/v1/proyecta/v1")
             || uri.query().is_some()
             || base.contains('#')
-            || session.len() != 64
+        {
+            return Err(ApiFailure::InvalidRequest);
+        }
+        Ok(())
+    }
+    pub fn new_anonymous(base: &str) -> Result<Self, ApiFailure> {
+        Self::validate_base(base)?;
+        let connector = HttpsConnectorBuilder::new()
+            .with_webpki_roots()
+            .https_only()
+            .enable_http1()
+            .build();
+        Ok(Self {
+            client: Client::builder().build(connector),
+            base: base.into(),
+            session: None,
+        })
+    }
+    pub fn new(base: &str, session: String) -> Result<Self, ApiFailure> {
+        Self::validate_base(base)?;
+        if session.len() != 64
             || !session
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
@@ -56,7 +77,7 @@ impl ApiClient {
         Ok(Self {
             client: Client::builder().build(connector),
             base: base.into(),
-            session,
+            session: Some(session),
         })
     }
 
@@ -69,6 +90,17 @@ impl ApiClient {
         body: Option<Value>,
         method: Option<Method>,
         operation: Option<Uuid>,
+    ) -> Result<Value, ApiFailure> {
+        self.request_with_bearer(path, body, method, operation, self.session.as_deref())
+            .await
+    }
+    async fn request_with_bearer(
+        &self,
+        path: &str,
+        body: Option<Value>,
+        method: Option<Method>,
+        operation: Option<Uuid>,
+        bearer: Option<&str>,
     ) -> Result<Value, ApiFailure> {
         let encoded = body
             .as_ref()
@@ -86,8 +118,10 @@ impl ApiClient {
                 Method::GET
             }))
             .uri(format!("{}{path}", self.base))
-            .header("Authorization", format!("Bearer {}", self.session))
             .header("Content-Type", "application/json");
+        if let Some(bearer) = bearer {
+            builder = builder.header("Authorization", format!("Bearer {bearer}"));
+        }
         if let Some(operation) = operation {
             builder = builder.header("Idempotency-Key", operation.to_string());
         }
@@ -103,7 +137,8 @@ impl ApiClient {
                 .map_err(|_| ApiFailure::Network)?;
             match response.status().as_u16() {
                 200 => (),
-                401 | 403 => return Err(ApiFailure::Reauthorize),
+                401 => return Err(ApiFailure::Reauthorize),
+                403 => return Err(ApiFailure::Forbidden),
                 409 => return Err(ApiFailure::Conflict),
                 429 | 502..=504 => return Err(ApiFailure::Retry),
                 _ => return Err(ApiFailure::Response),
@@ -133,13 +168,53 @@ impl ApiClient {
         display_name: &str,
         device_label: &str,
     ) -> Result<Value, ApiFailure> {
-        let client = Self::new(base, "0".repeat(64))?;
+        Self::link_with_session(base, token, display_name, device_label, None).await
+    }
+
+    pub async fn link_with_session(
+        base: &str,
+        token: &str,
+        display_name: &str,
+        device_label: &str,
+        existing_session: Option<&str>,
+    ) -> Result<Value, ApiFailure> {
+        let client = match existing_session {
+            Some(session) => Self::new(base, session.to_owned())?,
+            None => Self::new_anonymous(base)?,
+        };
+        let mut payload = serde_json::json!({
+            "token": token,
+            "displayName": display_name,
+            "deviceLabel": device_label
+        });
+        if existing_session.is_some() {
+            payload["linkExisting"] = serde_json::json!(true);
+        }
+        client.request("/invitations/accept", Some(payload)).await
+    }
+
+    pub async fn create_workspace(
+        base: &str,
+        platform_token: &str,
+        workspace_name: &str,
+        display_name: &str,
+        password: &str,
+    ) -> Result<Value, ApiFailure> {
+        if platform_token.len() < 43 {
+            return Err(ApiFailure::InvalidRequest);
+        }
+        let client = Self::new_anonymous(base)?;
         client
-            .request(
-                "/invitations/accept",
+            .request_with_bearer(
+                "/workspaces",
                 Some(serde_json::json!({
-                    "token":token,"displayName":display_name,"deviceLabel":device_label
+                    "workspaceName": workspace_name,
+                    "displayName": display_name,
+                    "password": password
                 })),
+                Some(Method::POST),
+                None,
+                Some(platform_token),
             )
             .await
     }
@@ -147,12 +222,51 @@ impl ApiClient {
     pub async fn bands(&self) -> Result<Value, ApiFailure> {
         self.request("/bands", None).await
     }
+    pub async fn members(&self) -> Result<Value, ApiFailure> {
+        self.request("/members", None).await
+    }
     pub async fn create_band(&self, name: String, operation: Uuid) -> Result<Value, ApiFailure> {
         self.request_method(
             "/bands",
             Some(serde_json::json!({"name": name})),
             None,
             Some(operation),
+        )
+        .await
+    }
+    pub async fn add_band_member(&self, band: Uuid, user: Uuid) -> Result<Value, ApiFailure> {
+        self.request(
+            &format!("/bands/{band}/members"),
+            Some(serde_json::json!({"userId": user})),
+        )
+        .await
+    }
+    pub async fn set_band_member_role(
+        &self,
+        band: Uuid,
+        user: Uuid,
+        role: &str,
+        expected_version: u64,
+    ) -> Result<Value, ApiFailure> {
+        self.request_method(
+            &format!("/bands/{band}/members/{user}"),
+            Some(serde_json::json!({"role": role, "expectedVersion": expected_version})),
+            Some(Method::PATCH),
+            None,
+        )
+        .await
+    }
+    pub async fn set_member_role(
+        &self,
+        user: Uuid,
+        role: &str,
+        expected_version: u64,
+    ) -> Result<Value, ApiFailure> {
+        self.request_method(
+            &format!("/members/{user}"),
+            Some(serde_json::json!({"role": role, "expectedVersion": expected_version})),
+            Some(Method::PATCH),
+            None,
         )
         .await
     }

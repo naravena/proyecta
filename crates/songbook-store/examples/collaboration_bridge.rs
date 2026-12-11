@@ -21,7 +21,7 @@ fn seed(root: &std::path::Path) -> Result<(), String> {
         Zeroizing::new("synthetic local phrase".into()),
     )?;
     if vault.profiles.is_empty() {
-        vault.profiles.push(Profile{id:id(1),base:"https://unused.invalid/v1".into(),user_id:id(2),workspace_id:id(3),display_name:"Synthetic".into(),session:"a".repeat(64),bands:vec![json!({"id":id(4),"name":"Synthetic band","members":[{"userId":id(2),"displayName":"Synthetic"}]})]});
+        vault.profiles.push(Profile{id:id(1),base:"https://unused.invalid/v1".into(),user_id:id(2),workspace_id:id(3),workspace_name:"Iglesia Sintética".into(),display_name:"Synthetic".into(),session:"a".repeat(64),bands:vec![json!({"id":id(4),"name":"Synthetic band","members":[{"userId":id(2),"displayName":"Synthetic"}]})]});
         vault.save()?;
     }
     let mut store = SongbookStore::open(&root.join(format!("api-{}.sqlite3", id(1))))?;
