@@ -61,7 +61,7 @@ try {
   await firstRun.getByLabel("Código de invitación o dispositivo").fill(
     `https://api.invalid/v1#${"a".repeat(64)}`,
   );
-  await firstRun.getByLabel("Nombre visible").fill("Synthetic");
+  await firstRun.getByLabel("Nombre visible", { exact: true }).fill("Synthetic");
   await firstRun.getByRole("button", { name: "Vincular", exact: true }).click();
   assert.deepEqual(requests.find((r) => r.action === "link"), {
     action: "link", base: "https://api.invalid/v1", token: "a".repeat(64),
