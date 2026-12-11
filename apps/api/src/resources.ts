@@ -6,10 +6,28 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
   const method=req.method;
   if(path==='/bands' && method==='GET')return write(db,async tx=>{
     const a=await authenticate(tx,hash);
-    return {bands:(await tx.execute(statement(`SELECT b.id,b.name,(SELECT coalesce(json_group_array(json_object('userId',m.user_id,'displayName',u.display_name)),'[]') FROM band_members m JOIN users u ON u.id=m.user_id JOIN workspace_members w ON w.workspace_id=m.workspace_id AND w.user_id=m.user_id WHERE m.workspace_id=b.workspace_id AND m.band_id=b.id AND m.deleted_at IS NULL AND w.deleted_at IS NULL) AS members FROM bands b
+    return {bands:(await tx.execute(statement(`SELECT b.id,b.name,(SELECT coalesce(json_group_array(json_object('userId',m.user_id,'displayName',u.display_name)),'[]')
+        FROM band_members m JOIN users u ON u.id=m.user_id JOIN workspace_members w ON w.workspace_id=m.workspace_id AND w.user_id=m.user_id
+        WHERE m.workspace_id=b.workspace_id AND m.band_id=b.id AND m.deleted_at IS NULL AND w.deleted_at IS NULL) AS members
+      FROM bands b
       WHERE b.workspace_id=? AND b.deleted_at IS NULL AND (?='admin' OR EXISTS
         (SELECT 1 FROM band_members m WHERE m.workspace_id=b.workspace_id AND m.band_id=b.id
           AND m.user_id=? AND m.deleted_at IS NULL)) ORDER BY b.name,b.id`,a.workspace,a.role,a.user))).rows.map(band=>({...band,members:JSON.parse(String(band.members))}))};
+  });
+  if(path==='/members' && method==='GET')return write(db,async tx=>{
+    const a=await authenticate(tx,hash);
+    const members=(await tx.execute(statement(`SELECT m.user_id AS userId,u.display_name AS displayName,m.role,m.version,
+      CASE WHEN o.user_id IS NOT NULL THEN 1 ELSE 0 END AS isOwner
+      FROM workspace_members m JOIN users u ON u.id=m.user_id
+      LEFT JOIN workspace_owners o ON o.workspace_id=m.workspace_id AND o.user_id=m.user_id
+      WHERE m.workspace_id=? AND m.deleted_at IS NULL ORDER BY u.display_name,m.user_id`,a.workspace))).rows.map(m=>({...m,isOwner:Boolean(m.isOwner)}));
+    const bandMembers=(await tx.execute(statement(`SELECT m.band_id AS bandId,m.user_id AS userId,u.display_name AS displayName,m.role,m.protected,m.version
+      FROM band_members m JOIN bands b ON b.workspace_id=m.workspace_id AND b.id=m.band_id
+      JOIN users u ON u.id=m.user_id JOIN workspace_members w ON w.workspace_id=m.workspace_id AND w.user_id=m.user_id
+      WHERE m.workspace_id=? AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND w.deleted_at IS NULL
+      AND (?='admin' OR EXISTS (SELECT 1 FROM band_members s WHERE s.workspace_id=m.workspace_id AND s.band_id=m.band_id AND s.user_id=? AND s.deleted_at IS NULL))
+      ORDER BY m.band_id,u.display_name,m.user_id`,a.workspace,a.role,a.user))).rows.map(m=>({...m,protected:Boolean(m.protected)}));
+    return {members,bandMembers};
   });
   const simple=(path==='/profile' && ['GET','PATCH'].includes(method)) || (path==='/sessions' && method==='GET') || (path==='/audit' && method==='GET');
   if(simple){
@@ -18,8 +36,8 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
       const a=await authenticate(tx,hash);
       if(path==='/profile'){
         if(b){await tx.execute(statement('UPDATE users SET display_name=? WHERE id=?',name(b.displayName),a.user));await audit(tx,a,'profile.update',a.user);}
-        const profile=await row(tx,'SELECT display_name FROM users WHERE id=?',a.user);
-        return {userId:a.user,workspaceId:a.workspace,displayName:profile?.display_name,role:a.role,owner:a.owner};
+        const profile=await row(tx,'SELECT u.display_name,w.name AS workspace_name FROM users u JOIN workspaces w ON w.id=? WHERE u.id=?',a.workspace,a.user);
+        return {userId:a.user,workspaceId:a.workspace,workspaceName:profile?.workspace_name,displayName:profile?.display_name,role:a.role,owner:a.owner};
       }
       if(path==='/sessions')return {devices:(await tx.execute(statement('SELECT id,label,revoked_at FROM devices WHERE user_id=? ORDER BY id',a.user))).rows};
       admin(a);return {events:(await tx.execute(statement('SELECT sequence,actor_user_id,action,subject_id,created_at FROM audit_events WHERE workspace_id=? ORDER BY sequence DESC LIMIT 200',a.workspace))).rows};

@@ -470,3 +470,77 @@ test('workerd history: event participants, interpretation UUID idempotency, legi
   assert.equal((await operations(s,outsider,[{...confirm,id:crypto.randomUUID(),entityId:crypto.randomUUID()}])).status,403);
  }finally{await s.close();}
 });
+
+test('workerd multi-tenant: authorized additional churches, multi-church user with independent roles, and strict cross-tenant isolation',async()=>{
+  const s=await setup();
+  try{
+    const church1=await s.owner();
+    assert.equal(church1.workspaceName,'Synthetic');
+    assert.equal((await s.request('/profile','GET',church1.session)).body.workspaceName,'Synthetic');
+    // Unauthenticated or tenant sessions cannot create additional churches.
+    assert.equal((await s.request('/workspaces','POST',undefined,{displayName:'Bad',workspaceName:'Nope',password})).status,401);
+    assert.equal((await s.request('/workspaces','POST',church1.session,{displayName:'Bad',workspaceName:'Nope',password})).status,401);
+    const created2=await s.request('/workspaces','POST',s.bootstrap,{displayName:'Owner Two',workspaceName:'Church Two',password});
+    assert.equal(created2.status,200,JSON.stringify(created2.body));
+    const church2=created2.body;
+    assert.equal(church2.workspaceName,'Church Two');
+    assert.notEqual(church1.workspaceId,church2.workspaceId);
+    assert.equal((await s.request('/admin/reinforce','POST',church2.session,{password})).status,200);
+
+    // Two bands in church 1, one band in church 2.
+    const bandA1=await band(s,church1);
+    const bandA2=(await s.request('/bands','POST',church1.session,{name:'Band A2'})).body.bandId;
+    const bandB1=(await s.request('/bands','POST',church2.session,{name:'Band B1'})).body.bandId;
+
+    // Exclusive users in each church and one shared user across both churches.
+    const exclusive1=(await accept(s,await invite(s,church1,bandA2))).body;
+    const exclusive2=(await accept(s,await invite(s,church2,bandB1))).body;
+    const inv1=await invite(s,church1,bandA1);
+    const shared1=(await s.request('/invitations/accept','POST',undefined,{token:inv1.token,displayName:'Shared User',deviceLabel:'Phone'})).body;
+    assert.equal(shared1.workspaceName,'Synthetic');
+    const inv2=await invite(s,church2,bandB1);
+    const shared2=(await s.request('/invitations/accept','POST',shared1.session,{token:inv2.token,displayName:'Shared User',deviceLabel:'Phone',linkExisting:true})).body;
+    assert.equal(shared2.userId,shared1.userId);
+    assert.equal(shared2.workspaceId,church2.workspaceId);
+    assert.equal(shared2.workspaceName,'Church Two');
+
+    // Independent roles: director in church 1 band A1, ordinary member in church 2 band B1.
+    const members1=await s.request('/members','GET',church1.session);
+    assert.equal(members1.status,200);
+    const sharedMember1=members1.body.members.find(m=>m.userId===shared1.userId);
+    assert.equal(sharedMember1.role,'viewer');
+    assert.equal((await s.request('/members/'+shared1.userId,'PATCH',church1.session,{role:'editor',expectedVersion:sharedMember1.version})).status,200);
+    const bands1=(await s.request('/bands','GET',church1.session)).body.bands;
+    assert.equal(bands1.length,2);
+    const sharedBandEntry=members1.body.bandMembers.find(m=>m.bandId===bandA1 && m.userId===shared1.userId);
+    assert.equal((await s.request(`/bands/${bandA1}/members/${shared1.userId}`,'PATCH',church1.session,{role:'director',expectedVersion:sharedBandEntry.version})).status,200);
+    assert.equal((await s.request('/members','GET',church2.session)).body.members.find(m=>m.userId===shared1.userId).role,'viewer');
+
+    // Independent official songs and setlists per church.
+    const song1=await official(s,church1);
+    const song2=await official(s,church2);
+    const set1=crypto.randomUUID(),set2=crypto.randomUUID();
+    const entry1={id:crypto.randomUUID(),songId:song1,revision:1,proposalId:null,targetKey:'E'};
+    const entry2={id:crypto.randomUUID(),songId:song2,revision:1,proposalId:null,targetKey:null};
+    assert.equal((await operations(s,shared1,[action('setlist.write',set1,0,{bandId:bandA1,name:'Set A1',date:'2026-12-12',entries:[entry1]})])).status,200);
+    assert.equal((await operations(s,shared1,[action('setlist.publish',set1,1,{bandId:bandA1})])).status,200);
+    // Ordinary member in church 2 can publish a setlist, but cannot set global targetKey.
+    assert.equal((await operations(s,shared2,[action('setlist.write',set2,0,{bandId:bandB1,name:'Set B1',date:'2026-12-12',entries:[{...entry2,targetKey:'F#'}]})])).status,403);
+    assert.equal((await operations(s,shared2,[action('setlist.write',set2,0,{bandId:bandB1,name:'Set B1',date:'2026-12-12',entries:[entry2]})])).status,200);
+    assert.equal((await operations(s,shared2,[action('setlist.publish',set2,1,{bandId:bandB1})])).status,200);
+
+    // Cross-tenant isolation: manipulated UUIDs and snapshots never leak across churches or bands.
+    assert.equal((await s.request('/sync/snapshot?bandId='+bandB1,'GET',shared1.session)).status,403);
+    assert.equal((await s.request('/sync/snapshot?bandId='+bandA1,'GET',shared2.session)).status,403);
+    assert.equal((await s.request('/sync/snapshot?bandId='+bandA1,'GET',exclusive2.session)).status,403);
+    assert.equal((await operations(s,shared1,[action('setlist.write',crypto.randomUUID(),0,{bandId:bandA1,name:'Cross song',date:'2026-12-12',entries:[{id:crypto.randomUUID(),songId:song2,revision:1,proposalId:null,targetKey:null}]})])).status,404);
+    assert.equal((await operations(s,exclusive1,[action('setlist.write',set1,1,{bandId:bandA1,name:'Other band',date:'2026-12-12',entries:[entry1]})])).status,403);
+
+    const snap1=await s.request('/sync/snapshot?bandId='+bandA1,'GET',shared1.session);
+    const snap2=await s.request('/sync/snapshot?bandId='+bandB1,'GET',shared2.session);
+    assert(snap1.body.documents.some(d=>d.entityType==='song' && d.document.id===song1));
+    assert(!snap1.body.documents.some(d=>d.entityType==='song' && d.document.id===song2));
+    assert(snap2.body.documents.some(d=>d.entityType==='song' && d.document.id===song2));
+    assert(!snap2.body.documents.some(d=>d.entityType==='song' && d.document.id===song1));
+  }finally{await s.close();}
+});
