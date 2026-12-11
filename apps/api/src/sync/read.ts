@@ -22,7 +22,7 @@ async function access(db:DB,a:Identity,band:string){
   const bands=(await db.execute(statement(`SELECT m.band_id,m.version,m.role,m.deleted_at,b.version AS band_version,b.deleted_at AS band_deleted
     FROM band_members m JOIN bands b ON b.workspace_id=m.workspace_id AND b.id=m.band_id
     WHERE m.workspace_id=? AND m.user_id=? ORDER BY m.band_id`,a.workspace,a.user))).rows;
-  return bucket(a.workspace,JSON.stringify({membership,bands}));
+  return bucket(a.workspace,JSON.stringify({membership,bands,...(band?{catalog:1}:{})}));
 }
 async function watermark(db:DB,workspace:string){return String((await row(db,'SELECT CAST(coalesce(max(sequence),0) AS TEXT) AS n FROM sync_changes WHERE workspace_id=?',workspace))!.n);}
 
@@ -44,7 +44,8 @@ const bandTables=[
 
 ];
 async function visible(db:DB,a:Identity,band:string,type:string,entity:string){
-  if(!band)return ['song','proposal','proposal_decision'].includes(type);
+  if(type==='song')return true;
+  if(!band)return ['proposal','proposal_decision'].includes(type);
   if(type==='band')return entity===band;
   if(type==='setlist' || type==='setlist_publication')return Boolean(await row(db,'SELECT 1 FROM band_setlists WHERE workspace_id=? AND band_id=? AND setlist_id=?',a.workspace,band,entity));
   if(type==='setlist_item')return Boolean(await row(db,'SELECT 1 FROM setlist_items i JOIN band_setlists b ON b.workspace_id=i.workspace_id AND b.setlist_id=i.setlist_id WHERE i.workspace_id=? AND b.band_id=? AND i.id=?',a.workspace,band,entity));
@@ -64,10 +65,10 @@ export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:st
     else {ensure(path==='/sync/snapshot',409,'CURSOR_RESET');c={v:1,workspace:a.workspace,user:a.user,band,access:fingerprint,mode:'snapshot',watermark:end,table:0,after:'',expires:now()+900000};}
     const documents:unknown[]=[];let bytes=0;
     if(path==='/sync/snapshot'){
-      ensure(c.mode==='snapshot' && c.watermark===end,409,'CURSOR_RESET');const tables=band?bandTables:churchTables;
+      ensure(c.mode==='snapshot' && c.watermark===end,409,'CURSOR_RESET');const tables=band?[...bandTables,churchTables[0]]:churchTables;
       while(c.table<tables.length && documents.length<PAGE){
         const table=tables[c.table];
-        const args=band?[a.workspace,band,c.after,PAGE-documents.length]:[a.workspace,c.after,PAGE-documents.length];
+        const args=band && table.type!=='song'?[a.workspace,band,c.after,PAGE-documents.length]:[a.workspace,c.after,PAGE-documents.length];
         const rows=(await tx.execute(statement(table.sql,...args))).rows;
         let stopped=false;
         for(const r of rows){const raw=String(r.document);ensure(raw.length<=MAX_BYTES,413,'DOCUMENT_TOO_LARGE');

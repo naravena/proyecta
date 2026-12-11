@@ -61,13 +61,14 @@ impl ApiClient {
     }
 
     async fn request(&self, path: &str, body: Option<Value>) -> Result<Value, ApiFailure> {
-        self.request_method(path, body, None).await
+        self.request_method(path, body, None, None).await
     }
     async fn request_method(
         &self,
         path: &str,
         body: Option<Value>,
         method: Option<Method>,
+        operation: Option<Uuid>,
     ) -> Result<Value, ApiFailure> {
         let encoded = body
             .as_ref()
@@ -78,7 +79,7 @@ impl ApiClient {
         if encoded.len() > 16384 {
             return Err(ApiFailure::InvalidRequest);
         }
-        let request = Request::builder()
+        let mut builder = Request::builder()
             .method(method.unwrap_or(if body.is_some() {
                 Method::POST
             } else {
@@ -86,7 +87,11 @@ impl ApiClient {
             }))
             .uri(format!("{}{path}", self.base))
             .header("Authorization", format!("Bearer {}", self.session))
-            .header("Content-Type", "application/json")
+            .header("Content-Type", "application/json");
+        if let Some(operation) = operation {
+            builder = builder.header("Idempotency-Key", operation.to_string());
+        }
+        let request = builder
             .body(Body::from(encoded))
             .map_err(|_| ApiFailure::InvalidRequest)?;
         // hyper does not follow redirects: the bearer cannot travel to another origin.
@@ -142,6 +147,24 @@ impl ApiClient {
     pub async fn bands(&self) -> Result<Value, ApiFailure> {
         self.request("/bands", None).await
     }
+    pub async fn create_band(&self, name: String, operation: Uuid) -> Result<Value, ApiFailure> {
+        self.request_method(
+            "/bands",
+            Some(serde_json::json!({"name": name})),
+            None,
+            Some(operation),
+        )
+        .await
+    }
+    pub async fn remove_band_member(&self, band: Uuid, user: Uuid) -> Result<Value, ApiFailure> {
+        self.request_method(
+            &format!("/bands/{band}/members/{user}"),
+            None,
+            Some(Method::DELETE),
+            None,
+        )
+        .await
+    }
     pub async fn reinforce(&self, password: String) -> Result<Value, ApiFailure> {
         self.request(
             "/admin/reinforce",
@@ -174,6 +197,7 @@ impl ApiClient {
             ),
             None,
             Some(Method::DELETE),
+            None,
         )
         .await
     }

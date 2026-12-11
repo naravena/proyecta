@@ -67,16 +67,22 @@ for(const engine of [chromium,webkit]) {
     await page.evaluate(async()=>{await (await import('/adapters/collaboration.js')).dispatch({action:'unlock',phrase:'clave-local-de-prueba'});});
     const user=crypto.randomUUID(),workspace=crypto.randomUUID(),band=crypto.randomUUID();
     const otherUser=crypto.randomUUID(),otherWorkspace=crypto.randomUUID();
-    const session='a'.repeat(64), received=new Map();let rejectWrite=false,revoked=false,loseAck=false,pushes=0;
+    const session='a'.repeat(64), received=new Map(), songId=crypto.randomUUID();
+    const bandOperation=crypto.randomUUID();let groupCreateRequests=0;let rejectWrite=false,revoked=false,loseAck=false,pushes=0;
     await context.route('https://sync.example/v1/**',async route=>{
       const request=route.request(),url=new URL(request.url());
-      const headers={'Access-Control-Allow-Origin':server.url.origin,'Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS'};
+      const headers={'Access-Control-Allow-Origin':server.url.origin,'Access-Control-Allow-Headers':'authorization,content-type,idempotency-key','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS'};
       if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
       let body={},status=200;
       if(url.pathname.endsWith('/invitations/accept'))body=request.postDataJSON().token==='second' ? {userId:otherUser,workspaceId:otherWorkspace,session:'b'.repeat(64)} : {userId:user,workspaceId:workspace,session};
       else if(revoked)status=401;
       else if(url.pathname.endsWith('/profile'))body=request.headers().authorization===`Bearer ${'b'.repeat(64)}` ? {userId:otherUser,workspaceId:otherWorkspace} : {userId:user,workspaceId:workspace};
-      else if(url.pathname.endsWith('/bands'))body={bands:[{id:band,name:'Banda'}]};
+      else if(url.pathname.endsWith('/bands') && request.method()==='POST'){
+        assert.equal(request.headers()['idempotency-key'],bandOperation);
+        assert.equal(request.postDataJSON().name,'Grupo');
+        groupCreateRequests++;
+        body={bandId:band};
+      } else if(url.pathname.endsWith('/bands'))body={bands:[{id:band,name:'Banda'}]};
       else if(url.pathname.endsWith('/operations')){
         pushes++;
         const {operations}=request.postDataJSON();
@@ -85,7 +91,7 @@ for(const engine of [chromium,webkit]) {
           body={results:operations.map(op=>{received.set(op.id,op);return {entityId:op.entityId,version:1};})};
           if(loseAck){loseAck=false;return route.abort('failed');}
         }
-      } else body={documents:[],cursor:'cursor',complete:true};
+      } else body={documents:[{entityType:'song',document:{id:songId}}],cursor:'cursor',complete:true};
       return route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
     });
     const profileId=await page.evaluate(async()=>{
@@ -95,6 +101,20 @@ for(const engine of [chromium,webkit]) {
       await dispatch({action:'bands',id});await dispatch({action:'activate',id,band:null});return id;
     });
     await page.waitForFunction(async()=>!(await (await import('/adapters/collaboration.js')).dispatch({action:'status'})).active.connection.includes('Esperando'));
+    const status = await page.evaluate(async()=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      await dispatch({action:'reconnect'});
+      return (await dispatch({action:'status'})).active.connection;
+    });
+    assert.equal(status,'Sincronizado');
+    await context.setOffline(true);
+    assert.deepEqual(await page.evaluate(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'documents',kind:'song',after:''})).map(row=>row.document.id)),[songId]);
+    await context.setOffline(false);
+    await page.evaluate(async ({id,operation})=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      await dispatch({action:'account',id,operation:{kind:'createBand',name:'Grupo',operation}});
+    },{id:profileId,operation:bandOperation});
+    assert.equal(groupCreateRequests,1);
     rejectWrite=true;
     const pendingId=await page.evaluate(async()=>{
       const {dispatch}=await import('/adapters/collaboration.js');const state=await dispatch({action:'status'});

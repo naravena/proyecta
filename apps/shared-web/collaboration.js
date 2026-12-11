@@ -19,6 +19,7 @@ export async function openCollaboration(invoke, openPublication) {
     draftId = crypto.randomUUID();
   const send = (request) => invoke("shared_action", { request });
   let busy = 0;
+  const bandOperations = new Map();
   const setBusy = () => {
     for (const control of dialog.querySelectorAll("button"))
       control.disabled = busy > 0;
@@ -157,13 +158,27 @@ export async function openCollaboration(invoke, openPublication) {
       await send({ action: "lock" });
       await refresh();
     });
+    const hasProfiles = state.profiles.length > 0;
+    if (!hasProfiles) {
+      text(profiles, "No hay iglesias vinculadas. Usa una invitación para unirte o cierra este panel para trabajar en la biblioteca local.");
+    }
+    const profileControls = document.createElement("fieldset");
+    profileControls.style.border = "0";
+    profileControls.style.padding = "0";
+    profileControls.style.margin = "0";
+    profileControls.style.minWidth = "0";
+    profileControls.hidden = !hasProfiles;
+    profileControls.disabled = !hasProfiles;
+    profiles.append(profileControls);
     const profile = select(
-      profiles,
+      profileControls,
       "Perfil",
       state.profiles.map((p) => [p.id, `${p.displayName} · ${p.workspaceId}`]),
     );
-    if (state.active) profile.value = state.active.id;
-    const band = select(profiles, "Banda", [["", "Biblioteca de la iglesia"]]);
+    if (state.profiles.some((p) => p.id === state.active?.id)) {
+      profile.value = state.active.id;
+    }
+    const band = select(profileControls, "Banda", [["", "Biblioteca de la iglesia"]]);
     function bands() {
       band.replaceChildren();
       for (const [id, name] of [
@@ -178,10 +193,14 @@ export async function openCollaboration(invoke, openPublication) {
         band.append(option);
       }
     }
-    profile.onchange = bands;
+    profile.onchange = () => {
+      bands();
+      showMembers();
+    };
+    band.onchange = showMembers;
     bands();
-    band.value = state.active?.bandId || "";
-    button(profiles, "Abrir perfil y banda", async () => {
+    band.value = state.active?.id === profile.value ? state.active.bandId || "" : "";
+    button(profileControls, "Abrir perfil y banda", async () => {
       await send({
         action: "activate",
         id: profile.value,
@@ -189,13 +208,55 @@ export async function openCollaboration(invoke, openPublication) {
       });
       await refresh();
     });
-    button(profiles, "Actualizar bandas", async () => {
+    button(profileControls, "Actualizar bandas", async () => {
       await send({ action: "bands", id: profile.value });
       await refresh();
     });
+    const groups = document.createElement("details");
+    text(groups, "Grupos de alabanza e integrantes", "summary");
+    profileControls.append(groups);
+    const groupName = field(groups, "Nombre del grupo");
+    button(groups, "Crear grupo (administración)", async () => {
+      const name = groupName.value.trim();
+      if (!name || name.length > 100) throw new Error("Introduce un nombre de grupo válido.");
+      const key = JSON.stringify([profile.value, name]);
+      if (!bandOperations.has(key)) bandOperations.set(key, crypto.randomUUID());
+      await send({
+        action: "account",
+        id: profile.value,
+        operation: { kind: "createBand", name, operation: bandOperations.get(key) },
+      });
+      await send({ action: "bands", id: profile.value });
+      bandOperations.delete(key);
+      await refresh();
+    });
+    const members = document.createElement("div");
+    groups.append(members);
+    function showMembers() {
+      members.replaceChildren();
+      const selectedBand = state.profiles.find((p) => p.id === profile.value)
+        ?.bands.find((item) => item.id === band.value);
+      if (!selectedBand) return;
+      for (const member of selectedBand.members || []) {
+        const row = document.createElement("div");
+        members.append(row);
+        text(row, member.displayName);
+        button(row, "Retirar del grupo", async () => {
+          if (!confirm("¿Retirar este integrante del grupo?")) return;
+          await send({
+            action: "account",
+            id: profile.value,
+            operation: { kind: "removeBandMember", band: selectedBand.id, user: member.userId },
+          });
+          await send({ action: "bands", id: profile.value });
+          await refresh();
+        });
+      }
+    }
+    showMembers();
     const account = document.createElement("details");
     text(account, "Seguridad y sesiones", "summary");
-    profiles.append(account);
+    profileControls.append(account);
     const password = field(
       account,
       "Contraseña administrativa (refuerzo de cinco minutos)",
@@ -257,10 +318,12 @@ export async function openCollaboration(invoke, openPublication) {
         id: profile.value,
         operation,
       });
+      const code = new URL(state.profiles.find((p) => p.id === profile.value).base);
+      code.hash = result.token;
       const output = field(
         account,
         "Vínculo temporal de un uso (compartir en privado)",
-        result.token,
+        code.href,
         "password",
       );
       output.readOnly = true;
@@ -277,10 +340,16 @@ export async function openCollaboration(invoke, openPublication) {
     );
     const linking = document.createElement("details");
     text(linking, "Vincular otro perfil o dispositivo", "summary");
+    linking.open = !hasProfiles;
     profiles.append(linking);
-    const base = field(linking, "API HTTPS (terminada en /v1)", "https://");
+    const code = field(linking, "Código de invitación o dispositivo", "", "password");
+    code.autocomplete = "off";
+    const advanced = document.createElement("details");
+    text(advanced, "Configuración avanzada: servidor y token", "summary");
+    linking.append(advanced);
+    const base = field(advanced, "API HTTPS (terminada en /v1)", "https://");
     const token = field(
-      linking,
+      advanced,
       "Invitación o vínculo de dispositivo",
       "",
       "password",
@@ -288,11 +357,28 @@ export async function openCollaboration(invoke, openPublication) {
     const name = field(linking, "Nombre visible");
     const label = field(linking, "Nombre de este dispositivo", "Proyecta");
     button(linking, "Vincular", async () => {
-      const secret = token.value;
+      const invitation = code.value.trim();
+      let server = base.value;
+      let secret = token.value.trim();
+      code.value = "";
       token.value = "";
+      if (invitation) {
+        let address;
+        try {
+          address = new URL(invitation);
+        } catch {
+          throw new Error("Pega el código completo de invitación.");
+        }
+        secret = address.hash.slice(1);
+        address.hash = "";
+        server = address.href;
+      }
+      if (!/^[a-f0-9]{64}$/.test(secret)) {
+        throw new Error("El código de invitación no es válido.");
+      }
       await send({
         action: "link",
-        base: base.value,
+        base: server,
         token: secret,
         name: name.value,
         label: label.value,

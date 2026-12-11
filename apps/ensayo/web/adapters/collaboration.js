@@ -29,10 +29,10 @@ async function unlock(phrase) {
   generation++; active = null; profiles = decoded; key = candidate; vaultRevision = vault.revision || 0;
   await vaultSave();
 }
-async function request(p,path,body,method) {
+async function request(p,path,body,method,operation) {
   const base = new URL(p.base);
   if (base.protocol !== 'https:' || !['/v1','/functions/v1/proyecta/v1'].includes(base.pathname) || base.search || base.hash || base.username || base.password) throw new Error('Usa una URL HTTPS válida de la API v1');
-  const response = await fetch(p.base + path,{method:method || (body ? 'POST':'GET'),headers:{'Content-Type':'application/json',...(p.session ? {Authorization:`Bearer ${p.session}`} : {})},body:body ? JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
+  const response = await fetch(p.base + path,{method:method || (body ? 'POST':'GET'),headers:{'Content-Type':'application/json',...(operation ? {'Idempotency-Key':operation} : {}),...(p.session ? {Authorization:`Bearer ${p.session}`} : {})},body:body ? JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
   if (!response.ok) {
     const error = new Error(response.status === 401 || response.status === 403 ? 'Sesión caducada o revocada; vuelve a vincular el perfil. Se conservan borradores.' : 'Sincronización pendiente; revisa conexión y permisos');
     error.status = response.status;
@@ -90,7 +90,8 @@ async function cycle() {
       });
       if (page.complete) break;
     }
-    still();active.connection='Sincronizado'; attempt=0;retryAt=0;
+    const position = await read(current.scope);
+    still();active.connection=position?.snapshot?'Descargando cancionero':'Sincronizado'; attempt=0;retryAt=0;
   } catch(error) {
     if (generation === epoch && active?.scope === current.scope) {
       active.connection=error.message;
@@ -149,6 +150,8 @@ export async function dispatch(r) {
       if(op.kind==='sessions') return request(p,'/sessions');
       if(op.kind==='reinforce') return request(p,'/admin/reinforce',{password:op.password});
       if(op.kind==='invitation') return request(p,'/invitations',op.band?{bandId:op.band}:{});
+      if(op.kind==='createBand') return request(p,'/bands',{name:op.name},'POST',op.operation);
+      if(op.kind==='removeBandMember') return request(p,`/bands/${op.band}/members/${op.user}`,null,'DELETE');
       if(op.kind==='deviceLink') return request(p,'/devices/link',{});
       if(op.kind==='revoke') return request(p,`/sessions/${op.device || 'current'}`,null,'DELETE');
       throw new Error('Operación de cuenta no disponible');

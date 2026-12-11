@@ -429,6 +429,13 @@ test('workerd collaboration: member versioned publishing fixes order/repetitions
   assert.equal((await operations(s,member,[pending])).status,200);
   assert.equal((await operations(s,member,[action('setlist.publish',setlist,3,{bandId:b})])).body.code,'PENDING_PROPOSAL');
   const snapshot=await s.request('/sync/snapshot?bandId='+b,'GET',member.session);assert.equal(snapshot.status,200,JSON.stringify(snapshot.body));
+  const currentSong=snapshot.body.documents.find(d=>d.entityType==='song' && d.document.id===songId).document;
+  assert.equal(currentSong.song.title,'Later official version');
+  assert.equal(snapshot.body.documents.some(d=>d.entityType==='proposal'),false);
+  assert.equal((await operations(s,a,[action('song.trash',songId,currentSong.version)])).status,200);
+  const changes=await s.request('/sync/changes?bandId='+b+'&cursor='+encodeURIComponent(snapshot.body.cursor),'GET',member.session);
+  assert.equal(changes.status,200);
+  assert.equal(changes.body.documents.find(d=>d.entityType==='song' && d.entityId===songId).document.deleted,true);
   const publication=snapshot.body.documents.find(d=>d.entityType==='setlist_publication').document;
   assert.equal(publication.entries.length,2);assert.deepEqual(publication.entries.map(e=>e.id),entries.map(e=>e.id));assert.equal(publication.entries[0].song.id,songId);assert.equal(publication.entries[0].song.title,original.title);assert.equal(publication.revision,1);
   assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM setlist_publications')).rows[0].n,1);

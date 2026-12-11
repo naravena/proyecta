@@ -561,3 +561,36 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
   aceptación antes de distribución. CI selectiva de la rama pendiente.
 - D5–D6 parciales y producción intacta. D7 pendiente de aprobación de merge;
   D8 se revisa separado sobre feat/ecosystem-deployment, no sobre main antiguo.
+
+## 2026-12-11 — D9 Atelier: correcciones verificadas; activación pendiente
+
+- Base D9: main bc34b58. Destino confirmado: Turso proyecta-ecosystem,
+  iglesia Atelier fa7d7a28-2a92-4973-aae2-5294996a0c8f; 91 canciones,
+  un usuario administrador/propietario, cero bandas antes de la activación.
+  FK sin incidencias. No se modificaron las otras bases.
+- La interfaz compartida de Desktop, Android y PWA ya no ofrece acciones de
+  perfil cuando no hay uno seleccionado. Vinculación por código de un uso
+  (servidor y token en un solo valor, pegado en la app, no navegar a él);
+  sigue disponible el formulario avanzado. Crear grupos y consultar/retirar
+  integrantes reutiliza los endpoints y las autorizaciones existentes;
+  incorporar integrantes por invitación. El modo local sigue separado.
+- La API entrega el mismo cancionero oficial a una banda autorizada junto a
+  sus repertorios; las propuestas y decisiones permanecen en ámbito iglesia.
+  Los cursores antiguos de banda solicitan un snapshot nuevo. Sin duplicar
+  canciones en Turso ni modificar migraciones o permisos.
+- PASS: Bun frozen, comprobación TS y bundle Supabase; workerd 17 escenarios,
+  incluidas visibilidad/paginación de banda, repertorio publicado y permisos;
+  fmt, Clippy estricto y 30 pruebas Rust de store/sync; Desktop Playwright con
+  Rust/SQLite (incluye perfil vacío y código); PWA Chromium/WebKit, WASM,
+  IndexedDB, dato sincronizado offline e idempotencia de creación de grupo.
+- API D9 ejecutada localmente contra Atelier real: login propietario,
+  lectura exacta de 91 documentos en tres páginas y sesión revocada (401
+  posterior). No acredita publicación HTTPS ni validación de dispositivos.
+- Bloqueo: las dos plazas gratuitas de Supabase están ocupadas por
+  antoniogaudi y proyecta-staging. No se pausó ni reutilizó staging ni se
+  autorizó gasto. Android no estaba conectado a ADB. Falta liberar una plaza
+  autorizada, desplegar Supabase separado y Pages, emitir el vínculo inicial
+  por un canal privado, y probar 91 canciones/cola/repertorio/offline en
+  Desktop, Android firmado y PWA. La creación de iglesias sigue bajo
+  bootstrap administrativo; no se habilitó registro abierto ni se borraron
+  rutas o bibliotecas antiguas.

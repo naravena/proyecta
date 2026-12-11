@@ -30,7 +30,7 @@ const native = (_, args) =>
   });
 const server = createServer(async (req, res) => {
   if (req.url === "/") {
-    res.setHeader("content-type", "text/html");
+    res.setHeader("content-type", "text/html; charset=utf-8");
     res.end(
       '<html lang="es"><body><script type="module">import {openCollaboration} from "/collaboration.js"; window.openShared=()=>openCollaboration(window.native,()=>{});</script></body></html>',
     );
@@ -40,12 +40,34 @@ const server = createServer(async (req, res) => {
     res.writeHead(404).end();
     return;
   }
-  res.setHeader("content-type", "text/javascript");
+  res.setHeader("content-type", "text/javascript; charset=utf-8");
   res.end(await readFile(new URL("../web/collaboration.js", import.meta.url)));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const browser = await chromium.launch({ headless: true });
 try {
+  const firstRun = await browser.newPage();
+  const requests = [];
+  await firstRun.exposeFunction("native", (_, { request }) => {
+    requests.push(request);
+    return { unlocked: true, profiles: [], active: null };
+  });
+  await firstRun.goto(`http://127.0.0.1:${server.address().port}/`);
+  await firstRun.waitForFunction(() => window.openShared);
+  await firstRun.evaluate(() => window.openShared());
+  await firstRun.getByText("No hay iglesias vinculadas.", { exact: false }).waitFor();
+  assert.equal(await firstRun.getByRole("button", { name: "Abrir perfil y banda" }).count(), 0);
+  assert.equal(await firstRun.getByRole("button", { name: "Actualizar bandas" }).count(), 0);
+  await firstRun.getByLabel("Código de invitación o dispositivo").fill(
+    `https://api.invalid/v1#${"a".repeat(64)}`,
+  );
+  await firstRun.getByLabel("Nombre visible").fill("Synthetic");
+  await firstRun.getByRole("button", { name: "Vincular", exact: true }).click();
+  assert.deepEqual(requests.find((r) => r.action === "link"), {
+    action: "link", base: "https://api.invalid/v1", token: "a".repeat(64),
+    name: "Synthetic", label: "Proyecta",
+  });
+  await firstRun.close();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));

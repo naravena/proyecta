@@ -211,3 +211,14 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
   Biblia existente, más apps/desktop/web/bible.js.
 - Sin dependencia de Turso/Supabase y sin copiar NTV.json. Módulos
   históricos intactos. D5–D6 siguen parciales; no se toca producción.
+
+## D9 — Atelier
+
+- apps/shared-web/collaboration.js: primer arranque, código de vinculación,
+  selección de perfil y banda, grupos e integrantes. Sus copias para Desktop
+  y Ensayo se generan con tools/sync-client-assets.mjs.
+- crates/turso-sync/src/api.rs y crates/songbook-store/src/collaboration.rs:
+  transporte nativo de grupos y revisión del estado del snapshot. Ensayo Web
+  usa apps/ensayo/web/adapters/collaboration.js.
+- apps/api/src/sync/read.ts: el cancionero oficial de iglesia también se
+  entrega dentro del ámbito autorizado de banda para preparar repertorios.

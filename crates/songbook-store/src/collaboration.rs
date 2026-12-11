@@ -130,6 +130,7 @@ impl Collaboration {
         if let Some((id, band, scope, path, (_, reports, task))) = &self.active {
             let store = SongbookStore::open(path)?;
             let state = match reports.borrow().clone() {
+                Ok(true) if store.api_position(scope)?.1 => "Descargando cancionero".to_owned(),
                 Ok(true) => "Sincronizado".to_owned(),
                 Ok(false) => "Esperando sincronización".into(),
                 Err(e) => e,
@@ -281,6 +282,8 @@ pub enum Command {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum AccountCommand {
     Invitation { band: Option<Uuid> },
+    CreateBand { name: String, operation: Uuid },
+    RemoveBandMember { band: Uuid, user: Uuid },
     DeviceLink,
     Reinforce { password: String },
     Sessions,
@@ -303,6 +306,12 @@ pub async fn dispatch(
                 .map_err(|_| "Sesión no válida")?;
             let result = match operation {
                 AccountCommand::Invitation { band } => client.invitation(band).await,
+                AccountCommand::CreateBand { name, operation } => {
+                    client.create_band(name, operation).await
+                }
+                AccountCommand::RemoveBandMember { band, user } => {
+                    client.remove_band_member(band, user).await
+                }
                 AccountCommand::DeviceLink => client.device_link().await,
                 AccountCommand::Reinforce { password } => client.reinforce(password).await,
                 AccountCommand::Sessions => client.sessions().await,
