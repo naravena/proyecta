@@ -1,4 +1,6 @@
-# Roadmap de integración F0–F7
+# Roadmap histórico de integración F0–F7
+
+Nota vigente: la consolidación F0–F7 quedó integrada; el flujo activo sigue Trunk-Based Development sobre `main` según `AGENTS.md`.
 
 Complementa docs/ROADMAP.md histórico de Desktop; no elimina sus funcionalidades ni pendientes. Ejecutar por orden. Cada fase: scope cerrado, pruebas pertinentes, STATUS/REPO_MAP actualizados, commit y push rama autorizada, CI validada. Detener ante criterio crítico fallido; no producción sin autorización.
 
