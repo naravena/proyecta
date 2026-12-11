@@ -82,7 +82,10 @@ try {
   await page
     .getByRole("button", { name: "Desbloquear / crear almacén" })
     .click();
-  await page.getByText("Synthetic · Iglesia Sintética", { exact: false }).waitFor();
+  assert.equal(
+    await page.getByLabel("Perfil", { exact: true }).locator("option:checked").textContent(),
+    "Synthetic · Iglesia Sintética",
+  );
   await page
     .getByLabel("Banda", { exact: true })
     .selectOption({ label: "Synthetic band" });
