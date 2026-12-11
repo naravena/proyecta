@@ -426,3 +426,28 @@ usuarios/roles (hasta 10 simultáneos) antes de emitir invitaciones. El orden
 autorizado será backup del destino, bootstrap, banda, carga verificada de
 87, snapshot desde perfil nuevo y vinculación; mantener rollback al clon
 sin sobrescribir ni modificar proyecta-dev.
+
+## D10 — Transición autorizada a `proyecta-ecosystem` (0 €)
+
+- Estado confirmado de Atelier en `proyecta-ecosystem`: iglesia ya inicializada
+  con 91 canciones oficiales. **No repetir `POST /bootstrap` ni reimportar
+  canciones.** `proyecta-dev` y `antoniogaudi` permanecen intactos.
+- Dado el límite de 2 proyectos activos gratuitos en Supabase (ocupados por
+  `antoniogaudi` y `proyecta-staging`), la vía sin coste tras autorización es
+  reutilizar `proyecta-staging` (`lntxdblvftapkmxpckly`, `eu-west-1`) para
+  alojar la API definitiva `/functions/v1/proyecta/v1` apuntando a
+  `proyecta-ecosystem`.
+- Secuencia segura (requiere autorización explícita previa):
+  1. Respaldar `proyecta-ecosystem` (91 canciones + propietario) y
+     `proyecta-staging` antes del corte; validar localmente con `bun run test`
+     y `bun run build:api`.
+  2. Generar el bundle `supabase/functions/proyecta/api.generated.js` con los
+     cambios D10 y desplegar `proyecta` sobre el proyecto Supabase autorizado.
+  3. Rotar `TURSO_DATABASE_URL` (hacia `proyecta-ecosystem`), `TURSO_AUTH_TOKEN`,
+     `BOOTSTRAP_TOKEN` y `RATE_LIMIT_KEY`; fijar `ALLOWED_ORIGIN` y `RP_ID` al
+     host definitivo de Cloudflare Pages. Al apuntar a `proyecta-ecosystem` y
+     rotar `RATE_LIMIT_KEY`, ninguna sesión ni cursor de staging sobrevive.
+  4. Desplegar la PWA compilada (`bun run build:web`) en Cloudflare Pages y
+     verificar en Desktop, Android firmado y PWA: login propietario Atelier,
+     creación del grupo de alabanza, invitaciones, 91 canciones oficiales en las
+     bibliotecas, repertorios semanales, offline y sincronización cruzada.

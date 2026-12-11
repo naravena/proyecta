@@ -594,3 +594,43 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
   Desktop, Android firmado y PWA. La creación de iglesias sigue bajo
   bootstrap administrativo; no se habilitó registro abierto ni se borraron
   rutas o bibliotecas antiguas.
+
+## 2026-12-11 — D10: integración D9, Trunk-Based Development y consolidación multi-tenant
+
+- Integrado `feat/ecosystem-atelier-d9` (`a5bb437`) en `main` (fast-forward) y
+  eliminada la rama temporal. Adoptado Trunk-Based Development en `AGENTS.md`,
+  `docs/ARCHITECTURE.md` y `docs/ECOSYSTEM_ROADMAP.md`.
+- Implementación D10 en `main`:
+  - API (`apps/api/src/{index,accounts,resources}.ts`): `POST /workspaces`
+    (autorizado por `BOOTSTRAP_TOKEN`), vinculación multi-iglesia
+    (`linkExisting` en `/invitations/accept`), `workspaceName` en
+    `/profile`/auth y listado `GET /members` (iglesia y roles de banda).
+  - Clientes Rust/JS (`crates/core-engine`, `turso-sync`, `songbook-store`,
+    `apps/desktop`, `apps/ensayo`, `apps/shared-web`): integración del
+    cancionero oficial activo en bibliotecas locales y LAN `/api/songbook`
+    sin mezclar iglesias ni mutar el directo; tolerancia a UUID vacíos en
+    `shared_action`; `403`/errores de push no bloquean `pull` ni detienen
+    permanentemente la sincronización PWA; gestión de miembros/roles de
+    banda, códigos QR y creación autorizada de iglesias en UI.
+  - Pruebas añadidas: escenario multi-iglesia sintético en
+    `apps/api/tests/runtime.test.mjs`, pruebas Rust de caché/fusión
+    multi-iglesia y UUID vacío en `crates/songbook-store/src/collaboration.rs`,
+    y comprobaciones de `workspaceName`, biblioteca oficial y `403`+`reconnect`
+    en `apps/desktop/tests/collaboration.mjs` y `apps/ensayo/tests/web.mjs`.
+- Validado localmente tras el último cambio de código:
+  - `cargo fmt --all -- --check`: PASS.
+  - `cargo test --workspace --locked`: PASS (60 pruebas pasadas, 0 fallidas,
+    1 ignorada `bible_audit_owner_ntv`; incluye `lumenstage-core` 18,
+    `proyecta-desktop` 11, `proyecta-mobile` 1, `proyecta-songbook-store` 23,
+    `proyecta-turso-sync` 7).
+  - `cargo clippy --workspace --all-targets -- -D warnings`: PASS.
+  - `node tools/sync-client-assets.mjs --check`, `node tools/turso/generate-sync-contract.mjs --check` y `node --check` sobre los JS/MJS modificados: PASS.
+- Pendiente por entorno local / autorización del propietario:
+  - `bun` y `node_modules` no están instalados en este entorno Windows/WSL, por
+    lo que las suites JS/TS (`bun run --cwd apps/api test`, `bun run test:tools`,
+    Playwright `collaboration.mjs` / `web.mjs` y `bun run build:api` / `build:web`)
+    quedan pendientes de ejecución en CI al hacer `push` de `main` o con Bun
+    disponible.
+  - Despliegue en Supabase Edge (`proyecta-staging` -> `proyecta-ecosystem`),
+    Cloudflare Pages y prueba física Atelier (91 canciones, grupo,
+    invitaciones y Android/Desktop/PWA) pendientes de autorización explícita.

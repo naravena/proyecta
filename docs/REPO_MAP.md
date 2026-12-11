@@ -222,3 +222,19 @@ Rutas nuevas son objetivos, no afirmar que existen antes de su fase. Actualizar 
   usa apps/ensayo/web/adapters/collaboration.js.
 - apps/api/src/sync/read.ts: el cancionero oficial de iglesia también se
   entrega dentro del ámbito autorizado de banda para preparar repertorios.
+
+## D10 — Multi-tenant, integración local de cancionero y Trunk-Based
+
+- `AGENTS.md`, `docs/ARCHITECTURE.md`: flujo Trunk-Based Development sobre
+  `main`, arquitectura vigente Turso `proyecta-ecosystem` + Supabase Edge +
+  Cloudflare Pages.
+- `apps/api/src/{index,accounts,resources}.ts`: creación autorizada de iglesias
+  (`POST /workspaces` con `BOOTSTRAP_TOKEN`), identidad multi-iglesia en
+  `/invitations/accept` (`linkExisting`), `workspaceName` en `/profile` y
+  listado `GET /members` con roles de iglesia y banda.
+- `crates/core-engine/src/lib.rs`, `crates/turso-sync/src/api.rs`,
+  `crates/songbook-store/src/{profiles,api,collaboration}.rs`:
+  fusión sin fuga entre iglesias (`merge_official_songs`), deserialización
+  segura de UUID vacíos, errores de permiso diferenciados (`401`/`403`) sin
+  bloquear `pull`, soporte QR en `shared_action` y carga del cancionero
+  oficial en bibliotecas Desktop y Ensayo (nativo + PWA).
