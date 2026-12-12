@@ -29,3 +29,4 @@ __pycache__/
 /apps/api/.dev.vars*
 /supabase/.temp/
 /supabase/functions/proyecta/api.generated.js
+/test-results/

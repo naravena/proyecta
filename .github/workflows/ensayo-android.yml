@@ -73,8 +73,19 @@ jobs:
         run: bunx playwright install --with-deps chromium
       - if: needs.scope.outputs.ui == 'true'
         run: bun run test:ensayo
+        env:
+          PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
       - if: needs.scope.outputs.ui == 'true'
         run: bun run test:clients
+        env:
+          PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
+      - uses: actions/upload-artifact@v4
+        if: ${{ needs.scope.outputs.ui == 'true' && !cancelled() }}
+        with:
+          name: ensayo-ui-test-results
+          path: test-results/**
+          if-no-files-found: ignore
+          retention-days: 14
   android:
     needs: scope
     if: needs.scope.outputs.android == 'true'

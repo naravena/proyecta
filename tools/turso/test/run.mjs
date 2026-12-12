@@ -6,7 +6,9 @@ import {join,resolve,relative} from 'node:path';
 // Run all assertions unchanged in a child; clean only our scratch tree afterwards.
 const root=await mkdtemp(join(tmpdir(),'proyecta-tools-tests-'));
 try {
-  const child=Bun.spawn([process.execPath,'test','test/schema.test.mjs','test/initial-import.test.mjs','test/ecosystem.test.mjs','test/contracts.test.mjs'],{
+  const junitPath=process.env.PROYECTA_JUNIT_PATH || (process.env.PROYECTA_TEST_ARTIFACTS_DIR ? join(process.env.PROYECTA_TEST_ARTIFACTS_DIR,'turso-tools.junit.xml') : '');
+  const reporterArgs=junitPath ? ['--reporter=junit',`--reporter-outfile=${junitPath}`] : [];
+  const child=Bun.spawn([process.execPath,'test',...reporterArgs,'test/schema.test.mjs','test/initial-import.test.mjs','test/ecosystem.test.mjs','test/contracts.test.mjs'],{
     cwd:resolve(import.meta.dir,'..'),env:{...process.env,PROYECTA_TEST_TMP:root},stdout:'inherit',stderr:'inherit',
   });
   process.exitCode=await child.exited;
