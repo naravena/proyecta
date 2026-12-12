@@ -558,6 +558,24 @@ mod tests {
     }
 
     #[test]
+    fn transpose_composition_and_inverse_preserve_normalized_chord_charts() {
+        for (chart, flats) in [
+            ("[Cmaj7/G]Luz [F#m7]al caminar\nA Dios cantamos", false),
+            ("[Bbmaj7/F]Luz [Ebm7]al caminar\nA Dios cantamos", true),
+        ] {
+            for (first, second) in [(-12, 12), (-7, 3), (0, 0), (5, 7)] {
+                let raised = transpose_chart(chart, first, flats);
+                assert_eq!(
+                    transpose_chart(&raised, second, flats),
+                    transpose_chart(chart, first + second, flats),
+                    "{chart}, {first} + {second}"
+                );
+                assert_eq!(transpose_chart(&raised, -first, flats), chart);
+            }
+        }
+    }
+
+    #[test]
     fn transposes_legacy_comment_chord_rows_without_touching_lyrics() {
         let chart = "//      B \n Al mirarte a Ti\n//        E        G#m           F# \n Quiero verte, conocer Tu voluntad\n// A Dios cantamos";
         let raised = transpose_chart(chart, 1, false);

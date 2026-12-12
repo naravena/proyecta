@@ -19,4 +19,7 @@
 
 - Lee solo los archivos necesarios antes de editar; responde de forma concisa y reporta únicamente resultados, pruebas y bloqueos reales.
 - Valida `cargo fmt`/`clippy`/tests y las pruebas JS/TS pertinentes al cambio sin rebajar aserciones. Documenta bloqueos tras dos intentos fallidos sobre la misma hipótesis.
+- Cada funcionalidad o corrección aporta pruebas pertinentes cuando sea viable. Reutiliza cobertura existente y valida el comportamiento en el nivel más bajo que detecte el riesgo.
+- Usa entornos aislados y datos sintéticos en ejecución y artefactos. La IA puede ayudar a diseñar pruebas, pero los veredictos son deterministas, sin LLM en ejecución.
+- Mantén separadas la selección CI, la regresión y el empaquetado. Documenta alcance y prerrequisitos en [TESTING](docs/TESTING.md).
 - No toques stashes, archivos de recuperación, `antoniogaudi`, `proyecta-dev` ni infraestructura o bases de producción sin autorización explícita.

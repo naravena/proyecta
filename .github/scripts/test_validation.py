@@ -1,16 +1,82 @@
 import subprocess
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from retry_maven import run, transient_download
-from scope import classify
+from scope import classify, select
 
 
 class Validation(unittest.TestCase):
-    def test_shared_clients_validate_both_consumers_without_packaging(self):
-        for path in ['apps/shared-web/collaboration.js','tools/sync-client-assets.mjs','apps/desktop/tests/collaboration.mjs']:
-            result = classify([path], False)
-            self.assertTrue(result['ui'])
+    def test_real_push_and_pr_diffs_select_transitive_consumers(self):
+        cases = {
+            'docs/STATUS.md': (),
+            'contracts/openapi.yaml': ('native', 'desktop', 'ensayo', 'sync', 'web', 'api', 'full'),
+            'apps/shared-web/collaboration.js': ('desktop', 'ensayo', 'web'),
+            'apps/api/src/sync.ts': ('ensayo', 'web', 'api'),
+            'crates/core-engine/src/lib.rs': ('native', 'desktop', 'ensayo', 'sync', 'web'),
+            'apps/desktop/tests/collaboration.mjs': ('ensayo',),
+            'apps/desktop/tests/e2e.mjs': ('desktop',),
+            'apps/ensayo/tests/web.mjs': ('web',),
+            'apps/ensayo/src-tauri/icons/icon.png': ('web',),
+            'crates/turso-sync/src/lib.rs': ('native', 'ensayo', 'sync'),
+            'apps/ensayo/scripts/configure-android.py': ('ensayo', 'android'),
+            'apps/ensayo/package.json': ('ensayo', 'web', 'android'),
+            '.github/workflows/api.yml': ('native', 'desktop', 'ensayo', 'sync', 'web', 'api', 'full'),
+            'new-component/file': ('native', 'desktop', 'ensayo', 'sync', 'web', 'api', 'full'),
+        }
+        with TemporaryDirectory() as work:
+            def git(*args):
+                return subprocess.check_output(['git', '-C', work, *args], text=True).strip()
+
+            def diff(command, **kwargs):
+                return subprocess.run(command, cwd=work, **kwargs)
+
+            git('init', '-q', '-b', 'main')
+            git('config', 'user.email', 'qa@example.invalid')
+            git('config', 'user.name', 'Synthetic QA')
+            git('config', 'commit.gpgsign', 'false')
+            git('commit', '-qm', 'base', '--allow-empty')
+            base = git('rev-parse', 'HEAD')
+            git('commit', '-qm', 'advance main', '--allow-empty')
+            ahead = Path(work, 'apps', 'api', 'src', 'main-only.ts')
+            ahead.parent.mkdir(parents=True)
+            ahead.touch()
+            git('add', '.')
+            git('commit', '-qm', 'main-only')
+            main = git('rev-parse', 'HEAD')
+            for path, expected in cases.items():
+                with self.subTest(path=path):
+                    git('checkout', '--detach', '-q', base)
+                    changed = Path(work, path)
+                    changed.parent.mkdir(parents=True, exist_ok=True)
+                    changed.touch()
+                    git('add', '.')
+                    git('commit', '-qm', 'change')
+                    head = git('rev-parse', 'HEAD')
+                    for name, event in (
+                        ('push', {'ref': 'refs/heads/main', 'before': base}),
+                        ('pull_request', {'pull_request': {
+                            'base': {'sha': main, 'ref': 'main'}, 'head': {'sha': head},
+                        }}),
+                    ):
+                        with self.subTest(event=name):
+                            self.assertEqual({k for k, v in select(event, name, diff).items() if v},
+                                             set(expected))
+
+    def test_fallback_and_regression_do_not_imply_packaging(self):
+        for result in (
+            select({'before': '0' * 40}, 'push'),
+            select({'before': 'missing'}, 'push'),
+            select({'before': 'HEAD'}, 'push',
+                   lambda *a, **k: subprocess.CompletedProcess(a, 0, b'incomplete')),
+            select({'before': 'HEAD', 'head_commit': {'message': '[full-ci]'}}, 'push'),
+            select({}, 'workflow_dispatch'),
+        ):
+            self.assertTrue(result['full'] and result['web'] and result['api'])
             self.assertFalse(result['android'])
-            self.assertFalse(result['full'])
+        self.assertTrue(select({'inputs': {'package_android': 'true'}}, 'workflow_dispatch')['android'])
+        self.assertFalse(classify(['apps/ensayo/src-tauri/src/lib.rs'])['android'])
+
     def test_only_maven_downloads_retry(self):
         self.assertTrue(transient_download("Could not GET 'https://repo.maven.apache.org/maven2/a.jar'. Received status code 429 from server"))
         for message in ['Compilation failed', 'HTTP 429', "Could not GET 'https://evil.test/a'. Received status code 429", "Could not GET 'https://repo.maven.apache.org/maven2/a.jar'. Received status code 404"]:
@@ -30,15 +96,6 @@ class Validation(unittest.TestCase):
             return subprocess.CompletedProcess(command, 2, 'Compilation failed\n')
         self.assertEqual(run(['synthetic'], compile_failure, delays.append), 2)
         self.assertEqual(len(calls), 1)
-
-    def test_backend_and_docs_never_package(self):
-        for paths in [['apps/api/src/sync.ts'], ['docs/STATUS.md'], ['crates/turso-sync/src/lib.rs']]:
-            result = classify(paths, False)
-            self.assertFalse(result['android'])
-            self.assertFalse(result['full'])
-        self.assertTrue(classify(['crates/core-engine/src/lib.rs'], False)['native'])
-        self.assertTrue(classify([], True)['android'])
-        self.assertTrue(classify(['apps/ensayo/scripts/configure-android.py'], False)['android'])
 
 
 if __name__ == '__main__':

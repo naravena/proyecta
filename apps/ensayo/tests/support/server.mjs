@@ -72,7 +72,13 @@ export async function startSmokeServer(webRoot) {
     }
   });
 
-  await new Promise((done) => server.listen(0, '127.0.0.1', () => done(undefined)));
+  await new Promise((done, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      done(undefined);
+    });
+  });
   const address = server.address();
   if (!address || typeof address === 'string') {
     throw new Error('Unexpected server address');
@@ -81,7 +87,7 @@ export async function startSmokeServer(webRoot) {
   return {
     baseUrl,
     origin: `http://127.0.0.1:${address.port}`,
-    close: () => new Promise((done) => server.close(() => done(undefined))),
+    close: () => new Promise((done, reject) => server.close((error) => error ? reject(error) : done(undefined))),
   };
 }
 
@@ -128,7 +134,13 @@ export async function startPwaServer(webRoot, getAssetVersion) {
     response.end(await readFile(filename));
   });
 
-  await new Promise((done) => server.listen(0, '127.0.0.1', () => done(undefined)));
+  await new Promise((done, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      done(undefined);
+    });
+  });
   const address = server.address();
   if (!address || typeof address === 'string') {
     throw new Error('Unexpected PWA server address');
@@ -136,6 +148,6 @@ export async function startPwaServer(webRoot, getAssetVersion) {
   return {
     baseUrl: `http://127.0.0.1:${address.port}/`,
     origin: `http://127.0.0.1:${address.port}`,
-    close: () => new Promise((done) => server.close(() => done(undefined))),
+    close: () => new Promise((done, reject) => server.close((error) => error ? reject(error) : done(undefined))),
   };
 }

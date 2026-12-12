@@ -1,15 +1,14 @@
 // @ts-check
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { runSuite } from '../../ensayo/tests/support/runner.mjs';
-import { withPlaywrightDiagnostics } from '../../ensayo/tests/support/diagnostics.mjs';
+import { runSuite, withCleanup } from '../../ensayo/tests/support/runner.mjs';
+import { startPlaywrightDiagnostics } from '../../ensayo/tests/support/diagnostics.mjs';
 
 const testsDir = dirname(fileURLToPath(import.meta.url));
 const desktopExe =
@@ -21,9 +20,15 @@ const desktopExe =
 
 async function findFreePort() {
   const server = createServer();
-  await new Promise((done) => server.listen(0, '127.0.0.1', () => done(undefined)));
+  await new Promise((done, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      done(undefined);
+    });
+  });
   const address = server.address();
-  await new Promise((done) => server.close(() => done(undefined)));
+  await new Promise((done, reject) => server.close((error) => error ? reject(error) : done(undefined)));
   if (!address || typeof address === 'string') {
     throw new Error('No se pudo asignar un puerto CDP libre');
   }
@@ -31,26 +36,17 @@ async function findFreePort() {
 }
 
 /**
- * Busca una página abierta de WebView2 cuyo `body[data-view]` coincida con la vista pedida.
- *
+ * Espera la raíz renderizada de cada ventana. Las tres comparten el mismo index.html.
  * @param {import('playwright').Browser} browser
  * @param {'operator' | 'projector' | 'stage'} viewName
- * @param {number} [timeoutMs]
  */
-async function waitForView(browser, viewName, timeoutMs = 15000) {
-  const deadline = Date.now() + timeoutMs;
+async function waitForView(browser, viewName) {
+  const selector = { operator: '.v0-shell', projector: '.projector-view', stage: '.stage-view' }[viewName];
+  const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     for (const context of browser.contexts()) {
       for (const page of context.pages()) {
-        try {
-          const view = await page.evaluate(() => document.body?.dataset?.view || '');
-          if (view === viewName) {
-            await page.locator('#app').waitFor({ state: 'attached', timeout: 5000 });
-            return page;
-          }
-        } catch {
-          // La ventana puede estar navegando o inicializándose todavía.
-        }
+        if (await page.locator(selector).isVisible().catch(() => false)) return page;
       }
     }
     await new Promise((done) => setTimeout(done, 150));
@@ -64,9 +60,9 @@ async function waitForView(browser, viewName, timeoutMs = 15000) {
  *
  * @param {string} dataDir
  * @param {string} wv2Dir
+ * @param {string} caseName
  */
-async function launchDesktop(dataDir, wv2Dir) {
-  await access(desktopExe);
+async function launchDesktop(dataDir, wv2Dir, caseName) {
   const cdpPort = await findFreePort();
   const child = spawn(desktopExe, [], {
     env: {
@@ -79,89 +75,106 @@ async function launchDesktop(dataDir, wv2Dir) {
   });
 
   let stderr = '';
+  child.stdout.resume();
   child.stderr.on('data', (chunk) => {
-    stderr += String(chunk);
+    stderr = (stderr + String(chunk)).slice(-4000);
   });
+  const closed = new Promise((done) => child.once('close', done));
+  /** @type {Error | undefined} */
+  let spawnError;
+  child.once('error', (error) => { spawnError = error; });
 
-  /** @type {import('playwright').Browser | null} */
-  let browser = null;
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(
-        `proyecta-desktop terminó prematuramente (${child.exitCode}): ${stderr.trim()}`,
-      );
-    }
-    try {
-      browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
-      break;
-    } catch {
-      await new Promise((done) => setTimeout(done, 200));
-    }
-  }
-  if (!browser) {
-    child.kill();
-    throw new Error(`No se pudo conectar por CDP a WebView2 en puerto ${cdpPort}: ${stderr}`);
-  }
+  /** @type {import('playwright').Browser | undefined} */
+  let browser;
+  /** @type {Awaited<ReturnType<typeof startPlaywrightDiagnostics>> | undefined} */
+  let finishDiagnostics;
+  let stopped = false;
 
-  const operator = await waitForView(browser, 'operator');
-  await operator.locator('.v0-shell').waitFor({ state: 'visible', timeout: 15000 });
-  operator.on('dialog', (dialog) => dialog.accept());
-
-  async function stop() {
-    await browser?.close().catch(() => {});
-    if (child.exitCode === null && !child.killed) {
-      child.kill();
-      await Promise.race([
-        once(child, 'exit'),
-        new Promise((done) => setTimeout(done, 3000)),
-      ]);
-    }
+  /** @param {boolean} [failed] */
+  async function stop(failed = false) {
+    if (stopped) return;
+    stopped = true;
+    await withCleanup(async (defer) => {
+      defer(async () => {
+        if (child.exitCode === null && child.signalCode === null && !spawnError) child.kill();
+        await Promise.race([
+          closed,
+          new Promise((_, reject) => {
+            setTimeout(() => reject(new Error('Desktop no liberó el proceso CDP')), 5000).unref();
+          }),
+        ]);
+      });
+      defer(() => browser?.close());
+      await finishDiagnostics?.(failed);
+    });
   }
 
-  return { browser, operator, stop };
+  try {
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      if (child.exitCode !== null) {
+        throw new Error(`proyecta-desktop terminó prematuramente (${child.exitCode}): ${stderr.trim()}`);
+      }
+      try {
+        browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`, { timeout: 1500 });
+        break;
+      } catch {
+        await new Promise((done) => setTimeout(done, 200));
+      }
+    }
+    if (!browser) throw new Error(`No se pudo conectar por CDP a WebView2: ${stderr.trim()}`);
+    const operator = await waitForView(browser, 'operator');
+    await access(join(dataDir, 'songbook.sqlite3'));
+    finishDiagnostics = await startPlaywrightDiagnostics(operator.context(), 'desktop-e2e', caseName);
+    operator.on('dialog', (dialog) => dialog.accept());
+    return { browser, operator, stop };
+  } catch (error) {
+    await withCleanup(async (defer) => {
+      defer(() => stop(true));
+      throw error;
+    });
+    throw error;
+  }
 }
 
 /**
  * @param {string} caseName
  * @param {(helpers: {
  *   dataDir: string,
- *   wv2Dir: string,
  *   startApp: () => Promise<Awaited<ReturnType<typeof launchDesktop>>>,
  * }) => Promise<void>} fn
  */
 async function withDesktopCase(caseName, fn) {
-  const root = await mkdtemp(join(tmpdir(), 'proyecta-desktop-e2e-'));
-  const dataDir = join(root, 'data');
-  const wv2Dir = join(root, 'wv2');
-  /** @type {Array<Awaited<ReturnType<typeof launchDesktop>>>} */
-  const sessions = [];
-
-  try {
+  await withCleanup(async (defer) => {
+    const root = await mkdtemp(join(tmpdir(), 'proyecta-desktop-e2e-'));
+    defer(async () => {
+      // WebView2 processes may release their profile after the Tauri parent exits.
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        try {
+          await rm(root, { recursive: true, force: true });
+          break;
+        } catch (error) {
+          if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes((/** @type {NodeJS.ErrnoException} */ (error)).code ?? '') || Date.now() >= deadline) throw error;
+          await new Promise((done) => setTimeout(done, 150));
+        }
+      }
+    });
+    const dataDir = join(root, 'data');
+    let sessionNumber = 0;
+    let failed = true;
     await fn({
       dataDir,
-      wv2Dir,
       startApp: async () => {
-        const session = await launchDesktop(dataDir, wv2Dir);
-        sessions.push(session);
+        sessionNumber++;
+        const session = await launchDesktop(dataDir, join(root, `wv2-${sessionNumber}`), `${caseName}-${sessionNumber}`);
+        defer(() => session.stop(failed));
         return session;
       },
     });
-  } catch (error) {
-    const active = sessions.at(-1);
-    const context = active?.browser.contexts()[0];
-    if (context && process.env.PROYECTA_TEST_ARTIFACTS_DIR) {
-      await withPlaywrightDiagnostics(context, 'desktop-e2e', caseName, async () => {
-        throw error;
-      }).catch(() => {});
-    }
-    throw error;
-  } finally {
-    for (const session of sessions.reverse()) {
-      await session.stop();
-    }
-    await rm(root, { recursive: true, force: true });
-  }
+    failed = false;
+  });
 }
 
 /**
@@ -170,7 +183,7 @@ async function withDesktopCase(caseName, fn) {
  * @param {string} lyrics
  */
 async function createSongAndAddTwice(operator, title, lyrics) {
-  await operator.locator('[data-action="tab-library"]').click();
+  await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
   await operator.locator('[data-action="new-song"]').click();
   await operator.locator('#song-title').fill(title);
   await operator.locator('#song-lyrics').fill(lyrics);
@@ -178,7 +191,7 @@ async function createSongAndAddTwice(operator, title, lyrics) {
   await operator.locator('.song-card', { hasText: title }).waitFor();
 
   for (let i = 0; i < 2; i++) {
-    await operator.locator('[data-action="tab-library"]').click();
+    await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
     await operator
       .locator('.song-card', { hasText: title })
       .locator('[data-action="add-song"]')
@@ -206,7 +219,7 @@ await runSuite('Proyecta Desktop E2E Windows', [
         const secondRun = await startApp();
         assert.equal(await secondRun.operator.locator('.service-card').count(), 2);
         await secondRun.operator.locator('.service-card', { hasText: 'Canto E2E' }).first().waitFor();
-        await secondRun.operator.locator('[data-action="tab-library"]').click();
+        await secondRun.operator.locator('.v0-sidebar [data-action="tab-library"]').click();
         await secondRun.operator.locator('.song-card', { hasText: 'Canto E2E' }).waitFor();
       }),
   },
@@ -218,7 +231,7 @@ await runSuite('Proyecta Desktop E2E Windows', [
         const app = await startApp();
         const { operator, browser } = app;
 
-        await operator.locator('[data-action="tab-library"]').click();
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
         await operator.locator('[data-action="new-song"]').click();
         await operator.locator('#song-title').fill('Navegación directa');
         await operator.locator('#song-lyrics').fill('Diapo uno\n\nDiapo dos');
@@ -229,10 +242,10 @@ await runSuite('Proyecta Desktop E2E Windows', [
           .click();
 
         await operator.locator('.service-card').first().click();
-        await operator.locator('[data-action="toggle-projector"]').first().click();
+        await operator.locator('.live-card [data-action="toggle-projector"]').click();
         const projector = await waitForView(browser, 'projector');
 
-        await operator.locator('[data-action="go-live"]').first().click();
+        await operator.locator('.preview-card [data-action="go-live"]').click();
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
 
         await operator.bringToFront();
@@ -252,8 +265,7 @@ await runSuite('Proyecta Desktop E2E Windows', [
         await projector.bringToFront();
         await projector.keyboard.press('Escape');
         await operator
-          .locator('[data-action="toggle-projector"]')
-          .first()
+          .locator('.live-card [data-action="toggle-projector"]')
           .filter({ hasText: 'Abrir' })
           .waitFor();
       }),
@@ -266,7 +278,7 @@ await runSuite('Proyecta Desktop E2E Windows', [
         const app = await startApp();
         const { operator, browser } = app;
 
-        await operator.locator('[data-action="tab-library"]').click();
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
         await operator.locator('[data-action="new-song"]').click();
         await operator.locator('#song-title').fill('Privacidad escenario');
         await operator.locator('#song-lyrics').fill('Letra pública');
@@ -281,12 +293,12 @@ await runSuite('Proyecta Desktop E2E Windows', [
         await operator.locator('#save-notes').click();
 
         await operator.locator('.service-card').first().click();
-        await operator.locator('[data-action="go-live"]').first().click();
+        await operator.locator('.preview-card [data-action="go-live"]').click();
 
-        await operator.locator('[data-action="toggle-projector"]').first().click();
+        await operator.locator('.live-card [data-action="toggle-projector"]').click();
         const projector = await waitForView(browser, 'projector');
 
-        await operator.locator('[data-action="open-stage"]').first().click();
+        await operator.locator('.live-card [data-action="open-stage"]').click();
         const stage = await waitForView(browser, 'stage');
 
         await operator.locator('[data-action="stage-cue"]').click();
@@ -304,4 +316,12 @@ await runSuite('Proyecta Desktop E2E Windows', [
         assert(!projectorText.includes('Repetir el puente'));
       }),
   },
-]);
+], {
+  async setup() {
+    // Older and release binaries ignore PROYECTA_DATA_DIR. Reject before spawning them.
+    const binary = await readFile(desktopExe);
+    if (!binary.includes('PROYECTA_DATA_DIR') && !binary.includes(Buffer.from('PROYECTA_DATA_DIR', 'utf16le'))) {
+      throw new Error('Desktop E2E necesita el binario debug actual: cargo build -p proyecta-desktop --locked');
+    }
+  },
+});

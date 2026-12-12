@@ -1,33 +1,14 @@
 name: Ensayo validation (no APK distribution)
 on:
   push:
-    branches: [main, 'feat/ecosystem-*']
-    paths:
-      - 'apps/desktop/**'
-      - 'apps/shared-web/**'
-      - 'tools/sync-client-assets.mjs'
-      - 'apps/ensayo/**'
-      - 'crates/**'
-      - 'contracts/fixtures/**'
-      - 'Cargo.*'
-      - 'package.json'
-      - 'bun.lock'
-      - '.github/workflows/**'
-      - '.github/scripts/**'
+    branches: [main]
   pull_request:
-    paths:
-      - 'apps/desktop/**'
-      - 'apps/shared-web/**'
-      - 'tools/sync-client-assets.mjs'
-      - 'apps/ensayo/**'
-      - 'crates/**'
-      - 'contracts/fixtures/**'
-      - 'Cargo.*'
-      - 'package.json'
-      - 'bun.lock'
-      - '.github/workflows/**'
-      - '.github/scripts/**'
   workflow_dispatch:
+    inputs:
+      package_android:
+        description: Validate unsigned Android packaging
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,22 +16,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   scope:
-    runs-on: ubuntu-latest
-    outputs:
-      native: ${{ steps.scope.outputs.native }}
-      ui: ${{ steps.scope.outputs.ui }}
-      android: ${{ steps.scope.outputs.android }}
-      full: ${{ steps.scope.outputs.full }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - id: scope
-        run: python .github/scripts/scope.py
-      - run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+    uses: ./.github/workflows/validation-scope.yml
   domain-ui:
     needs: scope
-    if: needs.scope.outputs.ui == 'true' || needs.scope.outputs.native == 'true'
+    if: needs.scope.outputs.ensayo == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0, Node.js 24
@@ -59,35 +28,34 @@ jobs:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
       # Separate invocations: libsql local-tests and rusqlite must not be linked together.
-      - run: cargo test -p proyecta-turso-sync --features local-tests --lib --locked
-      - if: needs.scope.outputs.ui == 'true'
-        run: cargo build -p proyecta-songbook-store --examples --locked
+      - if: needs.scope.outputs.sync == 'true'
+        run: cargo test -p proyecta-turso-sync --features local-tests --lib --locked
+      - run: cargo build -p proyecta-songbook-store --examples --locked
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
-      - if: needs.scope.outputs.ui == 'true'
-        run: python apps/ensayo/tests/test_android_config.py
-      - if: needs.scope.outputs.ui == 'true'
-        run: bun install --frozen-lockfile
-      - if: needs.scope.outputs.ui == 'true'
-        run: bunx playwright install --with-deps chromium
-      - if: needs.scope.outputs.ui == 'true'
-        run: bun run test:ensayo
+      - run: python apps/ensayo/tests/test_android_config.py
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: |
+          mkdir -p test-results
+          bun run test:runner --reporter=junit --reporter-outfile=test-results/runner.junit.xml
+      - run: bun run test:ensayo
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
-      - if: needs.scope.outputs.ui == 'true'
+      - if: success() || failure()
         run: bun run test:clients
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
       - uses: actions/upload-artifact@v4
-        if: ${{ needs.scope.outputs.ui == 'true' && !cancelled() }}
+        if: ${{ !cancelled() }}
         with:
           name: ensayo-ui-test-results
           path: test-results/**
           if-no-files-found: ignore
           retention-days: 14
   android:
-    needs: scope
+    needs: [scope, domain-ui]
     if: needs.scope.outputs.android == 'true'
     runs-on: ubuntu-latest
     env:

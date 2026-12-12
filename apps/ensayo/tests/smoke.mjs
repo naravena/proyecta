@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { runSuite } from './support/runner.mjs';
+import { runSuite, withCleanup } from './support/runner.mjs';
 import { withPlaywrightDiagnostics } from './support/diagnostics.mjs';
 import { startRustBridge } from './support/bridge.mjs';
 import { startSmokeServer } from './support/server.mjs';
@@ -23,12 +23,10 @@ const bridgeBin = resolve(
   '../../target/debug/examples/browser_bridge' + (process.platform === 'win32' ? '.exe' : ''),
 );
 
-const server = await startSmokeServer(webRoot);
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH || undefined,
-  headless: true,
-  args: ['--no-sandbox'],
-});
+/** @type {Awaited<ReturnType<typeof startSmokeServer>> | undefined} */
+let server;
+/** @type {import('playwright').Browser | undefined} */
+let browser;
 
 /**
  * Crea un entorno limpio y aislado (SQLite temporal + puente Rust + contexto Playwright)
@@ -49,15 +47,20 @@ const browser = await chromium.launch({
  * @param {{ viewport?: { width: number, height: number } }} [options]
  */
 async function withIsolatedApp(caseName, body, options = {}) {
-  const temporary = await mkdtemp(resolve(tmpdir(), 'proyecta-smoke-'));
-  const exportPath = resolve(temporary, 'export.json');
-  const bridge = startRustBridge(bridgeBin, [resolve(temporary, 'library.sqlite3')]);
-  const context = await browser.newContext({
-    viewport: options.viewport || { width: 390, height: 844 },
-    deviceScaleFactor: 1,
-  });
+  await withCleanup(async (defer) => {
+    if (!server || !browser) throw new Error('Entorno de suite no inicializado');
+    const baseUrl = server.baseUrl;
+    const temporary = await mkdtemp(resolve(tmpdir(), 'proyecta-smoke-'));
+    defer(() => rm(temporary, { recursive: true, force: true }));
+    const exportPath = resolve(temporary, 'export.json');
+    const bridge = startRustBridge(bridgeBin, [resolve(temporary, 'library.sqlite3')]);
+    defer(bridge.close);
+    const context = await browser.newContext({
+      viewport: options.viewport || { width: 390, height: 844 },
+      deviceScaleFactor: 1,
+    });
+    defer(() => context.close());
 
-  try {
     await withPlaywrightDiagnostics(context, 'ensayo-smoke', caseName, async () => {
       const page = await context.newPage();
       /** @type {string[]} */
@@ -65,7 +68,7 @@ async function withIsolatedApp(caseName, body, options = {}) {
       page.on('pageerror', (error) => errors.push(String(error)));
 
       const harness = await installTauriTestHarness(page, bridge.invoke, exportPath);
-      await page.goto(server.baseUrl);
+      await page.goto(baseUrl);
       await body({
         page,
         bridge,
@@ -79,14 +82,9 @@ async function withIsolatedApp(caseName, body, options = {}) {
       });
       assert.deepEqual(errors, []);
     });
-  } finally {
-    await context.close();
-    await bridge.close(); // Libera manejadores SQLite antes de borrar en Windows.
-    await rm(temporary, { recursive: true, force: true });
-  }
+  });
 }
 
-try {
   await runSuite('Ensayo Smoke UI + Rust/SQLite', [
     {
       name: 'Servidor estático, tema persistente y diseño responsive (200% texto / 48px)',
@@ -98,7 +96,7 @@ try {
             '/tokens.css/extra',
             '/src-tauri/src/lib.rs',
           ]) {
-            const response = await page.request.get(new URL(path, server.baseUrl).href);
+            const response = await page.request.get(new URL(path, page.url()).href);
             assert.equal(response.status(), 404);
           }
 
@@ -686,7 +684,7 @@ try {
           await bridge.restart();
           assert.deepEqual(await bridge.invoke('get_mobile_library'), afterOrdering);
 
-          await page.goto(server.baseUrl);
+          await page.goto(server?.baseUrl ?? assert.fail('Servidor no iniciado'));
           await shell.goToSetlists();
           await setlists.openSetlist(/^Fase cuatro/);
           assert.equal(await page.getByLabel('Fecha', { exact: true }).inputValue(), '2026-12-20');
@@ -784,6 +782,18 @@ try {
           assert.deepEqual(exported.songs, beforeExport.songs);
           assert.equal(exported.setlists, undefined);
           assert.equal('token' in exported, false);
+          await withCleanup(async (defer) => {
+            const restored = startRustBridge(bridgeBin, [resolve(dirname(exportPath), 'restored.sqlite3')]);
+            defer(restored.close);
+            const { summary } = await restored.invoke('import_mobile_songs', {
+              filename: 'restored.json',
+              content: JSON.stringify(exported),
+            });
+            assert.equal(summary.imported, beforeExport.songs.length);
+            const library = await restored.invoke('get_mobile_library');
+            assert.deepEqual(library.songs, beforeExport.songs);
+            assert.deepEqual(library.setlists, []);
+          });
           assert.deepEqual(await bridge.invoke('get_mobile_library'), beforeExport);
           await shell.cancelModal();
 
@@ -1058,8 +1068,19 @@ try {
           );
         }),
     },
-  ]);
-} finally {
-  await browser.close();
-  await server.close();
-}
+  ], {
+    async setup() {
+      server = await startSmokeServer(webRoot);
+      browser = await chromium.launch({
+        executablePath: process.env.CHROMIUM_PATH || undefined,
+        headless: true,
+        args: ['--no-sandbox'],
+      });
+    },
+    async teardown() {
+      await withCleanup(async (defer) => {
+        defer(() => server?.close());
+        defer(() => browser?.close());
+      });
+    },
+  });

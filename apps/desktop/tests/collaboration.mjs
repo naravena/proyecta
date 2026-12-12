@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { runSuite } from '../../ensayo/tests/support/runner.mjs';
+import { runSuite, withCleanup } from '../../ensayo/tests/support/runner.mjs';
 import { withPlaywrightDiagnostics } from '../../ensayo/tests/support/diagnostics.mjs';
 import { startRustBridge } from '../../ensayo/tests/support/bridge.mjs';
 
@@ -34,21 +34,18 @@ const server = createServer(async (req, res) => {
   res.end(await readFile(resolve(desktopWebDir, 'collaboration.js')));
 });
 
-await new Promise((done) => server.listen(0, '127.0.0.1', () => done(undefined)));
-const address = server.address();
-if (!address || typeof address === 'string') {
-  throw new Error('Unexpected collaboration server address');
-}
-const baseUrl = `http://127.0.0.1:${address.port}/`;
-const browser = await chromium.launch({ headless: true });
+/** @type {string} */
+let baseUrl;
+/** @type {import('playwright').Browser} */
+let browser;
 
-try {
   await runSuite('UI compartida de colaboración (Desktop/Ensayo)', [
     {
       name: 'Primer arranque sin iglesias y parseo de código de invitación',
       fn: async (caseName) => {
-        const context = await browser.newContext();
-        try {
+        await withCleanup(async (defer) => {
+          const context = await browser.newContext();
+          defer(() => context.close());
           await withPlaywrightDiagnostics(context, 'collaboration-ui', caseName, async () => {
           const firstRun = await context.newPage();
           /** @type {any[]} */
@@ -85,22 +82,23 @@ try {
             },
           );
           });
-        } finally {
-          await context.close();
-        }
+        });
       },
     },
 
     {
       name: 'Bóveda Rust/SQLite real, tono personal aislado, propuestas XSS, confirmaciones y móvil/tablet',
       fn: async (caseName) => {
-        const temporary = await mkdtemp(resolve(tmpdir(), 'proyecta-shared-ui-'));
-        const bridge = startRustBridge(bridgeBin, [temporary], {
-          rawRequest: true,
-          label: 'Collaboration',
-        });
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-        try {
+        await withCleanup(async (defer) => {
+          const temporary = await mkdtemp(resolve(tmpdir(), 'proyecta-shared-ui-'));
+          defer(() => rm(temporary, { recursive: true, force: true }));
+          const bridge = startRustBridge(bridgeBin, [temporary], {
+            rawRequest: true,
+            label: 'Collaboration',
+          });
+          defer(bridge.close);
+          const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+          defer(() => context.close());
           await withPlaywrightDiagnostics(context, 'collaboration-ui', caseName, async () => {
           const page = await context.newPage();
           /** @type {string[]} */
@@ -168,20 +166,31 @@ try {
           await page.setViewportSize({ width: 1024, height: 768 });
           await page.getByRole('button', { name: 'Bloquear perfiles' }).click();
           });
-        } finally {
-          await context.close();
-          await bridge.close();
-          assert(resolve(temporary).startsWith(resolve(tmpdir()) + requireSeparator()));
-          await rm(temporary, { recursive: true, force: true });
-        }
+        });
       },
     },
-  ]);
-} finally {
-  await browser.close();
-  await new Promise((done) => server.close(() => done(undefined)));
-}
-
-function requireSeparator() {
-  return process.platform === 'win32' ? '\\' : '/';
-}
+  ], {
+    async setup() {
+      await new Promise((done, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+          server.off('error', reject);
+          done(undefined);
+        });
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Unexpected collaboration server address');
+      }
+      baseUrl = `http://127.0.0.1:${address.port}/`;
+      browser = await chromium.launch({ headless: true });
+    },
+    async teardown() {
+      await withCleanup(async (defer) => {
+        if (server.listening) defer(() => new Promise((done, reject) => {
+          server.close((error) => error ? reject(error) : done(undefined));
+        }));
+        defer(() => browser?.close());
+      });
+    },
+  });

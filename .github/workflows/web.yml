@@ -1,11 +1,14 @@
 name: Ensayo web
 on:
   push:
-    branches: [main, 'feat/ecosystem-*']
-    paths: ['apps/ensayo/web/**', 'apps/ensayo/tests/**', 'apps/shared-web/**', 'crates/core-engine/**', 'crates/ensayo-web/**', 'Cargo.*', 'bun.lock', 'package.json', 'tools/build-ensayo-web.mjs', '.github/workflows/web.yml']
+    branches: [main]
   pull_request:
-    paths: ['apps/ensayo/web/**', 'apps/ensayo/tests/**', 'apps/shared-web/**', 'crates/core-engine/**', 'crates/ensayo-web/**', 'Cargo.*', 'bun.lock', 'package.json', 'tools/build-ensayo-web.mjs', '.github/workflows/web.yml']
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: Package the validated PWA candidate
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       candidate:
@@ -17,7 +20,11 @@ concurrency:
   group: web-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
+  scope:
+    uses: ./.github/workflows/validation-scope.yml
   web:
+    needs: scope
+    if: inputs.candidate || needs.scope.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -41,9 +48,11 @@ jobs:
       - run: cargo clippy -p proyecta-ensayo-web --all-targets --locked -- -D warnings
       - run: bun tools/build-ensayo-web.mjs
       - run: cargo build -p proyecta-ensayo-web --example music_bridge --locked
-      - run: bun apps/ensayo/tests/wasm.mjs
+      - run: bun run test:wasm
+        env:
+          PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
       - run: bunx playwright install --with-deps chromium webkit
-      - run: bun apps/ensayo/tests/web.mjs
+      - run: bun run test:pwa
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
       - uses: actions/upload-artifact@v4
@@ -54,12 +63,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Package controlled HTTPS candidate
-        if: github.event_name == 'workflow_dispatch' || inputs.candidate
+        if: inputs.candidate
         run: |
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C apps/ensayo/web . | gzip -n > ensayo-web.tar.gz
           sha256sum ensayo-web.tar.gz > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' || inputs.candidate
+        if: inputs.candidate
         with:
           name: pwa-candidate-${{ github.sha }}
           path: |

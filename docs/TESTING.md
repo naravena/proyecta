@@ -1,21 +1,26 @@
 # Estrategia QA
 
-Ejecutar pruebas durante cada fase; no esperar F7. Registrar comandos, resultados, entorno y pruebas manuales pendientes en STATUS. No declarar éxito por existencia de tests.
-- Dominio: cargo fmt --all -- --check; cargo clippy --workspace --all-targets (features/targets compatibles); cargo test --workspace --locked o paquetes afectados. Transposición extendida, ChordPro, UUID, serialización, preview/live y privacidad escenario.
-- SQLite: transacción, rollback, migración JSON, corrupción y reintento sin duplicados. Conservar pruebas cloud.rs y songbook-store.
-- Turso: esquema vacío/anterior, migraciones incrementales, FK, inmutabilidad, integridad de historial, datos sintéticos; pruebas contra base no productiva.
-- API: Bun Test y runtime local/real Workers, contrato OpenAPI, permisos negativos, invitaciones caducadas/reutilizadas, sesiones revocadas, roles por banda, aislamiento iglesia, último admin, abuso/CSRF, ausencia de secretos.
-- Sync: dos o más clientes, operaciones duplicadas, respuesta perdida, cambios simultáneos independientes y conflictivos, edición vs borrado, cursor obsoleto, permisos revocados offline, recuperación y convergencia.
-- UI: Bun Test para funciones puras; Playwright Chromium/WebKit, conservar browser_bridge/smoke. No confundir WebKit CI con Safari físico.
-- Nativo: Windows segundo monitor, multimedia, LAN sin Internet y notas privadas; Android instalación sobre APK firmada anterior, datos y sesión; dos PC, cuatro Android y un iPhone en aceptación.
-- PWA: instalación Safari, offline, paridad musical, actualización SW sin perder cola, recuperación de almacenamiento, LAN por QR.
-- Release: backup/restauración ensayada, migración copia controlada, compatibilidad clientes, rollback, credenciales antiguas revocadas en cutover autorizado.
-- Medir baseline F0 y F7: CI frío/caliente, arranque, memoria, APK, sincronización, renderizado y estabilidad. No optimizar sin evidencia.
+Se conservan Cargo, Bun Test, Playwright, Page Objects, fixtures, bridges y JUnit. Según CTAL-TAE, se prueba cada riesgo en el nivel mínimo que lo detecta y se valida también la propia automatización. Las relaciones metamórficas (CT-AI) comparan ejecuciones relacionadas con un oráculo explícito; la paridad entre adaptadores no sustituye los valores esperados de dominio. No hay un LLM en el veredicto.
 
-CI selectiva por dependencias transitivas; contratos afectan todos; core afecta consumidores; release firmada por hitos. Publicación solo con checks obligatorios correctos.
+## Ejecución local
 
-## F7
+Desde la raíz, usa Bun 1.4.5, Python 3, Rust 1.100.1 y `bun install --frozen-lockfile`. No se necesitan credenciales ni red hacia servicios reales. `bun run test:quick` ejecuta los controles de selección, las pruebas del runner y TypeScript. `bun run test` mantiene su alcance anterior. `bun run test:regression` reúne las suites locales sin empaquetar; para ejecutarla completa, prepara primero los binarios y navegadores de la tabla.
 
-Ensayo sintético cerrado de backup/restauración/upgrade añadido a `bun run test:tools`. Matriz física y staging pendiente en [STAGING](STAGING.md); resultados reales en [STATUS](STATUS.md). No confundir suites de adaptadores/fixtures con interoperabilidad física o Turso remoto.
+| Nivel y entorno | Ejecución selectiva | Prerrequisito específico |
+| --- | --- | --- |
+| Componente e integración Rust; proyección, persistencia y transporte local | `cargo test --workspace --locked` o paquete afectado; después `cargo test -p proyecta-turso-sync --features local-tests --lib --locked` | Ejecutar ambas invocaciones por separado: libSQL local y rusqlite no se enlazan juntos. Para cambios Rust, ejecutar también `cargo fmt --all -- --check` y `cargo clippy --workspace --all-targets --locked -- -D warnings`. El workspace completo usa Windows. |
+| Integración SQLite y contratos OpenAPI | `bun run test:tools` | Bases temporales locales. La prueba histórica de importación usa el fixture versionado, no una copia de Atelier. |
+| Integración de sistemas API + almacenamiento local | `bun run --cwd apps/api check` y `bun run --cwd apps/api test` | workerd/Miniflare y almacenamiento temporal; autenticación y datos de prueba. No prueba Supabase Edge ni Turso remotos. |
+| Integración UI Ensayo / UI compartida | `bun run test:ensayo` y `bun run test:clients` | `cargo build -p proyecta-songbook-store --examples --locked` y `bunx playwright install chromium` (`--with-deps` en Linux CI). Ensayo usa IPC Tauri simulado y bridge Rust/SQLite real; colaboración distingue un caso solo simulado y otro con bridge real. No es Android ni WebView2. |
+| Contrato y paridad musical WASM/Rust | `bun run test:wasm` | `rustup target add wasm32-unknown-unknown`, CLI wasm-bindgen 0.2.130 en PATH (o `WASM_BINDGEN`), `bun run build:web` y `cargo build -p proyecta-ensayo-web --example music_bridge --locked`. |
+| Sistema PWA e integración con API simulada | `bun run test:pwa` | Generar los assets con `bun run build:web`; `bunx playwright install chromium webkit` (`--with-deps` en Linux CI). WASM, IndexedDB y Service Worker reales; HTTP sintético interceptado. WebKit automatizado no equivale a Safari en iPhone. |
+| Sistema Desktop, Tauri y WebView2 real | `bun run test:desktop` | Windows interactivo con WebView2; `cargo build -p proyecta-desktop --locked` (debug, sin instalador). Usa CDP y rutas temporales de datos y perfil. Si se indica `PROYECTA_DESKTOP_BIN`, debe ser el binario debug actual; no se ejecutan binarios sin soporte de aislamiento. |
+| Aceptación e integración de sistemas físicos | [STAGING](STAGING.md) y [MINIMUM-TESTS](MINIMUM-TESTS.md) | Medir en dispositivos y entorno de aceptación autorizados, no en producción. |
 
-Cierre H6: 56 Rust + doc-tests, 8 transporte local, 20 datos/contratos, 16 escenarios workerd, fmt/Clippy/TS, WASM y Chromium/WebKit, UI nativa/shared y guards CI/Android PASS. Empaquetado real NSIS/MSI PASS tras declarar ICO existente. CI Core 48534183861, Ensayo/Android 48534183983, Web 48533794918 y datos/API 48532519492 PASS. Pruebas físicas y remotas siguen pendientes; tamaños/alcance en STATUS.
+## CI y resultados
+
+Los workflows de validación se inician en push a main y PR, también para documentación. Usan el diff Git completo (push: antes vs HEAD; PR: merge base vs head), sin el límite de rutas de los filtros de GitHub. Las suites no aplicables quedan omitidas. Contratos y configuración compartida activan regresión; el núcleo activa sus consumidores y la API activa pruebas de clientes además de sus propios controles. Las rutas desconocidas o un diff incompleto activan todas las pruebas, no el empaquetado. `[full-ci]` en el mensaje del commit de un push o la ejecución manual fuerzan regresión en los workflows iniciados.
+
+El APK sin firma de validación se compila solo si cambia su configuración/generación o si se solicita explícitamente en Ensayo. NSIS/MSI y APK firmado son candidatos manuales separados; se conservan los checksums, la verificación de firma y los controles previos existentes. La PWA solo se empaqueta bajo opción explícita de candidato. No hay despliegue. Antes de integrar o promover, exigir los checks aplicables correctos; una omisión por alcance no significa que se ejecutó esa suite.
+
+`PROYECTA_TEST_ARTIFACTS_DIR` activa JUnit y trazas/capturas Playwright ante fallo; `PROYECTA_JUNIT_PATH` permite un XML explícito para una sola suite. CI adjunta los resultados incluso si falla la prueba. JUnit distingue duración, éxito, fallo y omisión; los errores de setup y teardown quedan visibles. Consultar también la duración de los jobs y pasos en Actions. Usar solo datos sintéticos en los artefactos. Registrar tiempos con entorno y alcance comparables; no extrapolar tiempos locales a CI frío/caliente.

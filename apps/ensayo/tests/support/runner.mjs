@@ -1,6 +1,7 @@
 // @ts-check
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { inspect } from 'node:util';
 
 /**
  * Convierte un nombre arbitrario en un slug seguro para nombres de archivo.
@@ -33,7 +34,7 @@ function escapeXml(text) {
 /**
  * @typedef {{
  *   name: string,
- *   status: 'passed' | 'failed',
+ *   status: 'passed' | 'failed' | 'skipped',
  *   durationMs: number,
  *   errorMessage?: string,
  *   errorDetails?: string,
@@ -49,6 +50,7 @@ function escapeXml(text) {
  */
 export function buildJunitXml(suiteName, results, totalMs) {
   const failures = results.filter((r) => r.status === 'failed').length;
+  const skipped = results.filter((r) => r.status === 'skipped').length;
   const suiteTime = (totalMs / 1000).toFixed(3);
   const casesXml = results
     .map((r) => {
@@ -56,6 +58,9 @@ export function buildJunitXml(suiteName, results, totalMs) {
       const attrs = `name="${escapeXml(r.name)}" classname="${escapeXml(suiteName)}" time="${time}"`;
       if (r.status === 'passed') {
         return `    <testcase ${attrs} />`;
+      }
+      if (r.status === 'skipped') {
+        return `    <testcase ${attrs}><skipped message="${escapeXml(r.errorMessage || 'Skipped')}" /></testcase>`;
       }
       const message = escapeXml(r.errorMessage || 'Test failed');
       const details = escapeXml(r.errorDetails || r.errorMessage || '');
@@ -65,8 +70,8 @@ export function buildJunitXml(suiteName, results, totalMs) {
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<testsuites tests="${results.length}" failures="${failures}" time="${suiteTime}">`,
-    `  <testsuite name="${escapeXml(suiteName)}" tests="${results.length}" failures="${failures}" time="${suiteTime}">`,
+    `<testsuites tests="${results.length}" failures="${failures}" skipped="${skipped}" time="${suiteTime}">`,
+    `  <testsuite name="${escapeXml(suiteName)}" tests="${results.length}" failures="${failures}" skipped="${skipped}" time="${suiteTime}">`,
     casesXml,
     '  </testsuite>',
     '</testsuites>',
@@ -75,49 +80,101 @@ export function buildJunitXml(suiteName, results, totalMs) {
 }
 
 /**
- * Ejecuta una lista de casos de prueba de forma aislada y atómica.
- * Si `PROYECTA_JUNIT_PATH` o `PROYECTA_TEST_ARTIFACTS_DIR` están definidos, emite reporte JUnit XML.
+ * Libera recursos en orden inverso incluso si falla el setup, el caso o una liberación.
+ * @template T
+ * @param {(defer: (cleanup: () => unknown) => void) => Promise<T>} body
+ */
+export async function withCleanup(body) {
+  /** @type {Array<() => unknown>} */
+  const cleanups = [];
+  /** @type {unknown[]} */
+  const errors = [];
+  let result;
+  try {
+    result = await body((cleanup) => cleanups.push(cleanup));
+  } catch (error) {
+    errors.push(error);
+  }
+  for (const cleanup of cleanups.reverse()) {
+    try {
+      await cleanup();
+    } catch (error) {
+      if (!errors.includes(error)) errors.push(error);
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, 'Fallaron varias operaciones del caso', { cause: errors[0] });
+  }
+  return result;
+}
+
+/**
+ * Ejecuta la suite y registra errores de ciclo de vida además de los casos.
+ * Usa exclusivamente datos sintéticos: los errores y trazas se publican en CI.
  *
- * @typedef {{ name: string, fn: (caseName: string) => Promise<void> }} TestCase
+ * @typedef {{ name: string } & ({fn: (caseName: string) => Promise<void>} | {skip: string})} TestCase
  * @param {string} suiteName
  * @param {TestCase[]} cases
+ * @param {{setup?: () => Promise<void>, teardown?: () => Promise<void>}} [hooks]
  */
-export async function runSuite(suiteName, cases) {
+export async function runSuite(suiteName, cases, hooks = {}) {
   const suiteStart = performance.now();
   /** @type {CaseResult[]} */
   const results = [];
-  let passed = 0;
-  let failed = 0;
 
-  console.log(`[INFO] Iniciando suite: ${suiteName} (${cases.length} casos)`);
-
-  for (const testCase of cases) {
+  /**
+   * @param {string} name
+   * @param {() => Promise<void>} fn
+   * @param {boolean} [reportPass]
+   */
+  async function attempt(name, fn, reportPass = true) {
     const start = performance.now();
     try {
-      await testCase.fn(testCase.name);
-      passed++;
-      const durationMs = Math.round(performance.now() - start);
-      results.push({ name: testCase.name, status: 'passed', durationMs });
-      console.log(`[PASS] ${testCase.name} (${durationMs} ms)`);
+      await fn();
     } catch (error) {
-      failed++;
       const durationMs = Math.round(performance.now() - start);
-      const err = error instanceof Error ? error : new Error(String(error));
+      const errorDetails = inspect(error, { depth: null, colors: false });
       results.push({
-        name: testCase.name,
-        status: 'failed',
-        durationMs,
-        errorMessage: err.message,
-        errorDetails: err.stack || err.message,
+        name, status: 'failed', durationMs,
+        errorMessage: error instanceof Error ? error.message : String(error),
+        errorDetails,
       });
-      console.error(`[FAIL] ${testCase.name} (${durationMs} ms)`);
-      console.error(error);
+      console.error(`[FAIL] ${name} (${durationMs} ms)\n${errorDetails}`);
+      return false;
     }
+    if (reportPass) {
+      const durationMs = Math.round(performance.now() - start);
+      results.push({ name, status: 'passed', durationMs });
+      console.log(`[PASS] ${name} (${durationMs} ms)`);
+    }
+    return true;
   }
 
+  console.log(`[INFO] Iniciando suite: ${suiteName} (${cases.length} casos)`);
+  const hasRunnable = cases.some((testCase) => 'fn' in testCase);
+  if (!hasRunnable) {
+    await attempt('[suite]', async () => { throw new Error('La suite no contiene casos ejecutables'); });
+  }
+  const ready = hasRunnable && (!hooks.setup || await attempt('[setup]', hooks.setup, false));
+  for (const testCase of cases) {
+    if ('skip' in testCase || !ready) {
+      const reason = 'skip' in testCase ? testCase.skip : 'Falló el setup de la suite';
+      results.push({ name: testCase.name, status: 'skipped', durationMs: 0, errorMessage: reason });
+      console.log(`[SKIP] ${testCase.name}: ${reason}`);
+    } else {
+      await attempt(testCase.name, () => testCase.fn(testCase.name));
+    }
+  }
+  if (hooks.teardown) await attempt('[teardown]', hooks.teardown, false);
+
   const totalMs = Math.round(performance.now() - suiteStart);
+  const passed = results.filter((r) => r.status === 'passed').length;
+  const failed = results.filter((r) => r.status === 'failed').length;
+  const skipped = results.length - passed - failed;
+  if (failed > 0) process.exitCode = 1;
   console.log(
-    `[INFO] Resumen ${suiteName}: ${passed} pasaron, ${failed} fallaron (${totalMs} ms)`,
+    `[INFO] Resumen ${suiteName}: ${passed} pasaron, ${failed} fallaron, ${skipped} omitidos (${totalMs} ms)`,
   );
 
   const junitPath =
@@ -129,9 +186,5 @@ export async function runSuite(suiteName, cases) {
     await mkdir(dirname(junitPath), { recursive: true });
     await writeFile(junitPath, buildJunitXml(suiteName, results, totalMs), 'utf8');
     console.log(`[INFO] Reporte JUnit guardado en ${junitPath}`);
-  }
-
-  if (failed > 0) {
-    process.exitCode = 1;
   }
 }

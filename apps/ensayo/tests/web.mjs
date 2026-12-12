@@ -3,7 +3,7 @@ import { chromium, webkit } from 'playwright';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { runSuite } from './support/runner.mjs';
+import { runSuite, withCleanup } from './support/runner.mjs';
 import { withPlaywrightDiagnostics } from './support/diagnostics.mjs';
 import { startPwaServer } from './support/server.mjs';
 
@@ -11,7 +11,8 @@ const ensayoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const webRoot = resolve(ensayoRoot, 'web');
 let assetVersion = 0;
 
-const server = await startPwaServer(webRoot, () => assetVersion);
+/** @type {Awaited<ReturnType<typeof startPwaServer>>} */
+let server;
 
 /**
  * Crea un contexto Playwright con `localStorage` bloqueado para verificar que la PWA
@@ -42,12 +43,13 @@ function casesForEngine(engine) {
       name: `${engineName}: PWA offline, IndexedDB, bóveda cifrada y actualización de Service Worker`,
       fn: async (caseName) => {
         const browser = await engine.launch();
-        try {
+        await withCleanup(async (defer) => {
+          defer(() => browser.close());
           const context = await createIsolatedPwaContext(browser);
           /** @type {string[]} */
           const errors = [];
-          try {
-            await withPlaywrightDiagnostics(context, 'ensayo-pwa', caseName, async () => {
+          defer(() => context.close());
+          await withPlaywrightDiagnostics(context, 'ensayo-pwa', caseName, async () => {
             let page = await context.newPage();
             page.on('pageerror', (error) => errors.push(String(error)));
 
@@ -168,12 +170,7 @@ function casesForEngine(engine) {
             );
             assert.deepEqual(errors, []);
             });
-          } finally {
-            await context.close();
-          }
-        } finally {
-          await browser.close();
-        }
+        });
       },
     },
 
@@ -181,12 +178,13 @@ function casesForEngine(engine) {
       name: `${engineName}: Sincronización API, aislamiento multi-iglesia, ACK perdido, 403/401 y exclusión de caché SW`,
       fn: async (caseName) => {
         const browser = await engine.launch();
-        try {
+        await withCleanup(async (defer) => {
+          defer(() => browser.close());
           const context = await createIsolatedPwaContext(browser);
           /** @type {string[]} */
           const errors = [];
-          try {
-            await withPlaywrightDiagnostics(context, 'ensayo-pwa', caseName, async () => {
+          defer(() => context.close());
+          await withPlaywrightDiagnostics(context, 'ensayo-pwa', caseName, async () => {
             // Playwright no intercepta peticiones servidas por un Service Worker;
             // la prueba de transporte usa página sin SW.
             await context.route('**/pwa.js', (route) =>
@@ -599,22 +597,20 @@ function casesForEngine(engine) {
             assert.ok(cached.every((url) => !url.includes('sync.example')));
             assert.deepEqual(errors, []);
             });
-          } finally {
-            await context.close();
-          }
-        } finally {
-          await browser.close();
-        }
+        });
       },
     },
   ];
 }
 
-try {
-  await runSuite('Ensayo PWA (Chromium + WebKit)', [
-    ...casesForEngine(chromium),
-    ...casesForEngine(webkit),
-  ]);
-} finally {
-  await server.close();
-}
+await runSuite('Ensayo PWA (Chromium + WebKit)', [
+  ...casesForEngine(chromium),
+  ...casesForEngine(webkit),
+], {
+  async setup() {
+    server = await startPwaServer(webRoot, () => assetVersion);
+  },
+  async teardown() {
+    await server?.close();
+  },
+});

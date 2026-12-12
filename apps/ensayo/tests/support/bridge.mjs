@@ -1,6 +1,5 @@
 // @ts-check
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 /**
@@ -18,10 +17,35 @@ export function startRustBridge(binaryPath, args, options = {}) {
 
   function spawnBridge() {
     const proc = spawn(binaryPath, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+    /** @type {Error | undefined} */
+    let failure;
+    /** @param {Error} error */
+    function fail(error) {
+      failure ??= error;
+      for (const job of pending.splice(0)) job.reject(failure);
+    }
+    proc.on('error', fail);
+    proc.stdin.on('error', fail);
+    const closed = new Promise((done) => {
+      proc.once('close', (code, signal) => {
+        if (code !== 0 || pending.length) {
+          fail(new Error(`${label} bridge closed: ${code ?? signal}`));
+        }
+        done(undefined);
+      });
+    });
     createInterface({ input: proc.stdout }).on('line', (line) => {
       const job = pending.shift();
       if (!job) return;
-      const result = JSON.parse(line);
+      let result;
+      try {
+        result = JSON.parse(line);
+      } catch {
+        const error = new Error(`${label} bridge sent invalid JSON`);
+        job.reject(error);
+        fail(error);
+        return;
+      }
       if (result.error) {
         console.error(`[${label}] ${job.label}: ${result.error}`);
         job.reject(new Error(result.error));
@@ -29,12 +53,8 @@ export function startRustBridge(binaryPath, args, options = {}) {
         job.resolve(result.result);
       }
     });
-    proc.on('exit', (code) => {
-      for (const job of pending.splice(0)) {
-        job.reject(new Error(`${label} bridge exited: ${code}`));
-      }
-    });
-    return proc;
+    return { proc, closed, failure: () => failure };
+
   }
 
   /**
@@ -50,16 +70,20 @@ export function startRustBridge(binaryPath, args, options = {}) {
       const jobLabel = rawRequest
         ? String(commandOrPayload?.action || 'request')
         : String(commandOrPayload);
+      const message = JSON.stringify(payload) + '\n';
+      const failure = child.failure();
+      if (failure) return reject(failure);
+      if (child.proc.stdin.writableEnded) return reject(new Error(`${label} bridge is closed`));
       pending.push({ resolve, reject, label: jobLabel });
-      child.stdin.write(JSON.stringify(payload) + '\n');
+      child.proc.stdin.write(message);
     });
   }
 
   async function close() {
-    if (child.exitCode !== null || child.killed) return;
-    const closed = once(child, 'close');
-    child.stdin.end();
-    await closed;
+    if (!child.proc.stdin.writableEnded) child.proc.stdin.end();
+    await child.closed;
+    const failure = child.failure();
+    if (failure) throw failure;
   }
 
   async function restart() {

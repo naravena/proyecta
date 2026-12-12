@@ -519,11 +519,18 @@ test('workerd multi-tenant: authorized additional churches, multi-church user wi
     // Independent official songs and setlists per church.
     const song1=await official(s,church1);
     const song2=await official(s,church2);
+    const snapshot2=()=>s.request('/sync/snapshot?bandId='+bandB1,'GET',shared2.session);
+    const beforeForeignWrite=await snapshot2();
+    assert.equal(beforeForeignWrite.status,200);
     const set1=crypto.randomUUID(),set2=crypto.randomUUID();
     const entry1={id:crypto.randomUUID(),songId:song1,revision:1,proposalId:null,targetKey:'E'};
     const entry2={id:crypto.randomUUID(),songId:song2,revision:1,proposalId:null,targetKey:null};
     assert.equal((await operations(s,shared1,[action('setlist.write',set1,0,{bandId:bandA1,name:'Set A1',date:'2026-12-12',entries:[entry1]})])).status,200);
     assert.equal((await operations(s,shared1,[action('setlist.publish',set1,1,{bandId:bandA1})])).status,200);
+    const afterForeignWrite=await snapshot2();
+    assert.equal(afterForeignWrite.status,200);
+    // Compare content, not opaque cursor metadata that may advance independently.
+    assert.deepEqual(afterForeignWrite.body.documents,beforeForeignWrite.body.documents);
     // Ordinary member in church 2 can publish a setlist, but cannot set global targetKey.
     assert.equal((await operations(s,shared2,[action('setlist.write',set2,0,{bandId:bandB1,name:'Set B1',date:'2026-12-12',entries:[{...entry2,targetKey:'F#'}]})])).status,403);
     assert.equal((await operations(s,shared2,[action('setlist.write',set2,0,{bandId:bandB1,name:'Set B1',date:'2026-12-12',entries:[entry2]})])).status,200);

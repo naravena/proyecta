@@ -1,0 +1,38 @@
+name: Select validation
+on:
+  workflow_call:
+    outputs:
+      native:
+        value: ${{ jobs.scope.outputs.native }}
+      desktop:
+        value: ${{ jobs.scope.outputs.desktop }}
+      ensayo:
+        value: ${{ jobs.scope.outputs.ensayo }}
+      sync:
+        value: ${{ jobs.scope.outputs.sync }}
+      web:
+        value: ${{ jobs.scope.outputs.web }}
+      api:
+        value: ${{ jobs.scope.outputs.api }}
+      android:
+        value: ${{ jobs.scope.outputs.android }}
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      desktop: ${{ steps.scope.outputs.desktop }}
+      ensayo: ${{ steps.scope.outputs.ensayo }}
+      sync: ${{ steps.scope.outputs.sync }}
+      web: ${{ steps.scope.outputs.web }}
+      api: ${{ steps.scope.outputs.api }}
+      android: ${{ steps.scope.outputs.android }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+      - id: scope
+        run: python .github/scripts/scope.py

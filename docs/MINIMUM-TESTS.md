@@ -1,34 +1,13 @@
 # Pruebas mínimas de Proyecta
 
-## Automatizadas ahora
+Ejecutar los controles pertinentes de [TESTING](TESTING.md) antes de integrar. La matriz distingue automatización local, simulación y aceptación; un banco simulado no sustituye el dispositivo o servicio real.
 
-Comando: `cargo test --workspace`
-
-El workflow `.github/workflows/core-tests.yml` ejecuta la misma suite en cada push y pull request.
-
-1. Las letras se dividen en diapositivas por párrafos vacíos y se ignoran líneas vacías al principio/final.
-2. La misma canción se puede añadir dos veces como entradas distintas del servicio.
-3. Cambiar la vista previa no modifica el directo hasta ejecutar `go_live`.
-4. El avance y retroceso cruzan diapositivas y elementos, y se detienen en los extremos del servicio.
-5. Pantalla negra/restaurar conserva la diapositiva que estaba en directo.
-6. El servicio se serializa y recupera con sus notas privadas.
-7. El estado que recibe el mando LAN no contiene notas privadas ni avisos solo de escenario.
-8. La vista de escenario recibe sus notas privadas y descarta avisos solo de proyección.
-
-## E2E de escritorio mínimos pendientes
-
-Estos necesitan abrir el ejecutable Windows real. No se consideran cubiertos por las pruebas Rust:
-
-1. Crear una canción, añadirla dos veces, guardar el servicio, reiniciar y volver a abrirlo.
-2. Enviar una diapositiva al directo, avanzar/retroceder con teclado y apagar/restaurar la pantalla.
-3. Enviar una indicación privada y comprobar en pantalla que aparece en Escenario y no en Proyección.
-
-Antes de automatizarlos, el runner debe usar un directorio de datos temporal para no alterar la biblioteca del usuario. La opción propuesta es WebdriverIO con el servicio de Tauri, que puede automatizar el WebView de escritorio en Windows.
-
-## Comprobación manual de hardware
-
-- Probar pantalla completa en el segundo monitor real.
-- Cerrar Proyección con el botón y con `Escape`; verificar que el operador sigue respondiendo.
-- Desconectar/reconectar el monitor y confirmar que la ventana de control no queda bloqueada.
-
-La conexión LAN desde un segundo dispositivo se añadirá a esta lista cuando se implemente el servidor local.
+| Riesgo | Cobertura y nivel actual | Pendiente |
+| --- | --- | --- |
+| Permisos por iglesia, banda y operación; datos de terceros | Integración workerd/SQLite: roles, revocación, replay autorizado y snapshots; una publicación en otra iglesia no cambia los documentos visibles. PWA: escenarios con API simulada. | Enlace e interoperabilidad real entre clientes en staging aislado. |
+| Offline, reconexión, idempotencia y convergencia | Integración workerd: batch, respuesta perdida y reintento; transporte Rust local y componente de reconciliación: conmutación de cambios compatibles, conflicto y borrado. Sistema PWA: cola persistente, reconexión, ACK perdido y 403/401. | Sincronización simultánea con dispositivos físicos, desconexión prolongada y recuperación de almacenamiento. |
+| Canciones, repertorios, revisiones y compatibilidad | Componentes Rust: composición e inversa de transposición, tonos independientes, integridad de orden y repeticiones. Contrato WASM/Rust: 25 tonos y bordes adyacentes fuera de rango. Integración UI/bridge: edición, reinicio y restauración en SQLite limpio. Integración workerd: revisiones fijadas e historia inmutable. | Interoperabilidad extremo a extremo usando las aplicaciones instaladas y staging. |
+| Importación, migración, backup y recuperación | Componente Rust: ChordPro/JSON, entradas inválidas y atomicidad. Integración SQLite/libSQL local: esquema previo, rollback, backup/restauración y reintento. Contratos: OpenAPI, fixtures de límites Rust/TS y validación de API. | Ensayo de restauración remota y actualización in situ con datos sintéticos y autorización. |
+| Preview/directo, navegación, negro y persistencia | Componente Rust: independencia de preview, avance entre diapositivas/entradas, límites, negro/restaurar. Sistema WebView2: crear canción, dos entradas y reapertura; proyectar, navegar con teclado, negro/restaurar y cerrar con Escape. | Segundo monitor real, desconexión/reconexión, cierre con botón y Escape, operador disponible y multimedia. |
+| Notas y avisos privados | Componente Rust: notas recuperables, filtrado LAN y destino de avisos. Sistema WebView2: Escenario recibe nota y aviso; Proyección no. | LAN sin Internet y verificación desde otro dispositivo, incluidas superficies públicas. |
+| Android/PWA en hardware y actualizaciones | Integración: configuración Android; sistema PWA Chromium/WebKit: offline, bóveda, actualización de Service Worker. Candidatos: verificaciones de firma/artefactos; no son aceptación. | Instalación sobre APK firmada anterior (preservar datos y sesión), Safari iPhone instalado, actualización offline, QR LAN y matriz de dos PC, cuatro Android y un iPhone según [STAGING](STAGING.md). |
