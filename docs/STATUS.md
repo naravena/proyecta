@@ -617,38 +617,41 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
     multi-iglesia y UUID vacío en `crates/songbook-store/src/collaboration.rs`,
     y comprobaciones de `workspaceName`, biblioteca oficial y `403`+`reconnect`
     en `apps/desktop/tests/collaboration.mjs` y `apps/ensayo/tests/web.mjs`.
-- Validado en local y CI tras integrar en `main` (`8b21794`, `bb24954`):
+- Validado en local tras simplificar acceso sin UUID y alinear versiones
+  (`0.2.0` Desktop, `0.2.1` Ensayo):
   - `cargo fmt --all -- --check`: PASS.
   - `cargo test --workspace --locked`: PASS (60 pruebas pasadas, 0 fallidas,
     1 ignorada `bible_audit_owner_ntv`; incluye `lumenstage-core` 18,
     `proyecta-desktop` 11, `proyecta-mobile` 1, `proyecta-songbook-store` 23,
     `proyecta-turso-sync` 7).
   - `cargo clippy --workspace --all-targets -- -D warnings`: PASS.
-  - `bun run test:tools` (20 pass), `bun run --cwd apps/api test` (18 pass),
-    `bun run test:clients` (`sync-client-assets --check` + Playwright
-    `collaboration.mjs` tras corregir los selectores estrictos en `bb24954`) y
-    `apps/ensayo/tests/web.mjs` en CI: PASS.
+  - `bun run --cwd apps/api check` y `bun run --cwd apps/api test`: PASS
+    (19 pruebas pasadas, 0 fallidas, incluyendo login admin por nombre sin
+    UUID y aislamiento multi-iglesia).
+  - `bun run test:clients` (`sync-client-assets --check` + Playwright
+    `collaboration.mjs`): PASS.
+  - `bun apps/ensayo/tests/web.mjs` (`chromium` y `webkit`): PASS.
 - Despliegue y activación D10 autorizados:
-  - Respaldo previo e inspección de integridad (`integrity_check: ok`,
-    `fk: []`) sobre `proyecta-ecosystem` (Atelier con 91 canciones activas,
-    1 propietario, `bootstrap_state` consumido, 0 grupos) y `proyecta-staging`.
+  - Backups permanentes guardados con checksum SHA-256 en
+    `%LOCALAPPDATA%\Proyecta-Atelier\backups\proyecta-ecosystem-20261212.db`
+    (`integrity_check: ok`, `fk: []`, 91 canciones activas, 1 propietario,
+    `bootstrap_state` consumido, 0 grupos) y `proyecta-staging-20261212.db`.
   - PWA Ensayo compilada (`bun run build:web`) y publicada en Cloudflare Pages
     (`proyecta-ensayo`): `https://proyecta-ensayo.pages.dev` (`GET /` → `200`,
     `HEAD /wasm/proyecta_ensayo_web_bg.wasm` → `200 application/wasm`).
   - API Supabase Edge `proyecta` (`lntxdblvftapkmxpckly`, `proyecta-staging`)
-    reconfigurada con secretos rotados hacia `proyecta-ecosystem`,
-    `ALLOWED_ORIGIN=https://proyecta-ensayo.pages.dev` y
+    desplegada hacia `proyecta-ecosystem` con acceso sin UUID (`POST /admin/login`
+    por `workspaceName`), `ALLOWED_ORIGIN=https://proyecta-ensayo.pages.dev` y
     `RP_ID=proyecta-ensayo.pages.dev`:
     `https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1`.
-  - Verificación en vivo sin mutar datos reales: `GET /v1/health` → `200`,
-    `OPTIONS /v1/profile` permitido solo para `https://proyecta-ensayo.pages.dev`
-    (`204`, origen ajeno `403`), Bearer inválido `401`, login propietario de
-    Atelier + `GET /v1/profile` (`Atelier`, `admin`) + `GET /v1/sync/snapshot`
-    (`complete: true`, 91 canciones) + `DELETE /v1/sessions/current` (`200` → `401`).
-  - Instaladores Windows Desktop generados localmente (`bun run build:desktop`):
-    `target/release/bundle/nsis/Proyecta_0.1.0_x64-setup.exe` y
-    `target/release/bundle/msi/Proyecta_0.1.0_x64_en-US.msi`.
-  - Pendiente de ejecución por el propietario en GitHub Actions (`release-candidate`):
-    generación de la APK Android firmada con `ENSAYO_ORIGINAL_KEYSTORE_BASE64`
-    (`candidates.yml` / `candidate-android.yml` sobre `main`) y verificación
-    física de creación de grupo, invitaciones y sync en dispositivos reales.
+  - Verificación en vivo sin mutar datos reales: login propietario `Atelier` por
+    nombre sin UUID (`200`), `GET /v1/profile` (`Atelier`, `admin`),
+    `GET /v1/sync/snapshot` y `DELETE /v1/sessions/current` (`200`).
+  - Instaladores Windows Desktop `0.2.0` generados localmente
+    (`bun run build:desktop`):
+    `C:\Users\Nico\Documents\Codex\2026-12-04\new-chat-2\work\lumenstage\target\release\bundle\nsis\Proyecta_0.2.0_x64-setup.exe`
+    y
+    `C:\Users\Nico\Documents\Codex\2026-12-04\new-chat-2\work\lumenstage\target\release\bundle\msi\Proyecta_0.2.0_x64_en-US.msi`.
+  - Workflow Android firmado (`candidate-android.yml`, `versionCode 2002`)
+    despachado en GitHub Actions sobre `main` (`release-candidate`). La
+    aceptación final queda condicionada a las pruebas físicas en los tres clientes.

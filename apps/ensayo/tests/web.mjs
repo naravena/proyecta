@@ -76,6 +76,7 @@ for(const engine of [chromium,webkit]) {
       if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
       let body={},status=200;
       if(url.pathname.endsWith('/invitations/accept'))body=request.postDataJSON().token==='second' ? {userId:otherUser,workspaceId:otherWorkspace,workspaceName:'Iglesia Dos',session:'b'.repeat(64)} : {userId:user,workspaceId:workspace,workspaceName:'Iglesia Uno',session};
+      else if(url.pathname.endsWith('/admin/login'))body={userId:user,workspaceId:workspace,workspaceName:'Iglesia Uno',displayName:'Propietario',session};
       else if(revoked)status=401;
       else if(url.pathname.endsWith('/profile'))body=request.headers().authorization===`Bearer ${'b'.repeat(64)}` ? {userId:otherUser,workspaceId:otherWorkspace,workspaceName:'Iglesia Dos'} : {userId:user,workspaceId:workspace,workspaceName:'Iglesia Uno'};
       else if(url.pathname.endsWith('/bands') && request.method()==='POST'){
@@ -158,6 +159,11 @@ for(const engine of [chromium,webkit]) {
     await page.waitForTimeout(150);
     // 403 must not permanently stop sync or block reconnect.
     assert.notEqual(await page.evaluate(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'status'})).active.stopped),true);
+    await page.evaluate(async()=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      const next=await dispatch({action:'adminLogin',base:'https://sync.example/v1',workspaceName:'Iglesia Uno',password:'synthetic owner password',label:'PWA'});
+      if(!next.profiles.some(p=>p.workspaceName==='Iglesia Uno' && p.displayName==='Propietario')) throw new Error('adminLogin missing');
+    });
     forbidWrite=false;
     await page.evaluate(async()=>{await (await import('/adapters/collaboration.js')).dispatch({action:'reconnect'});});
     await page.waitForFunction(async()=>(await (await import('/adapters/collaboration.js')).dispatch({action:'status'})).active.pending.length===0);

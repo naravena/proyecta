@@ -1,5 +1,68 @@
 // Native transport only. No session, invitation or unlock phrase is persisted here.
+const DEFAULT_API_BASE =
+  "https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1";
+const DEFAULT_PWA_ORIGIN = "https://proyecta-ensayo.pages.dev";
+
+function extractToken(raw) {
+  const clean = String(raw || "")
+    .trim()
+    .replace(/^(?:invite|token)=/i, "");
+  return /^[a-f0-9]{64}$/i.test(clean) ? clean.toLowerCase() : "";
+}
+
+function consumeInviteFromLocation() {
+  if (typeof window === "undefined" || !window.location) return "";
+  const hashToken = extractToken(window.location.hash.slice(1));
+  const queryToken = extractToken(
+    new URLSearchParams(window.location.search).get("invite"),
+  );
+  const found = hashToken || queryToken;
+  if (found && window.history?.replaceState) {
+    window.history.replaceState(null, "", window.location.pathname || "./");
+  }
+  return found;
+}
+
+function parseInviteInput(invitation, advancedBase, advancedToken) {
+  let server = (advancedBase || "").trim() || DEFAULT_API_BASE;
+  let secret = extractToken(advancedToken);
+  const raw = (invitation || "").trim();
+  if (raw) {
+    const bare = extractToken(raw);
+    if (bare) {
+      secret = bare;
+    } else {
+      let address;
+      try {
+        address = new URL(raw);
+      } catch {
+        throw new Error(
+          "Pega el enlace completo o el código de invitación de 64 caracteres.",
+        );
+      }
+      secret = extractToken(address.hash.slice(1)) ||
+        extractToken(address.searchParams.get("invite"));
+      const apiParam = address.searchParams.get("api");
+      if (apiParam) {
+        server = apiParam.trim();
+      } else if (
+        address.pathname === "/v1" ||
+        address.pathname === "/functions/v1/proyecta/v1"
+      ) {
+        address.hash = "";
+        address.search = "";
+        server = address.href;
+      }
+    }
+  }
+  if (!secret) {
+    throw new Error("El código de invitación no es válido.");
+  }
+  return { server, secret };
+}
+
 export async function openCollaboration(invoke, openPublication, onChange) {
+  let pendingInviteCode = consumeInviteFromLocation();
   const dialog = document.createElement("dialog");
   dialog.className = "shared-dialog";
   const heading = document.createElement("h2");
@@ -436,7 +499,10 @@ export async function openCollaboration(invoke, openPublication, onChange) {
         operation,
       });
       inviteBox.replaceChildren();
-      const code = new URL(state.profiles.find((p) => p.id === profile.value).base);
+      const currentBase = state.profiles.find((p) => p.id === profile.value).base;
+      const code = new URL(
+        currentBase === DEFAULT_API_BASE ? DEFAULT_PWA_ORIGIN : currentBase,
+      );
       code.hash = result.token;
       const output = field(
         inviteBox,
@@ -477,11 +543,17 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     );
     account.append(inviteBox);
     const linking = document.createElement("details");
-    text(linking, "Vincular otro perfil o dispositivo", "summary");
-    linking.open = !hasProfiles;
+    text(linking, "Unirme con código o invitación", "summary");
+    linking.open = !hasProfiles || Boolean(pendingInviteCode);
     profiles.append(linking);
-    const code = field(linking, "Código de invitación o dispositivo", "", "password");
+    const code = field(
+      linking,
+      "Código de invitación o dispositivo",
+      pendingInviteCode,
+      pendingInviteCode ? "text" : "password",
+    );
     code.autocomplete = "off";
+    pendingInviteCode = "";
     const identityLink = hasProfiles
       ? select(linking, "Identidad al unirte", [
           ["", "Nueva identidad en este dispositivo"],
@@ -494,7 +566,11 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     const advanced = document.createElement("details");
     text(advanced, "Configuración avanzada: servidor y token", "summary");
     linking.append(advanced);
-    const base = field(advanced, "API HTTPS (terminada en /v1)", "https://");
+    const base = field(
+      advanced,
+      "API HTTPS (terminada en /v1)",
+      DEFAULT_API_BASE,
+    );
     const token = field(
       advanced,
       "Invitación o vínculo de dispositivo",
@@ -504,25 +580,15 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     const name = field(linking, "Nombre visible");
     const label = field(linking, "Nombre de este dispositivo", "Proyecta");
     button(linking, "Vincular", async () => {
-      const invitation = code.value.trim();
-      let server = base.value.trim();
-      let secret = token.value.trim();
+      const invitation = code.value;
+      const advancedToken = token.value;
       code.value = "";
       token.value = "";
-      if (invitation) {
-        let address;
-        try {
-          address = new URL(invitation);
-        } catch {
-          throw new Error("Pega el código completo de invitación.");
-        }
-        secret = address.hash.slice(1);
-        address.hash = "";
-        server = address.href;
-      }
-      if (!/^[a-f0-9]{64}$/.test(secret)) {
-        throw new Error("El código de invitación no es válido.");
-      }
+      const { server, secret } = parseInviteInput(
+        invitation,
+        base.value,
+        advancedToken,
+      );
       await send({
         action: "link",
         base: server,
@@ -533,10 +599,55 @@ export async function openCollaboration(invoke, openPublication, onChange) {
       });
       await refresh();
     });
+    const adminAccess = document.createElement("details");
+    text(
+      adminAccess,
+      "Entrar como propietario o administrador",
+      "summary",
+    );
+    profiles.append(adminAccess);
+    const loginChurch = field(adminAccess, "Iglesia (nombre)", "Atelier");
+    const loginDisplay = field(
+      adminAccess,
+      "Nombre visible (opcional si eres único administrador)",
+    );
+    const loginPassword = field(
+      adminAccess,
+      "Contraseña del administrador",
+      "",
+      "password",
+    );
+    loginPassword.autocomplete = "off";
+    const loginLabel = field(
+      adminAccess,
+      "Dispositivo de administración",
+      "Proyecta",
+    );
+    const loginAdvanced = document.createElement("details");
+    text(loginAdvanced, "Configuración avanzada: servidor", "summary");
+    adminAccess.append(loginAdvanced);
+    const loginBase = field(
+      loginAdvanced,
+      "Servidor API de acceso",
+      DEFAULT_API_BASE,
+    );
+    button(adminAccess, "Entrar como administrador", async () => {
+      const pw = loginPassword.value;
+      loginPassword.value = "";
+      await send({
+        action: "adminLogin",
+        base: loginBase.value.trim() || DEFAULT_API_BASE,
+        workspaceName: loginChurch.value.trim(),
+        displayName: loginDisplay.value.trim(),
+        password: pw,
+        label: loginLabel.value.trim() || "Proyecta",
+      });
+      await refresh();
+    });
     const createChurch = document.createElement("details");
     text(createChurch, "Crear iglesia adicional (autorización de plataforma)", "summary");
     linking.append(createChurch);
-    const churchBase = field(createChurch, "API HTTPS (terminada en /v1)", "https://");
+    const churchBase = field(createChurch, "Servidor API de iglesia", DEFAULT_API_BASE);
     const platformToken = field(createChurch, "Token de plataforma", "", "password");
     platformToken.autocomplete = "off";
     const churchName = field(createChurch, "Nombre de la iglesia");
@@ -555,7 +666,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
       ownerPassword.value = "";
       await send({
         action: "createWorkspace",
-        base: churchBase.value.trim(),
+        base: churchBase.value.trim() || DEFAULT_API_BASE,
         token: secret,
         workspaceName: churchName.value,
         name: ownerName.value,

@@ -219,6 +219,25 @@ impl ApiClient {
             .await
     }
 
+    pub async fn admin_login(
+        base: &str,
+        workspace_name: &str,
+        display_name: Option<&str>,
+        password: &str,
+        device_label: &str,
+    ) -> Result<Value, ApiFailure> {
+        let client = Self::new_anonymous(base)?;
+        let mut payload = serde_json::json!({
+            "workspaceName": workspace_name,
+            "password": password,
+            "deviceLabel": device_label
+        });
+        if let Some(display) = display_name.map(str::trim).filter(|s| !s.is_empty()) {
+            payload["displayName"] = serde_json::json!(display);
+        }
+        client.request("/admin/login", Some(payload)).await
+    }
+
     pub async fn bands(&self) -> Result<Value, ApiFailure> {
         self.request("/bands", None).await
     }

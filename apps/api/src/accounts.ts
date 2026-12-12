@@ -99,13 +99,30 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     return {userId:user,workspaceId:workspace,workspaceName,deviceId:device,session:secret};
   }
   if(path==='/admin/login' && req.method==='POST'){
-    const b=await body(req,['userId','workspaceId','password','deviceLabel']);
-    const user=id(b.userId),workspace=id(b.workspaceId),label=name(b.deviceLabel),pw=password(b.password);
-    await rate(db,env,'password',user,5,900000);
-    const stored=await row(db,'SELECT * FROM admin_credentials WHERE user_id=?',user);
-    // Same KDF for absent identities; never return existence or a stored hash.
+    const b=await body(req,['password','deviceLabel'],['userId','workspaceId','workspaceName','displayName']);
+    const label=name(b.deviceLabel),pw=password(b.password);
+    const hasUuid=b.userId!==undefined || b.workspaceId!==undefined;
+    if(hasUuid) ensure(b.userId!==undefined && b.workspaceId!==undefined && b.workspaceName===undefined && b.displayName===undefined);
+    else ensure(b.workspaceName!==undefined);
+    let candidates;
+    if(hasUuid){
+      const userFilter=id(b.userId),workspaceFilter=id(b.workspaceId);
+      await rate(db,env,'password',userFilter,5,900000);
+      candidates=(await db.execute(statement(`SELECT c.user_id,c.password_hash,c.version,w.id AS workspace_id,w.name AS workspace_name,u.display_name FROM admin_credentials c JOIN workspace_members m ON m.user_id=c.user_id JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=c.user_id WHERE c.user_id=? AND m.workspace_id=? AND m.role='admin' AND m.deleted_at IS NULL AND w.deleted_at IS NULL`,userFilter,workspaceFilter))).rows;
+    }else{
+      const workspaceLookup=name(b.workspaceName);
+      const displayLookup=typeof b.displayName==='string' && b.displayName.trim()!==''?name(b.displayName):null;
+      const rateKey=`login:${workspaceLookup.toLocaleLowerCase('es')}:${displayLookup?.toLocaleLowerCase('es') || ''}`;
+      await rate(db,env,'password',rateKey,5,900000);
+      const args=displayLookup!==null?[workspaceLookup,displayLookup]:[workspaceLookup];
+      candidates=(await db.execute(statement(`SELECT c.user_id,c.password_hash,c.version,w.id AS workspace_id,w.name AS workspace_name,u.display_name FROM admin_credentials c JOIN workspace_members m ON m.user_id=c.user_id JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=c.user_id WHERE LOWER(w.name)=LOWER(?) AND w.deleted_at IS NULL AND m.role='admin' AND m.deleted_at IS NULL${displayLookup!==null?' AND LOWER(u.display_name)=LOWER(?)':''}`,...args))).rows;
+    }
+    const stored=candidates.length===1?candidates[0]:undefined;
+    // Same KDF for absent/ambiguous identities; never return existence or a stored hash.
     const encoded=stored?String(stored.password_hash):`scrypt$32768$8$3$${'0'.repeat(64)}$${'0'.repeat(64)}`;
     const valid=await verifyPassword(pw,encoded);ensure(valid && stored,401,'UNAUTHENTICATED');
+    const user=String(stored.user_id),workspace=String(stored.workspace_id);
+    const workspaceName=String(stored.workspace_name),displayName=String(stored.display_name);
     const device=uuid(),secret=token();
     await write(db,async tx=>{
       const current=await row(tx,'SELECT * FROM admin_credentials WHERE user_id=?',user);
@@ -115,7 +132,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       await session(tx,workspace,user,device,digest(secret));
       await audit(tx,{user,workspace,device,hash:digest(secret),role:'admin',owner:false,reinforced:0},'session.login',device);
     });
-    return {session:secret,deviceId:device};
+    return {userId:user,workspaceId:workspace,workspaceName,displayName,session:secret,deviceId:device};
   }
   if(path==='/admin/reinforce' && req.method==='POST'){
     const a=await authenticate(db,hash);admin(a,false);

@@ -129,6 +129,23 @@ function enqueue(data, operation, draft) {
   if (data.pending.some(op=>op.id === operation.id)) throw new Error('Operación ya pendiente');
   data.pending.push(operation);data.drafts[operation.entityId]=draft;return data;
 }
+function saveAuthProfile(base, displayName, result, fallbackWorkspaceName = '') {
+  if (!/^[a-f0-9]{64}$/.test(result.session) || !result.userId || !result.workspaceId) throw new Error('Sesión no válida');
+  const previous = profiles.find(p => p.base === base && p.userId === result.userId && p.workspaceId === result.workspaceId);
+  const p = {
+    id: previous?.id || crypto.randomUUID(),
+    base,
+    userId: result.userId,
+    workspaceId: result.workspaceId,
+    workspaceName: result.workspaceName || fallbackWorkspaceName || previous?.workspaceName || '',
+    displayName: result.displayName || displayName,
+    session: result.session,
+    bands: previous?.bands || [],
+  };
+  profiles = profiles.filter(old => old.id !== p.id);
+  profiles.push(p);
+  return vaultSave().then(() => status());
+}
 export async function dispatch(r) {
   switch(r.action) {
     case 'unlock': await unlock(r.phrase);return status();
@@ -140,19 +157,22 @@ export async function dispatch(r) {
       const existing = r.existingProfileId ? profile(r.existingProfileId) : null;
       const result=await request({base:r.base,session:existing?.session},'/invitations/accept',{token:r.token,displayName:r.name,deviceLabel:r.label,...(existing?{linkExisting:true}:{})});
       if (generation!==epoch) throw new Error('El perfil cambió');
-      if (!/^[a-f0-9]{64}$/.test(result.session) || !result.userId || !result.workspaceId) throw new Error('Sesión no válida');
-      const previous=profiles.find(p=>p.base===r.base && p.userId===result.userId && p.workspaceId===result.workspaceId);
-      const p={id:previous?.id || crypto.randomUUID(),base:r.base,userId:result.userId,workspaceId:result.workspaceId,workspaceName:result.workspaceName || previous?.workspaceName || '',displayName:r.name,session:result.session,bands:previous?.bands || []};
-      profiles=profiles.filter(old=>old.id!==p.id);profiles.push(p);await vaultSave();return status();
+      return saveAuthProfile(r.base, r.name, result);
     }
     case 'createWorkspace': {
       if (!key) throw new Error('Desbloquea perfiles');
       const epoch=generation;
       const result=await request({base:r.base,session:r.token},'/workspaces',{workspaceName:r.workspaceName,displayName:r.name,password:r.password});
       if (generation!==epoch) throw new Error('El perfil cambió');
-      if (!/^[a-f0-9]{64}$/.test(result.session) || !result.userId || !result.workspaceId) throw new Error('Sesión no válida');
-      const p={id:crypto.randomUUID(),base:r.base,userId:result.userId,workspaceId:result.workspaceId,workspaceName:result.workspaceName || r.workspaceName,displayName:r.name,session:result.session,bands:[]};
-      profiles.push(p);await vaultSave();return status();
+      return saveAuthProfile(r.base, r.name, result, r.workspaceName);
+    }
+    case 'adminLogin': {
+      if (!key) throw new Error('Desbloquea perfiles');
+      const epoch=generation;
+      const displayName = r.displayName?.trim();
+      const result=await request({base:r.base},'/admin/login',{workspaceName:r.workspaceName,...(displayName?{displayName}:{}),password:r.password,deviceLabel:r.label});
+      if (generation!==epoch) throw new Error('El perfil cambió');
+      return saveAuthProfile(r.base, displayName || r.workspaceName, result, r.workspaceName);
     }
     case 'bands': {
       const p=profile(r.id),epoch=generation;

@@ -544,3 +544,29 @@ test('workerd multi-tenant: authorized additional churches, multi-church user wi
     assert(!snap2.body.documents.some(d=>d.entityType==='song' && d.document.id===song1));
   }finally{await s.close();}
 });
+
+test('workerd: name-based admin login avoids manual UUIDs and enforces disambiguation',async()=>{
+  const s=await setup();
+  try{
+    const a=await s.owner();
+    // Single admin in workspace can sign in using workspaceName + password (no UUIDs).
+    const ok=await s.request('/admin/login','POST',undefined,{workspaceName:'synthetic',password,deviceLabel:'Desktop Propietario'});
+    assert.equal(ok.status,200);
+    assert.equal(ok.body.userId,a.userId);
+    assert.equal(ok.body.workspaceId,a.workspaceId);
+    assert.equal(ok.body.workspaceName,'Synthetic');
+    assert.equal((await s.request('/profile','GET',ok.body.session)).body.role,'admin');
+    // Case-insensitive match and reject unknown church.
+    assert.equal((await s.request('/admin/login','POST',undefined,{workspaceName:'No Existe',password,deviceLabel:'Desktop'})).status,401);
+    const second=await s.request('/admin/login','POST',undefined,{workspaceName:'SYNTHETIC',password,deviceLabel:'Laptop'});
+    assert.equal(second.status,200);
+    // Add a second admin with credentials: ambiguous login without displayName must fail, displayName succeeds.
+    const admin2=(await accept(s,await invite(s,a))).body;
+    await s.g.db.execute({sql:"UPDATE workspace_members SET role='admin' WHERE user_id=?",args:[admin2.userId]});
+    assert.equal((await s.request('/admin/password','PUT',admin2.session,{password:'second admin synthetic password'})).status,200);
+    assert.equal((await s.request('/admin/login','POST',undefined,{workspaceName:'Synthetic',password,deviceLabel:'Ambiguous'})).status,401);
+    const byName=await s.request('/admin/login','POST',undefined,{workspaceName:'Synthetic',displayName:'Owner',password,deviceLabel:'WithName'});
+    assert.equal(byName.status,200);
+    assert.equal(byName.body.userId,a.userId);
+  }finally{await s.close();}
+});

@@ -438,22 +438,57 @@ sin sobrescribir ni modificar proyecta-dev.
   alojar la API definitiva `/functions/v1/proyecta/v1` apuntando a
   `proyecta-ecosystem`.
 - Estado de ejecución D10 tras autorización:
-  - Respaldo local previo verificado en ambos destinos (`proyecta-ecosystem` y
-    `proyecta-staging`) con `integrity_check: ok` y sin errores de claves
-    foráneas; conservadas las 91 canciones oficiales y el propietario de Atelier
-    sin repetir bootstrap ni importación.
+  - Backups permanentes con verificación de integridad (`integrity_check: ok`,
+    `fk: []`) y `.sha256` almacenados en
+    `%LOCALAPPDATA%\Proyecta-Atelier\backups\`:
+    `proyecta-ecosystem-20261212.db` (91 canciones y propietario de Atelier
+    intactos) y `proyecta-staging-20261212.db`.
   - PWA publicada en Cloudflare Pages: `https://proyecta-ensayo.pages.dev`.
-  - API Supabase Edge `proyecta` (`lntxdblvftapkmxpckly`) rotada y desplegada
-    sobre `proyecta-ecosystem`:
+  - API Supabase Edge `proyecta` (`lntxdblvftapkmxpckly`) desplegada sobre
+    `proyecta-ecosystem`:
     `https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1`
     (`ALLOWED_ORIGIN=https://proyecta-ensayo.pages.dev`,
     `RP_ID=proyecta-ensayo.pages.dev`; `BOOTSTRAP_TOKEN` guardado cifrado con
     DPAPI en `%LOCALAPPDATA%\Proyecta-Atelier\bootstrap-token.dpapi`).
-  - Verificado en vivo: `/health` (`200`), CORS (`204` origen PWA, `403` origen
-    ajeno), auth inválida (`401`), login del propietario Atelier + `profile` +
-    `sync/snapshot` completo (91 canciones) + `DELETE /sessions/current` (`401`
-    posterior).
-  - Instaladores Desktop Windows generados localmente (`nsis` y `msi`); la APK
-    Android firmada con el keystore original (`ENSAYO_ORIGINAL_KEYSTORE_BASE64`)
-    queda lista para despacharse desde `candidates.yml` / `candidate-android.yml`
-    en el entorno `release-candidate` de GitHub Actions.
+  - Acceso inicial simplificado sin UUID en los tres clientes:
+    `POST /admin/login` admite `workspaceName` + `password` (+ `displayName`
+    opcional si hubiese más de un administrador), los clientes pre-rellenan la
+    URL oficial de la API y aceptan tanto enlaces PWA (`https://proyecta-ensayo.pages.dev/#<token>`)
+    como enlaces `/v1#<token>` o tokens de 64 caracteres hexadecimales.
+  - Versiones alineadas e instaladores disponibles:
+    - Desktop `0.2.0`:
+      `C:\Users\Nico\Documents\Codex\2026-12-04\new-chat-2\work\lumenstage\target\release\bundle\nsis\Proyecta_0.2.0_x64-setup.exe`
+      y
+      `C:\Users\Nico\Documents\Codex\2026-12-04\new-chat-2\work\lumenstage\target\release\bundle\msi\Proyecta_0.2.0_x64_en-US.msi`.
+    - Ensayo Android `0.2.1` (`versionCode 2002`): workflow firmado
+      `candidate-android.yml` (`release-candidate`) despachado sobre `main`.
+
+## Instrucciones de instalación y vinculación (Atelier)
+
+1. **Desktop Windows (`0.2.0`):**
+   - Cerrar instancias previas de Proyecta y ejecutar `Proyecta_0.2.0_x64-setup.exe`
+     o `Proyecta_0.2.0_x64_en-US.msi` sin desinstalar datos previos.
+   - Abrir **Biblioteca compartida** → crear/introducir la clave local del almacén
+     (mínimo 12 caracteres) → desplegar **Entrar como propietario o administrador**.
+   - Introducir **Iglesia:** `Atelier`, **Contraseña del administrador** y pulsar
+     **Entrar como administrador** (la URL oficial de la API ya viene pre-rellenada;
+     no hace falta ningún UUID).
+2. **Primer grupo de alabanza e invitaciones:**
+   - Una vez dentro del perfil `Atelier`, crear el grupo de alabanza (por
+     ejemplo, `Alabanza`) y generar una invitación de un uso (**QR** o enlace
+     `https://proyecta-ensayo.pages.dev/#<token>`).
+3. **Miembros en PWA (`https://proyecta-ensayo.pages.dev`) y Android (`0.2.1`):**
+   - **Android:** instalar el artefacto `ensayo-arm64-candidate-*` de GitHub
+     Actions encima de la instalación previa (`adb install -r`) preservando la
+     firma original.
+   - **PWA / Android:** abrir el enlace o escanear el QR, introducir la clave
+     local del dispositivo (mínimo 12 caracteres), escribir el **Nombre visible**
+     y pulsar **Vincular**. Si el usuario ya pertenece a otra iglesia, elegir esa
+     identidad en **Identidad al unirte**.
+   - Para añadir un segundo dispositivo propio sin invitación de administrador,
+     usar **Vincular otro dispositivo a mi identidad** desde una sesión activa.
+4. **Aceptación física pendiente en los tres clientes:**
+   - Verificar en dispositivo real (Desktop, Android y PWA): inicio de sesión del
+     propietario, creación del grupo, invitación aceptada, carga de las 91
+     canciones oficiales, edición/publicación de repertorio, sincronización
+     cruzada y funcionamiento offline.

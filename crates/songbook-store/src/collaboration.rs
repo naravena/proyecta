@@ -304,6 +304,15 @@ pub enum Command {
         name: String,
         password: String,
     },
+    AdminLogin {
+        base: String,
+        #[serde(rename = "workspaceName")]
+        workspace_name: String,
+        #[serde(default, rename = "displayName")]
+        display_name: Option<String>,
+        password: String,
+        label: String,
+    },
     Activate {
         #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
@@ -540,6 +549,54 @@ pub async fn dispatch(
             let mut state = lock()?;
             if state.generation != generation {
                 return Err("El perfil cambió durante la creación".into());
+            }
+            state.add_profile(profile)
+        }
+        Command::AdminLogin {
+            base,
+            workspace_name,
+            display_name,
+            password,
+            label,
+        } => {
+            let generation = {
+                let state = lock()?;
+                if state.vault.is_none() {
+                    return Err(LOCKED.into());
+                }
+                state.generation
+            };
+            let response = ApiClient::admin_login(
+                &base,
+                &workspace_name,
+                display_name.as_deref(),
+                &password,
+                &label,
+            )
+            .await
+            .map_err(|e| match e {
+                proyecta_turso_sync::api::ApiFailure::Reauthorize
+                | proyecta_turso_sync::api::ApiFailure::Forbidden => {
+                    "Iglesia o contraseña no válidas".to_owned()
+                }
+                proyecta_turso_sync::api::ApiFailure::Retry => {
+                    "Demasiados intentos; espera unos minutos".to_owned()
+                }
+                proyecta_turso_sync::api::ApiFailure::InvalidRequest => {
+                    "Revisa la URL, el nombre de iglesia y la contraseña".to_owned()
+                }
+                _ => "No se pudo iniciar sesión; revisa conexión".to_owned(),
+            })?;
+            let resolved_name = response["displayName"]
+                .as_str()
+                .map(str::to_owned)
+                .or(display_name)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(workspace_name);
+            let profile = profile_from_auth(base, resolved_name, response)?;
+            let mut state = lock()?;
+            if state.generation != generation {
+                return Err("El perfil cambió durante el acceso".into());
             }
             state.add_profile(profile)
         }

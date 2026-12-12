@@ -259,6 +259,9 @@ export function start() {
       state.library = data;
       state.cloudStatus = status;
       render();
+      if (/^#(?:invite=|token=)?[a-f0-9]{64}$/i.test(location.hash || '')) {
+        actions['shared-library']();
+      }
       if (state.cloudStatus.configured) setTimeout(() => syncCloud(false, true), 0);
     })
     .catch(error => {
