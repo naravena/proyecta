@@ -1,0 +1,178 @@
+# language: es
+Característica: Persistencia
+
+  @QA-PST-001 @P0 @componente @automatizada
+  Escenario: Abrir servicios de formato anterior
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/lib.rs :: old_service_files_without_metadata_still_open
+    Dado un servicio anterior que no tiene metadatos recientes
+    Cuando se abre el archivo
+    Entonces el servicio carga con los valores por defecto verificables
+
+  @QA-PST-002 @P0 @integración @automatizada
+  Escenario: Persistir cambios musicales sin alterar el servicio
+    # Entorno: Windows; Rust/SQLite local, sin interfaz física
+    # Prueba: apps/desktop/src-tauri/src/persistence.rs :: music_changes_survive_restart_without_changing_live_preview_or_private_service_data
+    Dada una biblioteca y un servicio con preview, directo y notas
+    Cuando se guarda la música y se reinicia
+    Entonces los cambios sobreviven y el estado del servicio y notas se conservan
+
+  @QA-PST-003 @P0 @integración @automatizada
+  Escenario: Recuperación tras fallar al guardar el servicio
+    # Entorno: Windows; Rust/SQLite local, sin interfaz física
+    # Prueba: apps/desktop/src-tauri/src/persistence.rs :: failed_production_commit_keeps_a_recoverable_pending_file_and_can_be_retried
+    Dado un almacenamiento temporal con un fallo de escritura inducido
+    Cuando se guarda y después se reintenta
+    Entonces queda un archivo pendiente recuperable y el reintento permite completar el guardado
+
+  @QA-PST-004 @P0 @integración @automatizada
+  Escenario: No sobrescribir otra conexión con una edición obsoleta
+    # Entorno: Windows; Rust/SQLite local, sin interfaz física
+    # Prueba: apps/desktop/src-tauri/src/persistence.rs :: another_connection_cannot_be_overwritten_by_navigation_or_a_stale_music_edit
+    Dadas dos conexiones al mismo almacenamiento temporal
+    Cuando una modifica la música y la otra navega e intenta un cambio obsoleto
+    Entonces la navegación no pisa la música y se rechaza la edición obsoleta
+
+  @QA-PST-005 @P0 @integración @automatizada
+  Escenario: Persistir catálogo y repertorios con rollback
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/lib.rs :: songs_and_setlists_survive_restart_and_failed_edit_is_rolled_back
+    Dada una base temporal con canciones y repertorios
+    Cuando se reabre tras guardar y se induce una edición fallida
+    Entonces los datos válidos sobreviven y la edición fallida no cambia la base
+
+  @QA-PST-006 @P0 @integración @automatizada
+  Escenario: Informar datos guardados malformados sin reiniciar biblioteca
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/lib.rs :: malformed_saved_data_is_reported_instead_of_reset
+    Dado un registro local malformado
+    Cuando se intenta cargar el almacenamiento
+    Entonces se recibe un error en lugar de reemplazar los datos
+
+  @QA-PST-007 @P0 @integración @automatizada
+  Escenario: Migrar IDs y repertorios sin importar el estado de producción
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/legacy.rs :: migration_preserves_ids_setlists_and_backup_without_importing_production
+    Dado un archivo legado con catálogo y servicio
+    Cuando se migra a SQLite
+    Entonces se conservan IDs, repertorios y respaldo sin importar el estado de producción
+
+  @QA-PST-008 @P0 @integración @automatizada
+  Escenario: Migración fallida se revierte y reutiliza el respaldo
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/legacy.rs :: database_failure_rolls_back_marker_and_data_then_retry_uses_the_same_backup
+    Dada una migración sobre SQLite temporal con escritura fallida
+    Cuando se migra y se reintenta al restituir la escritura
+    Entonces no queda marca ni datos parciales y el reintento usa el mismo respaldo
+
+  @QA-PST-009 @P0 @integración @automatizada
+  Escenario: Una instalación nueva no reimporta el antiguo archivo
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/legacy.rs :: fresh_install_is_marked_once_and_never_reimports_production_json
+    Dado un SQLite nuevo inicializado y un JSON legado disponible después
+    Cuando se vuelve a abrir la biblioteca
+    Entonces no se reimporta el JSON
+
+  @QA-PST-010 @P0 @integración @automatizada
+  Escenario: Rechazar duplicados legados sin respaldo ni importación parcial
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/legacy.rs :: duplicate_song_ids_are_rejected_without_backup_or_partial_import
+    Dado un archivo legado con UUID de canción duplicado
+    Cuando se inicia la migración
+    Entonces se rechaza sin respaldo ni importación parcial
+
+  @QA-PST-011 @P0 @integración @automatizada
+  Escenario: Migración conserva JSON malformado hasta corregirlo
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/legacy.rs :: malformed_json_is_not_replaced_and_can_be_repaired_before_retry
+    Dado un archivo legado que no se puede interpretar
+    Cuando se intenta migrar y luego se corrige el archivo y se reintenta
+    Entonces el original defectuoso no se reemplaza y luego puede migrarse
+
+  @QA-PST-012 @P0 @integración @automatizada
+  Escenario: No sobrescribir otro respaldo ni datos existentes
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/legacy.rs :: different_backup_or_existing_database_is_never_overwritten
+    Dado un destino que ya contiene datos o un respaldo diferente
+    Cuando se intenta migrar
+    Entonces no se sobrescriben los datos ni el respaldo existente
+
+  @QA-PST-013 @P0 @integración @automatizada
+  Escenario: Restaurar el catálogo anterior y conservar evidencia de corrupción
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/legacy.rs :: backup_can_restore_the_pre_migration_library_and_corrupt_sqlite_is_not_reset
+    Dado un respaldo previo y una copia de almacenamiento dañada
+    Cuando se restaura desde el respaldo y se prueba abrir la copia corrupta
+    Entonces se recupera la biblioteca y SQLite corrupto no se reinicia silenciosamente
+
+  @QA-PST-014 @P0 @integración @automatizada
+  Escenario: Inicializar esquema repetidamente sin datos de muestra
+    # Entorno: Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto
+    # Prueba: tools/turso/test/schema.test.mjs :: initialization is repeatable and contains no sample or user data
+    Dada una base local nueva
+    Cuando se inicializa más de una vez
+    Entonces no se generan datos de usuarios ni ejemplos y el esquema queda utilizable
+
+  @QA-PST-015 @P0 @integración @automatizada
+  Escenario: Proteger migraciones aplicadas
+    # Entorno: Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto
+    # Prueba: tools/turso/test/schema.test.mjs :: edited or missing applied migrations are rejected without modifying data
+    Dado un registro local de migraciones aplicadas
+    Cuando se edita o elimina una migración aplicada
+    Entonces se rechaza y no cambian los datos
+
+  @QA-PST-016 @P0 @integración @automatizada
+  Escenario: No tocar una base no administrada
+    # Entorno: Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto
+    # Prueba: tools/turso/test/schema.test.mjs :: initialization refuses an unmanaged database and preserves its data
+    Dada una base local con datos sin registro de Proyecta
+    Cuando se solicita inicializar el esquema
+    Entonces se rechaza conservando sus datos
+
+  @QA-PST-017 @P0 @integración @automatizada
+  Escenario: Rollback de migración SQL y registro
+    # Entorno: Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto
+    # Prueba: tools/turso/test/schema.test.mjs :: SQL failure rolls back every pending migration including its registry
+    Dado un lote de migraciones pendientes con un fallo inducido
+    Cuando se intenta migrar
+    Entonces se revierten los cambios y su registro
+
+  @QA-PST-018 @P0 @integración @automatizada
+  Escenario: Actualizar el esquema sin perder datos previos
+    # Entorno: Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto
+    # Prueba: tools/turso/test/ecosystem.test.mjs :: upgrade preserves previous identities, revisions, roles, feed and idempotent retry
+    Dada una base local de versión anterior con identidades, roles e historial
+    Cuando se aplica la migración y se reintenta
+    Entonces siguen disponibles identidades, revisiones, roles y feed sin duplicar la aplicación
+
+  @QA-PST-019 @P0 @integración @automatizada
+  Escenario: Restaurar y actualizar un respaldo cerrado
+    # Entorno: Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto
+    # Prueba: tools/turso/test/ecosystem.test.mjs :: closed synthetic backup restores and upgrades without changing the source
+    Dada una copia cerrada de una base sintética
+    Cuando se restaura y migra la copia
+    Entonces la copia es utilizable y la base de origen no cambia
+
+  @QA-PST-020 @P0 @integración @automatizada
+  Escenario: Revertir una actualización fallida y continuar luego
+    # Entorno: Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto
+    # Prueba: tools/turso/test/ecosystem.test.mjs :: failed upgrade rolls back expanded feed and registry, then retries safely
+    Dada una base anterior y un fallo de actualización inducido
+    Cuando se ejecuta la actualización y se reintenta
+    Entonces el fallo revierte feed y registro y el reintento concluye
+
+  @QA-PST-021 @P0 @sistema @automatizada
+  Escenario: Reabrir un servicio con dos apariciones tras reiniciar Desktop
+    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP; control de aceptación fuera de CI alojado
+    # Prueba: apps/desktop/tests/e2e.mjs :: Crear canción, añadirla dos veces al servicio, persistir y reabrir tras reinicio real
+    Dado un binario debug actual con datos y perfil WebView2 temporales
+    Cuando se crea una canción, se añade dos veces y se reinicia la aplicación
+    Entonces se reabren ambas entradas y la canción sigue en el catálogo
+
+  @QA-PST-022 @P2 @integración @automatizada
+  Escenario: Tema persistente y diseño adaptable
+    # Entorno: UI Ensayo en Chromium; IPC Tauri simulado, bridge Rust/SQLite real; no dispositivo Android
+    # Prueba: apps/ensayo/tests/smoke.mjs :: Servidor estático, tema persistente y diseño responsive (200% texto / 48px)
+    Dado Ensayo sin datos reales y con IPC simulado
+    Cuando se cambia el tema y se prueba el diseño con texto al 200 por ciento
+    Entonces persiste el tema y se comprueba la adaptación y los objetivos táctiles del caso

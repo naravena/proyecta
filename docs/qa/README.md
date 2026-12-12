@@ -1,0 +1,19 @@
+# Catálogo QA de Proyecta
+
+[Escenarios Gherkin por dominio](features/) · [Matriz de trazabilidad](TRACEABILITY.md) · [Inventario técnico](TECHNICAL.md)
+
+Una ficha describe el comportamiento comprobable de un caso existente o un control de aceptación identificado. Un test ejecutable puede abarcar varias aserciones; en general cada ficha representa ese caso completo, no cada aserción. El idioma es español y el catálogo es documentación, no un runner Cucumber.
+
+- **Riesgo:** P0 (privacidad, permisos, integridad de datos o directo); P1 (flujo principal o compatibilidad); P2 (presentación o ergonomía sin pérdida funcional).
+- **Estados:** automatizada = existe un test que ejecuta este alcance; parcial = existe evidencia de una parte pero falta la aceptación indicada; manual = procedimiento físico documentado, no implica que haya pasado; pendiente = alcance identificado sin ejecución establecida; bloqueada = test existente con un prerrequisito no disponible en la regresión.
+- **Entorno:** cada ficha distingue bancos simulados, componentes y servicios locales reales, WebView2 interactivo o hardware físico. «Automatizada» incluye Desktop interactivo y no implica que corra en CI ni que equivalga a instalar un candidato.
+- **Trazabilidad:** conservar IDs cuando cambie el nombre de una prueba o el enunciado. Añadir referencias exactas como `# Prueba: ruta :: nombre`. No reaprovechar IDs eliminados. CI comprueba las declaraciones Rust, Python, Bun y suites Playwright del repositorio y que la matriz no esté desactualizada.
+
+Desde la raíz, tras modificar fichas o nombres de pruebas:
+
+```text
+python .github/scripts/check_qa.py --write
+python .github/scripts/check_qa.py
+```
+
+Las fichas manuales y pendientes se apoyan en [pruebas mínimas](../MINIMUM-TESTS.md) y [aceptación](../STAGING.md). La [estrategia QA](../TESTING.md) especifica los comandos y el control interactivo previo a distribuir Desktop.

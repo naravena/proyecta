@@ -1,0 +1,50 @@
+# language: es
+Característica: Escenario
+
+  @QA-ESC-001 @P0 @componente @automatizada
+  Escenario: Servicio guardado conserva las notas privadas
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/lib.rs :: saved_service_round_trips_with_private_notes
+    Dado un servicio con notas de escenario
+    Cuando se serializa y vuelve a abrir
+    Entonces las notas se recuperan sin perder su contenido
+
+  @QA-ESC-002 @P0 @componente @automatizada
+  Escenario: El mando LAN no recibe notas ni avisos privados
+    # Entorno: Rust del adaptador Windows
+    # Prueba: apps/desktop/src-tauri/src/lan.rs :: remote_state_does_not_contain_stage_notes_or_stage_only_alerts
+    Dado un servicio con notas y aviso de escenario
+    Cuando se obtiene el snapshot del mando
+    Entonces las notas y el aviso privado no están incluidos
+
+  @QA-ESC-003 @P0 @componente @automatizada
+  Escenario: El estado de escenario excluye avisos solo de proyección
+    # Entorno: Rust del adaptador Windows
+    # Prueba: apps/desktop/src-tauri/src/lan.rs :: stage_state_keeps_private_notes_but_drops_projector_only_alerts
+    Dado un servicio con notas privadas y aviso dirigido a proyección
+    Cuando se genera el estado para Escenario
+    Entonces conserva las notas y no incluye el aviso de proyección
+
+  @QA-ESC-004 @P0 @componente @automatizada
+  Escenario: Snapshot LAN mínimo sin biblioteca ni imágenes grandes
+    # Entorno: Rust del adaptador Windows
+    # Prueba: apps/desktop/src-tauri/src/lan.rs :: lan_snapshots_exclude_library_history_and_large_local_images
+    Dado un servicio con historial, biblioteca e imágenes locales
+    Cuando se crea el snapshot para LAN
+    Entonces no se envían biblioteca, historial ni imágenes grandes
+
+  @QA-ESC-005 @P0 @sistema @automatizada
+  Escenario: Notas y avisos de escenario no aparecen en proyección
+    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP; control de aceptación fuera de CI alojado
+    # Prueba: apps/desktop/tests/e2e.mjs :: Notas privadas e indicación privada aparecen en Escenario y nunca en Proyección
+    Dado un servicio aislado con nota privada
+    Cuando se abre Escenario, se proyecta y se envía un aviso privado
+    Entonces Escenario muestra nota y aviso y Proyección solo el contenido público
+
+  @QA-ESC-006 @P0 @aceptación @parcial
+  Escenario: LAN en un segundo dispositivo sin Internet
+    # Entorno: Windows y segundo dispositivo físico
+    # Prueba: apps/desktop/src-tauri/src/lan.rs :: remote_state_does_not_contain_stage_notes_or_stage_only_alerts
+    Dado un Desktop y otro dispositivo conectados a una LAN aislada
+    Cuando se enlazan mando y escenario, se proyecta y se envía un aviso privado
+    Entonces se mantiene el directo offline y el mando público no recibe la nota ni el aviso privado

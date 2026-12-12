@@ -12,6 +12,8 @@ concurrency:
 jobs:
   scope:
     uses: ./.github/workflows/validation-scope.yml
+    with:
+      check_catalog: true
   windows:
     needs: scope
     if: needs.scope.outputs.native == 'true' || needs.scope.outputs.desktop == 'true'
@@ -39,18 +41,3 @@ jobs:
         run: bun install --frozen-lockfile
       - if: needs.scope.outputs.desktop == 'true'
         run: bun run check:tests
-      - name: Ensure WebView2 runtime for Desktop E2E
-        if: needs.scope.outputs.desktop == 'true'
-        shell: pwsh
-        run: .github/scripts/ensure-webview2.ps1
-      - if: needs.scope.outputs.desktop == 'true'
-        run: bun run test:desktop
-        env:
-          PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
-      - uses: actions/upload-artifact@v4
-        if: ${{ needs.scope.outputs.desktop == 'true' && !cancelled() }}
-        with:
-          name: desktop-e2e-test-results
-          path: test-results/**
-          if-no-files-found: ignore
-          retention-days: 14

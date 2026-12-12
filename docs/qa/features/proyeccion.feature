@@ -1,0 +1,72 @@
+# language: es
+Característica: Proyección
+
+  @QA-PRO-001 @P0 @componente @automatizada
+  Escenario: Separar letra en diapositivas
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/lib.rs :: blank_paragraphs_split_lyrics_and_ignore_empty_edges
+    Dada una letra con párrafos y líneas vacías en los extremos
+    Cuando se divide la letra
+    Entonces cada párrafo no vacío produce una diapositiva
+
+  @QA-PRO-002 @P0 @componente @automatizada
+  Escenario: Repetir una canción en el servicio
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/lib.rs :: same_song_can_be_added_twice_as_distinct_service_entries
+    Dada una canción en la biblioteca
+    Cuando se añade dos veces al servicio
+    Entonces se obtienen dos entradas con identificadores distintos
+
+  @QA-PRO-003 @P0 @componente @automatizada
+  Escenario: Cambiar la vista previa sin alterar el directo
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/lib.rs :: preview_does_not_change_live_until_go_live
+    Dado un servicio con varias diapositivas
+    Cuando se cambia la vista previa y después se envía al directo
+    Entonces el directo solo cambia al confirmar el envío
+
+  @QA-PRO-004 @P0 @componente @automatizada
+  Escenario: Navegación en los límites del servicio
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/lib.rs :: live_navigation_crosses_entries_and_stops_at_service_edges
+    Dadas varias entradas con diapositivas
+    Cuando se avanza y retrocede cruzando entradas
+    Entonces se respeta el orden y nunca se sale de los extremos
+
+  @QA-PRO-005 @P0 @componente @automatizada
+  Escenario: Pantalla negra conserva la posición del directo
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/lib.rs :: black_screen_preserves_live_position_and_can_be_restored
+    Dada una diapositiva en directo
+    Cuando se activa negro y se restaura
+    Entonces vuelve la misma diapositiva
+
+  @QA-PRO-006 @P0 @componente @automatizada
+  Escenario: Rechazar temas de proyección fuera de rango
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/lib.rs :: presentation_theme_rejects_unsafe_colors_and_sizes
+    Dado un tema con colores o tamaños inválidos según la validación
+    Cuando se intenta aplicar el tema
+    Entonces se rechazan colores inseguros y tamaños fuera de rango
+
+  @QA-PRO-007 @P0 @sistema @automatizada
+  Escenario: Navegación en directo y pantalla negra en la ventana real
+    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP; control de aceptación fuera de CI alojado
+    # Prueba: apps/desktop/tests/e2e.mjs :: Proyectar al directo, navegar con teclado y apagar/restaurar pantalla negra sin perder posición
+    Dada una canción de dos diapositivas en un servicio aislado
+    Cuando se proyecta, se avanza y retrocede con el teclado, se alterna negro y se pulsa Escape
+    Entonces WebView2 muestra las diapositivas correctas, recupera la posición tras negro y cierra Proyección
+
+  @QA-PRO-008 @P0 @aceptación @manual
+  Escenario: Segundo monitor y regreso tras desconexión
+    # Entorno: Windows, dos monitores
+    Dado dos monitores físicos en Windows y un servicio sintético
+    Cuando se abre proyección, se desconecta y reconecta el monitor y se cierra con botón y Escape
+    Entonces la proyección vuelve a controlarse y Operador sigue respondiendo
+
+  @QA-PRO-009 @P0 @aceptación @pendiente
+  Escenario: Comprobar multimedia en el monitor físico
+    # Entorno: Windows físico
+    Dado un servicio sintético con recursos de audio y vídeo y un monitor de proyección
+    Cuando se reproducen los recursos desde Operador
+    Entonces la reproducción se ve y se oye en el destino previsto sin bloquear Operador

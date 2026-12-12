@@ -59,3 +59,5 @@ Consultar [distribución](docs/DISTRIBUTION.md), [staging y aceptación](docs/ST
 [mapa del repositorio](docs/REPO_MAP.md) y [estado](docs/STATUS.md). D5–D6
 siguen parcialmente verificadas; no se presume aceptación física ni carga
 de datos reales.
+
+Auditar los casos en el [catálogo Gherkin](docs/qa/features/) y su [matriz de trazabilidad](docs/qa/TRACEABILITY.md).

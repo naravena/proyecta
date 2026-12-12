@@ -1,6 +1,10 @@
 name: Select validation
 on:
   workflow_call:
+    inputs:
+      check_catalog:
+        type: boolean
+        default: false
     outputs:
       native:
         value: ${{ jobs.scope.outputs.native }}
@@ -34,5 +38,7 @@ jobs:
         with:
           fetch-depth: 0
       - run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+      - if: inputs.check_catalog
+        run: python .github/scripts/check_qa.py
       - id: scope
         run: python .github/scripts/scope.py

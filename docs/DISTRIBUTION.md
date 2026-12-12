@@ -34,6 +34,10 @@ Verificar SHA256 con `Get-FileHash -Algorithm SHA256` o `sha256sum -c SHA256SUMS
 Checksum no sustituye autenticidad del canal. Registrar SHA, versiones, tamaños,
 certificado y evidencia de actualización antes de declarar candidato distribuible.
 
+Antes de distribuir Desktop, ejecutar el [control WebView2 interactivo](TESTING.md#aceptación-interactiva-de-desktop)
+sobre el mismo commit del candidato. Conservar su JUnit de 3 casos correctos sin omisiones.
+Un fallo o la ausencia de esa evidencia impide distribuir; generar un candidato no autoriza su entrega.
+
 ## Recuperación de firma APK
 
 No existe clave en la ruta local esperada. Buscar primero en el equipo y backups

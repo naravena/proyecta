@@ -2,6 +2,8 @@
 
 Se conservan Cargo, Bun Test, Playwright, Page Objects, fixtures, bridges y JUnit. Según CTAL-TAE, se prueba cada riesgo en el nivel mínimo que lo detecta y se valida también la propia automatización. Las relaciones metamórficas (CT-AI) comparan ejecuciones relacionadas con un oráculo explícito; la paridad entre adaptadores no sustituye los valores esperados de dominio. No hay un LLM en el veredicto.
 
+El [catálogo Gherkin](qa/features/), su [matriz de trazabilidad](qa/TRACEABILITY.md) y el [inventario técnico](qa/TECHNICAL.md) documentan el alcance real. `python .github/scripts/check_qa.py` verifica IDs, referencias e inventario; no ejecuta Gherkin.
+
 ## Ejecución local
 
 Desde la raíz, usa Bun 1.4.5, Python 3, Rust 1.100.1 y `bun install --frozen-lockfile`. No se necesitan credenciales ni red hacia servicios reales. `bun run test:quick` ejecuta los controles de selección, las pruebas del runner y TypeScript. `bun run test` mantiene su alcance anterior. `bun run test:regression` reúne las suites locales sin empaquetar; para ejecutarla completa, prepara primero los binarios y navegadores de la tabla.
@@ -14,7 +16,7 @@ Desde la raíz, usa Bun 1.4.5, Python 3, Rust 1.100.1 y `bun install --frozen-lo
 | Integración UI Ensayo / UI compartida | `bun run test:ensayo` y `bun run test:clients` | `cargo build -p proyecta-songbook-store --examples --locked` y `bunx playwright install chromium` (`--with-deps` en Linux CI). Ensayo usa IPC Tauri simulado y bridge Rust/SQLite real; colaboración distingue un caso solo simulado y otro con bridge real. No es Android ni WebView2. |
 | Contrato y paridad musical WASM/Rust | `bun run test:wasm` | `rustup target add wasm32-unknown-unknown`, CLI wasm-bindgen 0.2.130 en PATH (o `WASM_BINDGEN`), `bun run build:web` y `cargo build -p proyecta-ensayo-web --example music_bridge --locked`. |
 | Sistema PWA e integración con API simulada | `bun run test:pwa` | Generar los assets con `bun run build:web`; `bunx playwright install chromium webkit` (`--with-deps` en Linux CI). WASM, IndexedDB y Service Worker reales; HTTP sintético interceptado. WebKit automatizado no equivale a Safari en iPhone. |
-| Sistema Desktop, Tauri y WebView2 real | `bun run test:desktop` | Windows interactivo con WebView2; `cargo build -p proyecta-desktop --locked` (debug, sin instalador). Usa CDP y rutas temporales de datos y perfil. Si se indica `PROYECTA_DESKTOP_BIN`, debe ser el binario debug actual; no se ejecutan binarios sin soporte de aislamiento. El job de Windows comprueba que el runtime esté instalado y registra su versión y sesión para diagnosticar fallos de CDP. |
+| Sistema Desktop, Tauri y WebView2 real | `bun run test:desktop` | Windows interactivo con WebView2; `cargo build -p proyecta-desktop --locked` (debug, sin instalador). Usa CDP y rutas temporales de datos y perfil. Si se indica `PROYECTA_DESKTOP_BIN`, debe ser el binario debug actual; no se ejecutan binarios sin soporte de aislamiento. Este banco no forma parte del CI alojado: sigue siendo un control de aceptación antes de distribuir. |
 | Aceptación e integración de sistemas físicos | [STAGING](STAGING.md) y [MINIMUM-TESTS](MINIMUM-TESTS.md) | Medir en dispositivos y entorno de aceptación autorizados, no en producción. |
 
 ## CI y resultados
@@ -25,6 +27,26 @@ El APK sin firma de validación se compila solo si cambia su configuración/gene
 
 `PROYECTA_TEST_ARTIFACTS_DIR` activa JUnit y trazas/capturas Playwright ante fallo; `PROYECTA_JUNIT_PATH` permite un XML explícito para una sola suite. CI adjunta los resultados incluso si falla la prueba. JUnit distingue duración, éxito, fallo y omisión; los errores de setup y teardown quedan visibles. Consultar también la duración de los jobs y pasos en Actions. Usar solo datos sintéticos en los artefactos. Registrar tiempos con entorno y alcance comparables; no extrapolar tiempos locales a CI frío/caliente.
 
-### Bloqueo observado en Windows alojado
+## Aceptación interactiva de Desktop
 
-[Core 49016837214](https://github.com/naravena/proyecta/actions/runs/49016837214) y [Core 49017628343](https://github.com/naravena/proyecta/actions/runs/49017628343) no abrieron CDP en la imagen Windows alojada. En el segundo intento se confirmó WebView2 158.0.4370.61, sesión 2 y `ECONNREFUSED` en loopback. Instalar el runtime no era la carencia. Con el binario debug actual en una sesión local interactiva pasaron los tres casos. El job alojado sigue marcando fallo; no convertir la falta de CDP en omisión ni sustituir WebView2 por Chromium. Para cerrar la ejecución alojada se necesita una sesión Windows que exponga el CDP de WebView2.
+El job Windows de **Core tests** valida el dominio, los adaptadores, el build debug y TypeScript según el alcance. No ejecuta ni declara aprobado el E2E nativo. En [el job alojado auditado](https://github.com/naravena/proyecta/actions/runs/49018235898/job/150773406379), WebView2 158.0.4370.61 estaba instalado y el proceso se inició en sesión 2. Los tres puertos CDP dieron `ECONNREFUSED` antes de las aserciones; el mismo patrón se observó en [la prueba anterior](https://github.com/naravena/proyecta/actions/runs/49017628343). Esto descarta un runtime ausente y confirma que no se abrió el endpoint en ese entorno; no demuestra la causa interna de WebView2. El banco interactivo sí abre CDP sin cambiar las aserciones.
+
+En un Windows con MSVC y WebView2, con un usuario conectado a un escritorio interactivo, ejecuta desde la raíz **en el mismo commit del candidato** y sin apuntar a datos ni binarios de distribución:
+
+```powershell
+if (git status --porcelain) { throw 'Usa un checkout limpio del SHA del candidato' }
+$sha = git rev-parse HEAD
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+bun install --frozen-lockfile
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+cargo build -p proyecta-desktop --locked
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$env:PROYECTA_DESKTOP_BIN = (Resolve-Path target/debug/proyecta-desktop.exe).Path
+$env:PROYECTA_JUNIT_PATH = ''
+$env:PROYECTA_TEST_ARTIFACTS_DIR = Join-Path $env:TEMP "proyecta-acceptance-$sha-$([guid]::NewGuid())"
+bun run test:desktop
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+Get-ChildItem -LiteralPath $env:PROYECTA_TEST_ARTIFACTS_DIR
+```
+
+Antes de entregar, conservar el SHA, la versión del runtime (`pwsh -File .github/scripts/ensure-webview2.ps1`) y el JUnit con tres casos correctos, cero fallos y cero omisiones. Los datos y el perfil son temporales; los diagnósticos de un fallo no autorizan distribución. Segundo monitor, LAN y multimedia siguen siendo controles físicos separados.

@@ -1,0 +1,70 @@
+# language: es
+Característica: Offline
+
+  @QA-OFF-001 @P0 @integración @automatizada
+  Escenario: Una edición offline sobrevive a un pull conflictivo
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/cloud.rs :: offline_edits_survive_pull_and_require_explicit_conflict_resolution
+    Dada una edición local sin sincronizar y una versión remota incompatible
+    Cuando se aplica el pull
+    Entonces la edición se conserva y se exige resolución explícita
+
+  @QA-OFF-002 @P0 @integración @automatizada
+  Escenario: Un ACK tardío no descarta una edición más reciente
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/cloud.rs :: late_acknowledgement_never_discards_a_newer_local_edit
+    Dada una operación pendiente y una edición posterior
+    Cuando llega el ACK de la operación anterior
+    Entonces la edición reciente permanece
+
+  @QA-OFF-003 @P0 @integración @automatizada
+  Escenario: Un borrado remoto no descarta cambios offline
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/cloud.rs :: cloud_delete_does_not_silently_discard_an_offline_edit
+    Dada una edición local pendiente y un tombstone remoto
+    Cuando se aplica la sincronización
+    Entonces la edición local no desaparece silenciosamente
+
+  @QA-OFF-004 @P0 @integración @automatizada
+  Escenario: Desconectar conserva las canciones y elimina el token
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/cloud.rs :: disconnect_keeps_songs_and_forgets_the_token
+    Dado un catálogo local con conexión configurada
+    Cuando se desconecta la cuenta
+    Entonces las canciones siguen disponibles y el token se elimina
+
+  @QA-OFF-005 @P0 @integración @automatizada
+  Escenario: Bloquear un guardado con versión obsoleta tras pull
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/cloud.rs :: stale_open_editor_becomes_a_conflict_if_a_background_pull_advanced_the_version
+    Dado un editor abierto y una versión remota posterior
+    Cuando avanza la versión en segundo plano y se intenta guardar
+    Entonces se registra un conflicto en vez de sobreescribir
+
+  @QA-OFF-006 @P0 @sistema @automatizada
+  Esquema del escenario: PWA offline con cambio de Service Worker en <motor>
+    # Entorno: PWA en Chromium y WebKit; WASM/IndexedDB/SW reales, HTTP simulado cuando aplica; no dispositivo físico
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: PWA offline, IndexedDB, bóveda cifrada y actualización de Service Worker
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: PWA offline, IndexedDB, bóveda cifrada y actualización de Service Worker
+    Dado un contexto <motor> con IndexedDB y caché propias
+    Cuando se usa la aplicación offline, se guarda en la bóveda y se actualiza el Service Worker
+    Entonces se puede recuperar el estado mediante IndexedDB y la actualización no borra los datos verificados
+
+    Ejemplos:
+      | motor |
+      | Chromium |
+      | WebKit |
+
+  @QA-OFF-007 @P0 @aceptación @manual
+  Escenario: Actualizar Android sin perder el estado
+    # Entorno: Android físico
+    Dado un Android con APK previa de la misma firma y una biblioteca sintética
+    Cuando se instala el candidato encima de la versión anterior
+    Entonces se conservan la sesión y la biblioteca
+
+  @QA-OFF-008 @P0 @aceptación @pendiente
+  Escenario: PWA instalada en Safari sin conexión
+    # Entorno: iPhone físico
+    Dado un iPhone con la PWA de aceptación instalada y datos sintéticos
+    Cuando se corta la red, se reabre y después se recupera la conexión
+    Entonces la aplicación sigue leyendo los datos locales y no pierde la cola
