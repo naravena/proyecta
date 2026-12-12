@@ -111,6 +111,7 @@ async function launchDesktop(dataDir, wv2Dir, caseName) {
 
   try {
     const deadline = Date.now() + 20000;
+    let lastCdpError;
     while (Date.now() < deadline) {
       if (spawnError) throw spawnError;
       if (child.exitCode !== null) {
@@ -119,11 +120,14 @@ async function launchDesktop(dataDir, wv2Dir, caseName) {
       try {
         browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`, { timeout: 1500 });
         break;
-      } catch {
+      } catch (error) {
+        lastCdpError = error;
         await new Promise((done) => setTimeout(done, 200));
       }
     }
-    if (!browser) throw new Error(`No se pudo conectar por CDP a WebView2: ${stderr.trim()}`);
+    if (!browser) {
+      throw new Error(`No se pudo conectar por CDP a WebView2: ${stderr.trim()}`, { cause: lastCdpError });
+    }
     const operator = await waitForView(browser, 'operator');
     await access(join(dataDir, 'songbook.sqlite3'));
     finishDiagnostics = await startPlaywrightDiagnostics(operator.context(), 'desktop-e2e', caseName);
