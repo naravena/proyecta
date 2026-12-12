@@ -437,17 +437,23 @@ sin sobrescribir ni modificar proyecta-dev.
   reutilizar `proyecta-staging` (`lntxdblvftapkmxpckly`, `eu-west-1`) para
   alojar la API definitiva `/functions/v1/proyecta/v1` apuntando a
   `proyecta-ecosystem`.
-- Secuencia segura (requiere autorización explícita previa):
-  1. Respaldar `proyecta-ecosystem` (91 canciones + propietario) y
-     `proyecta-staging` antes del corte; validar localmente con `bun run test`
-     y `bun run build:api`.
-  2. Generar el bundle `supabase/functions/proyecta/api.generated.js` con los
-     cambios D10 y desplegar `proyecta` sobre el proyecto Supabase autorizado.
-  3. Rotar `TURSO_DATABASE_URL` (hacia `proyecta-ecosystem`), `TURSO_AUTH_TOKEN`,
-     `BOOTSTRAP_TOKEN` y `RATE_LIMIT_KEY`; fijar `ALLOWED_ORIGIN` y `RP_ID` al
-     host definitivo de Cloudflare Pages. Al apuntar a `proyecta-ecosystem` y
-     rotar `RATE_LIMIT_KEY`, ninguna sesión ni cursor de staging sobrevive.
-  4. Desplegar la PWA compilada (`bun run build:web`) en Cloudflare Pages y
-     verificar en Desktop, Android firmado y PWA: login propietario Atelier,
-     creación del grupo de alabanza, invitaciones, 91 canciones oficiales en las
-     bibliotecas, repertorios semanales, offline y sincronización cruzada.
+- Estado de ejecución D10 tras autorización:
+  - Respaldo local previo verificado en ambos destinos (`proyecta-ecosystem` y
+    `proyecta-staging`) con `integrity_check: ok` y sin errores de claves
+    foráneas; conservadas las 91 canciones oficiales y el propietario de Atelier
+    sin repetir bootstrap ni importación.
+  - PWA publicada en Cloudflare Pages: `https://proyecta-ensayo.pages.dev`.
+  - API Supabase Edge `proyecta` (`lntxdblvftapkmxpckly`) rotada y desplegada
+    sobre `proyecta-ecosystem`:
+    `https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1`
+    (`ALLOWED_ORIGIN=https://proyecta-ensayo.pages.dev`,
+    `RP_ID=proyecta-ensayo.pages.dev`; `BOOTSTRAP_TOKEN` guardado cifrado con
+    DPAPI en `%LOCALAPPDATA%\Proyecta-Atelier\bootstrap-token.dpapi`).
+  - Verificado en vivo: `/health` (`200`), CORS (`204` origen PWA, `403` origen
+    ajeno), auth inválida (`401`), login del propietario Atelier + `profile` +
+    `sync/snapshot` completo (91 canciones) + `DELETE /sessions/current` (`401`
+    posterior).
+  - Instaladores Desktop Windows generados localmente (`nsis` y `msi`); la APK
+    Android firmada con el keystore original (`ENSAYO_ORIGINAL_KEYSTORE_BASE64`)
+    queda lista para despacharse desde `candidates.yml` / `candidate-android.yml`
+    en el entorno `release-candidate` de GitHub Actions.

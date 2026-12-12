@@ -617,20 +617,38 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
     multi-iglesia y UUID vacío en `crates/songbook-store/src/collaboration.rs`,
     y comprobaciones de `workspaceName`, biblioteca oficial y `403`+`reconnect`
     en `apps/desktop/tests/collaboration.mjs` y `apps/ensayo/tests/web.mjs`.
-- Validado localmente tras el último cambio de código:
+- Validado en local y CI tras integrar en `main` (`8b21794`, `bb24954`):
   - `cargo fmt --all -- --check`: PASS.
   - `cargo test --workspace --locked`: PASS (60 pruebas pasadas, 0 fallidas,
     1 ignorada `bible_audit_owner_ntv`; incluye `lumenstage-core` 18,
     `proyecta-desktop` 11, `proyecta-mobile` 1, `proyecta-songbook-store` 23,
     `proyecta-turso-sync` 7).
   - `cargo clippy --workspace --all-targets -- -D warnings`: PASS.
-  - `node tools/sync-client-assets.mjs --check`, `node tools/turso/generate-sync-contract.mjs --check` y `node --check` sobre los JS/MJS modificados: PASS.
-- Pendiente por entorno local / autorización del propietario:
-  - `bun` y `node_modules` no están instalados en este entorno Windows/WSL, por
-    lo que las suites JS/TS (`bun run --cwd apps/api test`, `bun run test:tools`,
-    Playwright `collaboration.mjs` / `web.mjs` y `bun run build:api` / `build:web`)
-    quedan pendientes de ejecución en CI al hacer `push` de `main` o con Bun
-    disponible.
-  - Despliegue en Supabase Edge (`proyecta-staging` -> `proyecta-ecosystem`),
-    Cloudflare Pages y prueba física Atelier (91 canciones, grupo,
-    invitaciones y Android/Desktop/PWA) pendientes de autorización explícita.
+  - `bun run test:tools` (20 pass), `bun run --cwd apps/api test` (18 pass),
+    `bun run test:clients` (`sync-client-assets --check` + Playwright
+    `collaboration.mjs` tras corregir los selectores estrictos en `bb24954`) y
+    `apps/ensayo/tests/web.mjs` en CI: PASS.
+- Despliegue y activación D10 autorizados:
+  - Respaldo previo e inspección de integridad (`integrity_check: ok`,
+    `fk: []`) sobre `proyecta-ecosystem` (Atelier con 91 canciones activas,
+    1 propietario, `bootstrap_state` consumido, 0 grupos) y `proyecta-staging`.
+  - PWA Ensayo compilada (`bun run build:web`) y publicada en Cloudflare Pages
+    (`proyecta-ensayo`): `https://proyecta-ensayo.pages.dev` (`GET /` → `200`,
+    `HEAD /wasm/proyecta_ensayo_web_bg.wasm` → `200 application/wasm`).
+  - API Supabase Edge `proyecta` (`lntxdblvftapkmxpckly`, `proyecta-staging`)
+    reconfigurada con secretos rotados hacia `proyecta-ecosystem`,
+    `ALLOWED_ORIGIN=https://proyecta-ensayo.pages.dev` y
+    `RP_ID=proyecta-ensayo.pages.dev`:
+    `https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1`.
+  - Verificación en vivo sin mutar datos reales: `GET /v1/health` → `200`,
+    `OPTIONS /v1/profile` permitido solo para `https://proyecta-ensayo.pages.dev`
+    (`204`, origen ajeno `403`), Bearer inválido `401`, login propietario de
+    Atelier + `GET /v1/profile` (`Atelier`, `admin`) + `GET /v1/sync/snapshot`
+    (`complete: true`, 91 canciones) + `DELETE /v1/sessions/current` (`200` → `401`).
+  - Instaladores Windows Desktop generados localmente (`bun run build:desktop`):
+    `target/release/bundle/nsis/Proyecta_0.1.0_x64-setup.exe` y
+    `target/release/bundle/msi/Proyecta_0.1.0_x64_en-US.msi`.
+  - Pendiente de ejecución por el propietario en GitHub Actions (`release-candidate`):
+    generación de la APK Android firmada con `ENSAYO_ORIGINAL_KEYSTORE_BASE64`
+    (`candidates.yml` / `candidate-android.yml` sobre `main`) y verificación
+    física de creación de grupo, invitaciones y sync en dispositivos reales.
