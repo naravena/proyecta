@@ -1266,10 +1266,23 @@ fn open_shared_publication(
     Ok(snapshot)
 }
 
+#[cfg(debug_assertions)]
+fn data_dir_override(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value.filter(|entry| !entry.is_empty()).map(PathBuf::from)
+}
+
+fn resolve_data_dir(app: &tauri::App) -> tauri::Result<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(custom) = data_dir_override(std::env::var_os("PROYECTA_DATA_DIR")) {
+        return Ok(custom);
+    }
+    app.path().app_data_dir()
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
+            let data_dir = resolve_data_dir(app)?;
             fs::create_dir_all(&data_dir)?;
             let assets_dir = data_dir.join("media");
             fs::create_dir_all(&assets_dir)?;
@@ -1415,5 +1428,16 @@ mod tests {
         fs::remove_file(&source).expect("source file should be removed");
         fs::remove_dir(&assets).expect("source folder should be empty");
         fs::remove_dir(&root).expect("test folder should be empty");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn data_dir_override_ignores_empty_values_and_keeps_custom_path() {
+        assert_eq!(data_dir_override(None), None);
+        assert_eq!(data_dir_override(Some("".into())), None);
+        assert_eq!(
+            data_dir_override(Some("C:\\temp\\proyecta-e2e".into())),
+            Some(PathBuf::from("C:\\temp\\proyecta-e2e"))
+        );
     }
 }

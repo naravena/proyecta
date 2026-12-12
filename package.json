@@ -17,9 +17,11 @@
     "build:all": "bun run build:desktop && bun run build:android && bun run build:web && bun run build:api",
     "test": "cargo test --workspace --locked && bun run test:tools && bun run test:ensayo && bun run test:clients && bun run --cwd apps/api test",
     "test:ensayo": "bun apps/ensayo/tests/smoke.mjs",
+    "test:desktop": "bun apps/desktop/tests/e2e.mjs",
     "test:tools": "bun run --cwd tools/turso test",
     "sync:clients": "bun tools/sync-client-assets.mjs",
-    "test:clients": "bun tools/sync-client-assets.mjs --check && bun apps/desktop/tests/collaboration.mjs"
+    "check:tests": "tsc -p apps/ensayo/tests/tsconfig.json",
+    "test:clients": "bun tools/sync-client-assets.mjs --check && bun run check:tests && bun apps/desktop/tests/collaboration.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",
