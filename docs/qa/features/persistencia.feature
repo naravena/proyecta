@@ -163,7 +163,7 @@ Característica: Persistencia
 
   @QA-PST-021 @P0 @sistema @automatizada
   Escenario: Reabrir un servicio con dos apariciones tras reiniciar Desktop
-    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP; control de aceptación fuera de CI alojado
+    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP, local o CI con integridad Medium
     # Prueba: apps/desktop/tests/e2e.mjs :: Crear canción, añadirla dos veces al servicio, persistir y reabrir tras reinicio real
     Dado un binario debug actual con datos y perfil WebView2 temporales
     Cuando se crea una canción, se añade dos veces y se reinicia la aplicación

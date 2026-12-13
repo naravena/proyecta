@@ -59,7 +59,7 @@ Característica: Biblia
 
   @QA-BIB-008 @P0 @sistema @automatizada
   Escenario: Operar selección y lectura bíblica en una ventana nativa
-    # Entorno: Windows interactivo, CDP y WebView2; base local sintética aislada
+    # Entorno: Windows interactivo o CI con integridad Medium; CDP, WebView2 y base local sintética aislada
     # Prueba: apps/desktop/tests/e2e.mjs :: Biblia: vista previa, doble clic, rangos, fragmentos y lectura aislada en WebView2
     Dadas dos traducciones sintéticas con un versículo largo y huecos
     Cuando se selecciona con clic y modificadores, se proyecta con doble clic o Enter y se inicia la lectura

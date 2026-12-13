@@ -18,7 +18,7 @@ Característica: Monitorización local de pantallas
 
   @QA-MON-003 @P1 @sistema @automatizada
   Escenario: Abrir el radar integrado y flotante sin capturar el escritorio
-    # Entorno: Windows interactivo, CDP y WebView2; no se solicitan imágenes reales
+    # Entorno: Windows interactivo o CI con integridad Medium; CDP y WebView2, sin solicitar imágenes reales
     # Prueba: apps/desktop/tests/e2e.mjs :: Pantallas: configuración y radar flotante nativos sin iniciar captura
     Dadas la ventana de operador y la topología real anunciada por Windows
     Cuando se selecciona una pantalla y se abre el radar integrado y flotante

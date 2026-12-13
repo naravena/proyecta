@@ -51,7 +51,7 @@ Característica: Proyección
 
   @QA-PRO-007 @P0 @sistema @automatizada
   Escenario: Navegación en directo y pantalla negra en la ventana real
-    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP; control de aceptación fuera de CI alojado
+    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP, local o CI con integridad Medium
     # Prueba: apps/desktop/tests/e2e.mjs :: Proyectar al directo, navegar con teclado y apagar/restaurar pantalla negra sin perder posición
     Dada una canción de dos diapositivas en un servicio aislado
     Cuando se proyecta, se avanza y retrocede con el teclado, se alterna negro y se pulsa Escape
