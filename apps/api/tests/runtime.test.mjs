@@ -455,12 +455,14 @@ test('workerd history: event participants, interpretation UUID idempotency, legi
   s.g.failAudit(true);assert.equal((await operations(s,member,[confirm])).status,500);s.g.failAudit(false);
   const race=await Promise.all([operations(s,member,[confirm]),operations(s,a,[{...confirm,id:crypto.randomUUID()}])]);assert(race.every(r=>r.status===200),JSON.stringify(race));
   assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,1);
-  assert.equal((await operations(s,member,[{...confirm,id:crypto.randomUUID(),entityId:crypto.randomUUID()}])).status,200);
+  // Either actor can win the race. Void the repetition, whose recorder is the member.
+  const repeated={...confirm,id:crypto.randomUUID(),entityId:crypto.randomUUID()};
+  assert.equal((await operations(s,member,[repeated])).status,200);
   assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,2);
   assert.equal((await operations(s,member,[action('event.write',eventId,1,{bandId:b,name:'Later event name',kind:'service',startsAt:'2026-12-10T10:00:00Z',timezone:'Europe/Madrid',participants:people})])).status,200);
   await assert.rejects(s.g.db.execute("UPDATE performances SET performed_key='D'"));
   await assert.rejects(s.g.db.execute("DELETE FROM performance_participants"));
-  assert.equal((await operations(s,member,[action('performance.void',confirm.entityId,1,{bandId:b,eventId,reason:'Correction'})])).status,200);
+  assert.equal((await operations(s,member,[action('performance.void',repeated.entityId,1,{bandId:b,eventId,reason:'Correction'})])).status,200);
   const snapshot=await s.request('/sync/snapshot?bandId='+b,'GET',member.session);assert.equal(snapshot.status,200,JSON.stringify(snapshot.body));
   assert.equal(snapshot.body.documents.filter(d=>d.entityType==='performance').length,2);
   assert.equal(snapshot.body.documents.filter(d=>d.entityType==='performance_void').length,1);

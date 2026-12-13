@@ -799,30 +799,29 @@ window.addEventListener("keydown", async (event) => {
   if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: -1 }); }
 });
 
+let snapshotRequest = 0;
+async function refreshSnapshot() {
+  const request = ++snapshotRequest;
+  const frame = view === "operator"
+    ? {snapshot: await invoke("get_snapshot")}
+    : await invoke("get_output_frame");
+  if (request !== snapshotRequest || (state && frame.snapshot.version < state.version)) return;
+  state = frame.snapshot;
+  if (view !== "operator") {
+    outputProfile = frame.profile;
+    outputBlack = frame.black;
+  }
+  render();
+}
+
 async function start() {
   try {
+    await listen("engine-state", () => { refreshSnapshot().catch(error => console.error("No se pudo actualizar la vista", error)); });
     if (view === "operator") {
-      await listen("engine-state", (event) => {
-        if (!state || event.payload.version >= state.version) { state = event.payload; render(); }
-      });
-      const snapshot = await invoke("get_snapshot");
-      if (!state || snapshot.version > state.version) state = snapshot;
       try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
       await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); render(); });
-    } else {
-      await listen("output-state", ({payload: [snapshot, settings]}) => {
-        if (state && snapshot.version < state.version) return;
-        state = snapshot;
-        [outputProfile, outputBlack] = settings;
-        render();
-      });
-      const snapshot = await invoke("get_snapshot");
-      const settings = await invoke("get_output_settings");
-      if (!state || snapshot.version > state.version) {
-        state = snapshot;
-        [outputProfile, outputBlack] = settings;
-      }
     }
+    await refreshSnapshot();
     render();
   } catch (error) {
     console.error("Proyecta startup failed", error);

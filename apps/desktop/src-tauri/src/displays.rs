@@ -546,10 +546,7 @@ pub(super) async fn change_displays(
         DisplayAction::Identify => identify(&app, &monitors)?,
     }
     reconcile(&app, &store, &monitors);
-    super::publish_snapshot(
-        &app,
-        &super::merged_snapshot(&app.state::<super::AppStore>())?,
-    )
+    super::notify_snapshot(&app)
 }
 
 #[cfg(windows)]

@@ -348,6 +348,8 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await operator.locator('.service-card').first().locator('[data-action="edit-notes"]').click();
         await operator.locator('#entry-notes').fill('Nota secreta de ensayo');
         await operator.locator('#save-notes').click();
+        await operator.locator('#save-notes').waitFor({ state: 'hidden' });
+        assert.equal((await desktopInvoke(operator, 'get_snapshot')).service[0].notes, 'Nota secreta de ensayo');
 
         await operator.locator('.service-card').first().click();
         await operator.locator('.preview-card [data-action="go-live"]').click();
@@ -357,6 +359,15 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
 
         await operator.locator('.live-card [data-action="open-stage"]').click();
         const stage = await waitForView(browser, 'stage');
+        await projector.evaluate(async () => {
+          const tauri = Reflect.get(window, "__TAURI__");
+          /** @type {unknown[]} */
+          const deliveries = [];
+          Reflect.set(window, "qaOutputDeliveries", deliveries);
+          for (const event of ["output-state", "engine-state"]) {
+            await tauri.event.listen(event, (/** @type {{payload: unknown}} */ { payload }) => deliveries.push(payload));
+          }
+        });
         await operator.bringToFront();
 
         await operator.locator('[data-action="stage-cue"]').click();
@@ -364,6 +375,10 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await operator.locator('#send-alert').click();
         await operator.locator('.alerts-card').getByText('Repetir el puente', { exact: true }).waitFor();
 
+        await stage.bringToFront();
+        const stagePayload = await desktopInvoke(stage, 'get_snapshot');
+        assert.equal(stagePayload.service[0]?.notes, 'Nota secreta de ensayo');
+        assert.equal(stagePayload.alert?.text, 'Repetir el puente');
         await stage.locator('.stage-notes').filter({ hasText: 'Nota secreta de ensayo' }).waitFor();
         await stage.locator('.alert-banner').filter({ hasText: 'Repetir el puente' }).waitFor();
         await stage.locator('.stage-current-text').filter({ hasText: 'Letra pública' }).waitFor();
@@ -373,6 +388,10 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         const projectorText = (await projector.locator('.projector-view').textContent()) || '';
         assert(!projectorText.includes('Nota secreta de ensayo'));
         assert(!projectorText.includes('Repetir el puente'));
+        await projector.waitForFunction(() => Reflect.get(window, "qaOutputDeliveries").length > 0);
+        /** @type {unknown[]} */
+        const deliveries = await projector.evaluate(() => Reflect.get(window, "qaOutputDeliveries"));
+        assert(deliveries.every(frame => frame === null), 'La notificación pública no debe llevar un snapshot');
         const payload = JSON.stringify(await desktopInvoke(projector, 'get_snapshot'));
         assert(!payload.includes('Nota secreta de ensayo'));
         assert(!payload.includes('Repetir el puente'));

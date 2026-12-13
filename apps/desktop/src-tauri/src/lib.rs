@@ -379,33 +379,11 @@ fn output_snapshot(snapshot: &AppSnapshot, public: bool) -> AppSnapshot {
     output
 }
 
-fn publish_snapshot(app: &AppHandle, snapshot: &AppSnapshot) -> Result<(), String> {
-    app.emit_to(
-        tauri::EventTarget::webview_window("main"),
-        "engine-state",
-        snapshot,
-    )
-    .map_err(|error| error.to_string())?;
-    let mut projector = None;
-    let mut stage = None;
-    for (label, window) in app.webview_windows() {
-        let public = label.starts_with("projector");
-        if public || label.starts_with("stage") {
-            let frame = if public { &mut projector } else { &mut stage };
-            let frame = (
-                &*frame.get_or_insert_with(|| output_snapshot(snapshot, public)),
-                displays::output_settings(app, &label),
-            );
-            // An output may disappear between enumeration and delivery; the
-            // remaining windows must still receive the same authoritative frame.
-            let _ = window.emit_to(
-                tauri::EventTarget::webview_window(&label),
-                "output-state",
-                frame,
-            );
-        }
-    }
-    Ok(())
+fn notify_snapshot(app: &AppHandle) -> Result<(), String> {
+    // Tauri wildcard listeners can receive targeted events. Notify only;
+    // each window reads through IPC, authorized using its actual label.
+    app.emit("engine-state", ())
+        .map_err(|error| error.to_string())
 }
 
 fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
@@ -414,7 +392,7 @@ fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
         shared.signal(proyecta_songbook_store::api::SyncSignal::Save);
     }
     let snapshot = merged_snapshot(store)?;
-    publish_snapshot(app, &snapshot)?;
+    notify_snapshot(app)?;
     Ok(snapshot)
 }
 
@@ -433,12 +411,25 @@ fn get_snapshot(
     ))
 }
 
+#[derive(Serialize)]
+struct OutputFrame {
+    snapshot: AppSnapshot,
+    profile: Option<displays::Profile>,
+    black: bool,
+}
+
 #[tauri::command]
-fn get_output_settings(
+fn get_output_frame(
     app: AppHandle,
     window: tauri::WebviewWindow,
-) -> (Option<displays::Profile>, bool) {
-    displays::output_settings(&app, window.label())
+    store: State<'_, AppStore>,
+) -> Result<OutputFrame, String> {
+    let (profile, black) = displays::output_settings(&app, window.label());
+    Ok(OutputFrame {
+        snapshot: get_snapshot(window, store)?,
+        profile,
+        black,
+    })
 }
 
 #[tauri::command]
@@ -917,7 +908,7 @@ fn bible_reading(
     *active = Some(reading.clone());
     drop(active);
     drop(snapshot);
-    publish_snapshot(&app, &merged_snapshot(&store)?)?;
+    notify_snapshot(&app)?;
     Ok(Some(reading))
 }
 
@@ -1369,9 +1360,7 @@ async fn shared_action(
             }
         };
         if changed {
-            if let Ok(snapshot) = merged_snapshot(&store) {
-                let _ = publish_snapshot(&app, &snapshot);
-            }
+            let _ = notify_snapshot(&app);
         }
     }
     if status {
@@ -1465,7 +1454,7 @@ fn open_shared_publication(
         }
     }
     let snapshot = merged_snapshot(&store)?;
-    publish_snapshot(&app, &snapshot)?;
+    notify_snapshot(&app)?;
     Ok(snapshot)
 }
 
@@ -1538,7 +1527,7 @@ pub fn run() {
                 radar_jump,
                 radar_rescue,
                 close_output,
-                get_output_settings,
+                get_output_frame,
                 get_installed_fonts,
                 split_lyrics,
                 save_song,
@@ -1588,7 +1577,7 @@ pub fn run() {
                     || (output
                         && matches!(
                             command,
-                            "get_snapshot" | "get_output_settings" | "close_output"
+                            "get_snapshot" | "get_output_frame" | "close_output"
                         ))
                     || (public && command == "step_live")
                     || (label == "radar"

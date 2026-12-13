@@ -35,11 +35,11 @@ Característica: Escenario
 
   @QA-ESC-005 @P0 @sistema @automatizada
   Escenario: Notas y avisos de escenario no aparecen en proyección
-    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP; control de aceptación fuera de CI alojado
+    # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP, local o CI con integridad Medium
     # Prueba: apps/desktop/tests/e2e.mjs :: Notas privadas e indicación privada aparecen en Escenario y nunca en Proyección
     Dado un servicio aislado con nota privada
     Cuando se abre Escenario, se proyecta y se envía un aviso privado
-    Entonces Escenario muestra nota y aviso y Proyección solo el contenido público
+    Entonces Escenario muestra nota y aviso y Proyección solo el contenido público, incluso si escucha notificaciones sin filtro
 
   @QA-ESC-006 @P0 @aceptación @parcial
   Escenario: LAN en un segundo dispositivo sin Internet
