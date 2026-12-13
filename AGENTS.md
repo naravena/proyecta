@@ -1,25 +1,54 @@
-# Proyecta — guía de agentes
+# Proyecta — AGENTS.md
 
-## Flujo Trunk-Based Development
+## Objetivo
 
-- `main` es la única rama permanente de desarrollo.
-- Usa ramas cortas para cambios aislados, integra con frecuencia en `main` tras validar las pruebas pertinentes y elimina las ramas ya integradas. No crees ramas por fase del roadmap ni uses `force push`.
-- Mantén un único worktree por defecto (`lumenstage`).
-- CI selectiva según rutas afectadas y tags independientes por producto (`desktop-v*`, `ensayo-v*`, `web-v*`). Integrar en `main` no equivale a activar producción.
+Entrega cambios funcionales, mantenibles y verificados con el mínimo trabajo necesario. Decide cómo resolver cada tarea según su alcance, riesgos y criterios de aceptación. Reutiliza antes de crear.
 
-## Principios e invariantes técnicos
+## Arquitectura
 
-- **Dominio y plataformas**: Rust (`crates/core-engine`) es autoritativo para lógica musical y transiciones de proyección, sin depender de Tauri, SQLite o Turso. Windows es el primer destino desktop; preserva datos, identificadores Tauri, firma APK y formatos.
-- **Offline y directo**: biblioteca, proyección y LAN funcionan sin Internet. Separa preview, directo y estado musical; cambios remotos nunca mutan un servicio activo. No expongas notas privadas ni alertas de escenario en proyección pública o LAN Escenario.
-- **Multi-tenant y seguridad**: una única base Turso (`proyecta-ecosystem`), una API Supabase Edge (`/functions/v1/proyecta/v1`) y una PWA en Cloudflare Pages. Autorización en servidor por operación, iglesia (`workspace_id`) y grupo (`band_id`). Sin tokens Turso en clientes, sin secretos ni datos personales en logs y criptografía mediante bibliotecas estándar.
-- **Datos e idempotencia**: escrituras transaccionales e idempotentes, revisiones inmutables y borradores/cola local recuperables. No reescribas migraciones SQL aplicadas.
-- **Tooling y código**: Bun para JS/TS; Cargo/Tauri/Gradle para nativo; `workerd`/Deno para API. Aplica KISS, SOLID, DRY y YAGNI; cambios pequeños, legibles y sin dependencias innecesarias.
+- Rust es autoritativo para lógica musical y proyección. Tauri y frontend son adaptadores.
+- Bun para JS/TS; Cargo, Tauri y Gradle para nativo; workerd/Deno para API.
+- SQLite e IndexedDB para persistencia local.
+- Turso como base central multi-tenant, Supabase Edge como API y Cloudflare Pages para PWA.
+- Windows 11 es el destino principal de Desktop.
+- Biblioteca, proyección y LAN funcionan offline. Preview y directo son independientes; los cambios remotos no alteran un servicio activo.
+- Mantén el código sencillo, coherente con el repositorio y sin abstracciones o dependencias injustificadas.
 
-## Verificación y protección de recursos
+## Ejecución
 
-- Lee solo los archivos necesarios antes de editar; responde de forma concisa y reporta únicamente resultados, pruebas y bloqueos reales.
-- Valida `cargo fmt`/`clippy`/tests y las pruebas JS/TS pertinentes al cambio sin rebajar aserciones. Documenta bloqueos tras dos intentos fallidos sobre la misma hipótesis.
-- Cada funcionalidad o corrección aporta pruebas pertinentes cuando sea viable. Reutiliza cobertura existente y valida el comportamiento en el nivel más bajo que detecte el riesgo. Cualquier cambio funcional o de cobertura debe actualizar sus escenarios y referencias en [docs/qa](docs/qa/README.md), sin renumerar IDs existentes.
-- Usa entornos aislados y datos sintéticos en ejecución y artefactos. La IA puede ayudar a diseñar pruebas, pero los veredictos son deterministas, sin LLM en ejecución.
-- Mantén separadas la selección CI, la regresión y el empaquetado. Documenta alcance y prerrequisitos en [TESTING](docs/TESTING.md).
-- No toques stashes, archivos de recuperación, `antoniogaudi`, `proyecta-dev` ni infraestructura o bases de producción sin autorización explícita.
+- Consulta únicamente los archivos y documentos relevantes.
+- Elige herramientas, procedimiento y delegación según su utilidad y coste.
+- Respeta el alcance aprobado y preserva funcionalidades existentes.
+- Evita auditorías repetidas, comprobaciones equivalentes y reintentos sin evidencia nueva.
+- Completa los criterios de aceptación; informa de los bloqueos reales sin declarar éxito prematuramente.
+
+## Git y entrega
+
+- Trunk-Based Development: main como única rama permanente, ramas temporales e integración frecuente.
+- Un worktree por defecto. No crear ramas por fase ni usar force push.
+- Commit por cambio coherente y validado; push a la rama autorizada.
+- CI selectiva y tags independientes por producto.
+- Integrar código no equivale a desplegar producción.
+
+## Calidad
+
+- Sigue [TESTING.md](docs/TESTING.md).
+- Verifica cada riesgo en el nivel de prueba más bajo que permita detectarlo. Reutiliza cobertura y ejecuta las validaciones pertinentes.
+- Añade pruebas para funcionalidades y defectos cuando corresponda.
+- Actualiza el [catálogo Gherkin y su trazabilidad](docs/qa/README.md) cuando cambie el comportamiento o la cobertura. Conserva los IDs existentes.
+- Usa datos sintéticos, entornos aislados y veredictos deterministas.
+- Separa validación, regresión y empaquetado. Conserva los controles obligatorios de integración y distribución.
+- No ocultes fallos ni debilites aserciones. Distingue simulación, integración y aceptación física.
+
+## Seguridad e integridad
+
+- Autorización en servidor por operación, iglesia y grupo. Aislamiento multi-tenant.
+- Escrituras transaccionales e idempotentes, revisiones inmutables y colas recuperables.
+- No reescribir migraciones aplicadas ni exponer credenciales o datos privados.
+- No entregar notas o avisos privados a salidas públicas ni clientes no autorizados.
+- Preservar datos, contratos, identificadores Tauri, formatos y firma Android.
+- No modificar producción, facturación, antoniogaudi, proyecta-dev, stashes o archivos de recuperación sin autorización.
+
+## Continuidad
+
+Registra de forma concisa los cambios relevantes, pruebas, limitaciones y siguiente acción. Mantén actualizada únicamente la documentación afectada. Utiliza STATUS.md para facilitar la continuidad entre agentes.
