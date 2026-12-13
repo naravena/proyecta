@@ -70,3 +70,26 @@ Característica: Proyección
     Dado un servicio sintético con recursos de audio y vídeo y un monitor de proyección
     Cuando se reproducen los recursos desde Operador
     Entonces la reproducción se ve y se oye en el destino previsto sin bloquear Operador
+
+  @QA-PRO-010 @P0 @componente @automatizada
+  Escenario: Resolver topologías extensibles y recuperar solo identidades únicas
+    # Entorno: Rust Windows; topologías sintéticas de uno, cuatro y 48 monitores, sin ventanas reales
+    # Prueba: apps/desktop/src-tauri/src/displays.rs :: topology_plans_many_outputs_and_recovers_only_unique_targets
+    Dadas coordenadas negativas, DPI distintos y salidas públicas y de escenario
+    Cuando cambia el orden de enumeración y una pantalla desaparece y vuelve con identidad ambigua o única
+    Entonces solo se reponen coincidencias únicas, sin armar salidas nuevas ni perder la ocultación o el negro individual
+
+  @QA-PRO-011 @P1 @integración @automatizada
+  Escenario: Restaurar asignaciones y perfiles sin abrir salidas al iniciar
+    # Entorno: adaptador Desktop Windows; preferencias JSON temporales
+    # Prueba: apps/desktop/src-tauri/src/displays.rs :: assignments_and_independent_profiles_survive_reopen_without_arming
+    Dados un perfil duplicado y una pantalla asignada
+    Cuando se abre de nuevo el almacén
+    Entonces la asignación y el perfil son independientes y ninguna salida queda armada
+
+  @QA-PRO-012 @P0 @aceptación @manual
+  Escenario: Mantener las salidas en su destino físico y proteger el escenario durante cambios de Windows
+    # Entorno: Windows 11 físico; HDMI, extensiones y clones, DPI mixto y suspensión
+    Dados varios monitores reales y avisos privados sintéticos en escenario
+    Cuando se desconecta o reubica una salida, cambia el DPI o se suspende Windows
+    Entonces no se ve contenido privado en ningún monitor público y las salidas recuperadas respetan su estado anterior

@@ -1,11 +1,14 @@
-import {actBible, changeBible, loadBible, renderBiblePane} from './bible.js';
+import {actBible, changeBible, loadBible, navigateBible, paintBibleSelection, pickVerse, renderBiblePane} from './bible.js';
 import { openCollaboration } from './collaboration.js';
+import { mountDisplays } from './displays.js';
 const tauri = window.__TAURI__;
 const invoke = tauri?.core?.invoke;
 const convertFileSrc = tauri?.core?.convertFileSrc;
 const listen = tauri?.event?.listen;
 const windowLabel = tauri?.window?.getCurrentWindow?.().label;
-const view = ["projector", "stage"].includes(windowLabel) ? windowLabel : (document.body.dataset.view || "operator");
+const view = windowLabel?.startsWith("projector") ? "projector" : windowLabel?.startsWith("stage") ? "stage" : (document.body.dataset.view || "operator");
+let outputProfile = null;
+let outputBlack = false;
 let state = null;
 let workspace = "service";
 let search = "";
@@ -36,7 +39,7 @@ const esc = (value = "") => String(value).replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[c]));
 
-function entryById(id) { return state?.service?.find((entry) => entry.id === id); }
+function entryById(id) { return state?.bibleLive?.id === id && id ? state.bibleLive : state?.service?.find((entry) => entry.id === id); }
 function currentEntry(cursor) { return cursor ? entryById(cursor.entryId) : null; }
 function currentSlide(cursor) { return currentEntry(cursor)?.slides?.[cursor.slideIndex] || null; }
 function projectionStatus(entry, slide) {
@@ -218,11 +221,27 @@ async function copyLanUrl(button) {
   }
 }
 
+let navigationPending = false;
+async function navigateVerse(delta) {
+  if (navigationPending) return;
+  navigationPending = true;
+  try {
+    const verse = await navigateBible(call, delta, state.live?.entryId);
+    render();
+    if (verse) {
+      const row = document.querySelector(`[data-verse="${CSS.escape(verse)}"]`);
+      row?.focus({preventScroll:true});
+      row?.scrollIntoView({block:"nearest"});
+    }
+  } finally { navigationPending = false; }
+}
+
 async function call(name, args = {}) {
   try {
     const result = await invoke(name, args);
     const snapshot = result?.snapshot || result;
-    if (snapshot && typeof snapshot === "object" && "songs" in snapshot) {
+    if (view === "operator" && snapshot && typeof snapshot === "object" && "songs" in snapshot
+        && (!state || snapshot.version >= state.version)) {
       state = snapshot;
       render();
     }
@@ -242,7 +261,7 @@ function nextContent(cursor) {
   if (!entry) return null;
   if (cursor.slideIndex + 1 < entry.slides.length) return { title: entry.title, body: entry.slides[cursor.slideIndex + 1].body };
   const index = indexForCursor(cursor);
-  const next = state.service[index + 1];
+  const next = index >= 0 ? state.service[index + 1] : null;
   return next ? { title: next.title, body: next.slides?.[0]?.body || "" } : null;
 }
 
@@ -250,10 +269,62 @@ function render() {
   if (!state) return;
   applyPresentationTheme();
   applyUiTheme();
-  if (view === "projector") renderProjector();
+  if (view !== "operator" && (outputProfile || outputBlack)) renderConfiguredOutput();
+  else if (view === "projector") renderProjector();
   else if (view === "stage") renderStage();
   else renderOperator();
 }
+
+function renderConfiguredOutput() {
+  const blank = outputBlack || (view === "projector" && state.blankMode === "black");
+  if (blank || !outputProfile) {
+    app.innerHTML = '<main class="projector-view blackout"></main>';
+    return;
+  }
+  const {fields, foreground, background, font, size, margin, align} = outputProfile;
+  const entry = currentEntry(state.live);
+  const slide = currentSlide(state.live);
+  const next = nextContent(state.live);
+  const media = entry?.mediaMissing ? "" : safeImageUrl(entry?.mediaPath);
+  const alert = view === "projector" ? publicAlert() : privateAlert();
+  const backgroundImage = safeImageUrl(entry?.backgroundImage || (entry?.kind === "image" ? "" : slide?.imagePath));
+  const content = {
+    current: entry?.kind === "video" && media ? `<video class="output-medium" src="${esc(media)}" autoplay controls playsinline></video>`
+      : entry?.kind === "audio" && media ? `<audio src="${esc(media)}" autoplay controls></audio>`
+      : entry?.mediaMissing ? esc("No se encuentra el archivo de medio: " + entry.title)
+      : slide ? (entry?.kind === "image" ? imageMarkup(slide.imagePath, "output-medium") : "") + esc(slide.body)
+      : "Esperando proyección",
+    next: next ? `<strong>${esc(next.title)}</strong><br>${esc(next.body)}` : "",
+    reference: entry?.kind === "bible" ? esc(slide?.label || entry.title) : "",
+    clock: '<time data-output-clock></time>',
+    alert: alert ? esc(alert.text) : "",
+  };
+  if (view === "stage") {
+    const index = indexForCursor(state.live);
+    content.song = index < 0 ? "" : esc(state.service.slice(index + 1).find(item => item.kind === "song")?.title);
+    content.chords = [esc(entry?.key || ""), esc(chordChart(slide, entry?.chords))].filter(Boolean).join("<br>");
+    content.notes = esc(entry?.notes || "");
+  }
+  const node = document.createElement("main");
+  node.className = "configured-output";
+  Object.assign(node.style, {
+    color: foreground, backgroundColor: background, fontFamily: font, fontSize: size + "px",
+    padding: margin + "vw", textAlign: align,
+  });
+  if (backgroundImage) node.style.backgroundImage = `url("${backgroundImage.replace(/["\\]/g, "")}")`;
+  node.innerHTML = fields.filter(field => Object.hasOwn(content, field) && content[field]).map(field =>
+    `<div class="${field === "current" ? "output-current" : "output-secondary"}">${content[field]}</div>`
+  ).join("");
+  app.replaceChildren(node);
+  tickOutputClock();
+}
+
+function tickOutputClock() {
+  const clock = app.querySelector("[data-output-clock]");
+  if (clock) clock.textContent = new Date().toLocaleTimeString("es", {hour:"2-digit", minute:"2-digit"});
+}
+
+if (view !== "operator") setInterval(tickOutputClock, 1000);
 
 function renderProjector() {
   const cursor = state.live;
@@ -308,11 +379,11 @@ function renderOperator() {
     const haystack = searchScope === "all" ? [fields.title, fields.artist, fields.author, song.key, ...song.slides.map((slide) => slide.body)].join(" ") : fields[searchScope] || "";
     return haystack.toLocaleLowerCase("es").includes(q);
   });
-  const page = workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBiblePane(esc, renderLegacyBible()) : workspace === "reports" ? renderReports() : renderService();
+  const page = workspace === "library" ? renderLibrary(filtered) : workspace === "bible" ? renderBiblePane(esc, renderLegacyBible(), liveEntry?.kind === "bible" ? (liveSlide?.label || liveEntry.title) : null, state.live?.entryId) : workspace === "reports" ? renderReports() : renderService();
   const active = (name) => workspace === name ? " active" : "";
   app.innerHTML = '<div class="shell v0-shell">' +
     '<header class="v0-titlebar"><div class="v0-brand"><div class="brand-mark">P</div><strong>Proyecta</strong><span class="v0-title-separator">/</span><span class="v0-document-name">' + esc(state.serviceName || "Servicio") + '</span></div><div class="v0-title-actions"><button class="btn" data-action="shared-library">Biblioteca compartida</button><button class="btn" data-action="open-service">Abrir</button><button class="btn primary" data-action="save-service">Guardar</button></div></header>' +
-    '<div class="v0-workspace"><nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service"><span>▤</span>Servicio</button><button class="v0-nav-item' + active("library") + '" data-action="tab-library"><span>♫</span>Biblioteca <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible"><span>▧</span>Biblia</button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports"><span>▥</span>Informes</button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item" data-action="lan-toggle"><span>⌁</span>Control LAN <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span>Vista de escenario</button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
+    '<div class="v0-workspace"><nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service"><span>▤</span>Servicio</button><button class="v0-nav-item' + active("library") + '" data-action="tab-library"><span>♫</span>Biblioteca <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible"><span>▧</span>Biblia</button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports"><span>▥</span>Informes</button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item" data-action="display-manager"><span>▣</span>Pantallas</button><button class="v0-nav-item" data-action="lan-toggle"><span>⌁</span>Control LAN <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span>Vista de escenario</button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
     '<main class="v0-main"><div class="v0-page ' + (workspace === "service" ? "v0-service-page" : "v0-content-page") + '">' + page + '</div></main>' +
     renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) +
     '</div>' + renderControlDock(previewEntry, previewSlide, liveEntry) +
@@ -541,6 +612,7 @@ document.addEventListener("change", async (event) => {
 });
 
 document.addEventListener("dragstart", (event) => {
+  if (event.target.closest(".screen-panel")) return;
   const panel = event.target.closest("[data-panel]");
   if (!layoutEditing || !panel || event.target.closest("button, input, textarea, select")) { event.preventDefault(); return; }
   draggedPanel = panel.dataset.panel;
@@ -576,7 +648,31 @@ document.addEventListener("dragend", () => {
   document.querySelectorAll("[data-panel].is-dragging, [data-panel].is-drop-target").forEach((node) => node.classList.remove("is-dragging", "is-drop-target"));
 });
 
+function showDisplayManager() {
+  overlay.innerHTML = '<div class="modal-backdrop"><section class="modal screen-modal" aria-label="Gestor de pantallas"><h2>Pantallas</h2><div class="screen-panel"></div></section></div>';
+  const stop = mountDisplays(overlay.querySelector(".screen-panel"), {onClose: () => { stop(); overlay.replaceChildren(); }});
+}
+
+document.addEventListener("dblclick", async (event) => {
+  const row = event.target.closest("[data-verse]");
+  if (!row || event.ctrlKey || event.shiftKey || event.metaKey) return;
+  try {
+    await pickVerse(call, row.dataset.verse);
+    await actBible(call, "bible-project");
+  } catch { /* The IPC error is already visible. */ }
+  finally { render(); }
+});
+
 document.addEventListener("click", async (event) => {
+  const row = event.target.closest("[data-verse]");
+  if (row) {
+    if (event.detail > 1) return;
+    try {
+      await pickVerse(call, row.dataset.verse, event);
+      paintBibleSelection(esc, currentSlide(state.live)?.label || currentEntry(state.live)?.title, state.live?.entryId);
+    } catch { /* The IPC error is already visible. */ }
+    return;
+  }
   if (layoutEditing && event.target.closest("[data-panel]") && !event.target.closest('[data-action="move-panel"]')) return;
   const button = event.target.closest("[data-action]");
   if (!button) return;
@@ -586,6 +682,7 @@ document.addEventListener("click", async (event) => {
   try {
     switch (action) {
       case 'shared-library': await openCollaboration(invoke, id => call('open_shared_publication', {id}), async () => { state = await call("get_snapshot"); render(); }); break;
+      case "display-manager": showDisplayManager(); break;
       case "tab-library": workspace = "library"; render(); break;
       case "tab-service": workspace = "service"; render(); break;
       case "tab-reports": workspace = "reports"; render(); break;
@@ -595,7 +692,8 @@ document.addEventListener("click", async (event) => {
         const result = await call("import_bible_module");
         await loadBible(call, result?.translation); render(); break;
       }
-      case "bible-search": case "bible-delete": case "bible-history": case "bible-add": case "bible-project":
+      case "bible-prev": case "bible-next": await navigateVerse(action === "bible-next" ? 1 : -1); break;
+      case "bible-search": case "bible-delete": case "bible-history": case "bible-add": case "bible-project": case "bible-read": case "bible-stop":
         try { await actBible(call, action, id); } finally { render(); }
         break;
       case "add-bible-passage": { const moduleId = document.querySelector("#bible-module")?.value; const reference = document.querySelector("#bible-reference")?.value || ""; await call("add_bible_passage", { moduleId, reference }); workspace = "service"; render(); break; }
@@ -666,16 +764,25 @@ document.addEventListener("click", async (event) => {
 window.addEventListener("keydown", async (event) => {
   if (!["operator", "projector"].includes(view) || event.altKey) return;
   if (view === "operator" && workspace === "bible" && !overlay.firstElementChild) {
+    if (event.isComposing || event.defaultPrevented) return;
+    const editing = event.target.closest('input, textarea, select, [contenteditable], [role="textbox"], [role="slider"], [role="tablist"], [role="listbox"], audio, video');
+    const find = event.key === "Enter" && event.target.id === "bible-text";
+    if (editing && !find) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       event.preventDefault(); document.querySelector("#bible-text")?.focus(); return;
     }
-    const project = (event.ctrlKey || event.metaKey) && event.key === "Enter";
-    const find = event.key === "Enter" && event.target.id === "bible-text";
+    const project = event.key === "Enter" && (!event.target.closest('button, summary, a') || event.target.closest('[data-verse]') || event.ctrlKey || event.metaKey);
     if (project || find) {
       event.preventDefault();
       document.querySelector(project ? '[data-action="bible-project"]' : '[data-action="bible-search"]')?.click();
       return;
     }
+    if (!event.ctrlKey && !event.metaKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+      event.preventDefault();
+      try { await navigateVerse(event.key === "ArrowRight" ? 1 : -1); } catch { /* IPC reports errors. */ }
+      return;
+    }
+    return;
   }
   if (view === "operator" && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
@@ -687,17 +794,35 @@ window.addEventListener("keydown", async (event) => {
   if (event.ctrlKey || event.metaKey) return;
   if (view === "operator" && layoutEditing) return;
   if (view === "operator" && (overlay.firstElementChild || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName))) return;
-  if (view === "projector" && event.key === "Escape") { event.preventDefault(); await call("toggle_projector"); return; }
+  if (view === "projector" && event.key === "Escape") { event.preventDefault(); await call("close_output"); return; }
   if (["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: 1 }); }
   if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: -1 }); }
 });
 
 async function start() {
   try {
-    state = await call("get_snapshot");
-    try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
-    await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); if (view === "operator") render(); });
-    await listen("engine-state", (event) => { state = event.payload; render(); });
+    if (view === "operator") {
+      await listen("engine-state", (event) => {
+        if (!state || event.payload.version >= state.version) { state = event.payload; render(); }
+      });
+      const snapshot = await invoke("get_snapshot");
+      if (!state || snapshot.version > state.version) state = snapshot;
+      try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
+      await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); render(); });
+    } else {
+      await listen("output-state", ({payload: [snapshot, settings]}) => {
+        if (state && snapshot.version < state.version) return;
+        state = snapshot;
+        [outputProfile, outputBlack] = settings;
+        render();
+      });
+      const snapshot = await invoke("get_snapshot");
+      const settings = await invoke("get_output_settings");
+      if (!state || snapshot.version > state.version) {
+        state = snapshot;
+        [outputProfile, outputBlack] = settings;
+      }
+    }
     render();
   } catch (error) {
     console.error("Proyecta startup failed", error);

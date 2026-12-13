@@ -575,3 +575,33 @@ html[data-ui-density="compact"] .service-list, html[data-ui-density="compact"] .
 .bible-verse { display: grid; grid-template-columns: auto max-content 1fr; align-items: start; gap: .6rem; padding: .5rem 0; cursor: pointer; }
 .bible-verse span, .bible-preview p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .projector-content.bible-projection { white-space: pre-wrap; overflow-wrap: anywhere; font-size: min(var(--projection-size, 64px), 4vw, 6vh); }
+
+.bible-verse { width: 100%; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+.bible-verse[aria-pressed="true"] { border-color: #6758d5; background: #e9e4ff; color: #242046; }
+.bible-verse.is-projected { box-shadow: inset 4px 0 #14734e; }
+.bible-navigation { position: sticky; top: 0; z-index: 1; background: var(--ui-bg, #f5f6f8); display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.bible-verse { scroll-margin-block: 5rem 1rem; }
+.screen-modal { width: min(96vw, 1060px); max-height: 92vh; overflow-y: auto; }
+.screen-panel { padding: 1rem; }
+.screen-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block: .7rem; }
+.screen-toolbar[hidden], .screen-expanded[hidden] { display: none; }
+.screen-toolbar button[aria-pressed="true"] { outline: 2px solid #6758d5; }
+.screen-map-box { background: #232239; border-radius: .65rem; padding: 1rem; }
+.screen-map { position: relative; width: min(100%, 850px); margin-inline: auto; color: #fff; }
+.screen-tile { position: absolute; padding: 0; overflow: hidden; border: 2px solid #9a98b8; color: white; background: #383558; cursor: pointer; }
+.screen-tile[aria-pressed="true"] { border-color: #d3c8ff; outline: 1px solid #d3c8ff; z-index: 1; }
+.screen-tile.cursor-monitor { box-shadow: inset 0 0 0 4px #50e8b3; border-color: #50e8b3; }
+.screen-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.screen-tile span, .screen-frame-status { display: block; position: relative; background: #1b192d; overflow: hidden; text-overflow: ellipsis; }
+.screen-frame-status:empty { display: none; }
+.screen-expanded { text-align: center; padding: .5rem; }
+.screen-expanded img { max-width: 100%; max-height: 55vh; object-fit: contain; }
+.screen-profile-form { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.screen-profile-form fieldset { width: 100%; }
+.screen-profile-field { display: flex; align-items: center; gap: .4rem; margin-block: .25rem; }
+.screen-profile-field label { min-width: 12rem; }
+.screen-error:empty { display: none; }
+.configured-output { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; gap: .75em; overflow-wrap: anywhere; }
+.configured-output .output-current { white-space: pre-wrap; }
+.configured-output .output-secondary { font-size: .56em; white-space: pre-wrap; }
+.configured-output .output-medium { max-width: 100%; max-height: 75vh; object-fit: contain; }

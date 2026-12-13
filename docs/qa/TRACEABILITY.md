@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (114):** automatizada: 107, parcial: 2, manual: 2, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (124):** automatizada: 115, parcial: 2, manual: 4, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -20,6 +20,9 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-BIB-003 | [Importar y buscar una edición bíblica tras reabrir](features/biblia.feature) | P1 | integración | [`bible_import_and_search_survive_reopen`](../../apps/desktop/src-tauri/src/bible_store.rs) | automatizada |
 | QA-BIB-004 | [Rechazar versículos duplicados sin cambios](features/biblia.feature) | P1 | integración | [`bible_bad_input_does_not_change_storage`](../../apps/desktop/src-tauri/src/bible_store.rs) | automatizada |
 | QA-BIB-005 | [Auditar la integridad del OSIS del propietario](features/biblia.feature) | P1 | integración | [`bible_audit_owner_ntv`](../../apps/desktop/src-tauri/src/bible_store.rs) | bloqueada |
+| QA-BIB-006 | [Avanzar por los versículos existentes de una edición incompleta](features/biblia.feature) | P0 | integración | [`bible_order_crosses_gaps_chapters_and_books_without_renumbering`](../../apps/desktop/src-tauri/src/bible_store.rs) | automatizada |
+| QA-BIB-007 | [Proyectar un pasaje espontáneo sin modificar el servicio ni la pantalla negra](features/biblia.feature) | P0 | componente | [`spontaneous_bible_live_preserves_preview_and_black_and_bounds_fragments`](../../crates/core-engine/src/bible.rs) | automatizada |
+| QA-BIB-008 | [Operar selección y lectura bíblica en una ventana nativa](features/biblia.feature) | P0 | sistema | [`Biblia: vista previa, doble clic, rangos, fragmentos y lectura aislada en WebView2`](../../apps/desktop/tests/e2e.mjs) | automatizada |
 | QA-CAN-001 | [Transponer acordes extendidos, bajos y solfeo](features/cancionero.feature) | P1 | componente | [`transposes_extended_chords_slash_bass_and_solfege_without_touching_prose`](../../crates/core-engine/src/rehearsal.rs) | automatizada |
 | QA-CAN-002 | [Composición e inversa de una transposición normalizada](features/cancionero.feature) | P1 | componente | [`transpose_composition_and_inverse_preserve_normalized_chord_charts`](../../crates/core-engine/src/rehearsal.rs) | automatizada |
 | QA-CAN-003 | [Transponer líneas de acordes del formato legado](features/cancionero.feature) | P1 | componente | [`transposes_legacy_comment_chord_rows_without_touching_lyrics`](../../crates/core-engine/src/rehearsal.rs) | automatizada |
@@ -37,6 +40,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-ESC-004 | [Snapshot LAN mínimo sin biblioteca ni imágenes grandes](features/escenario.feature) | P0 | componente | [`lan_snapshots_exclude_library_history_and_large_local_images`](../../apps/desktop/src-tauri/src/lan.rs) | automatizada |
 | QA-ESC-005 | [Notas y avisos de escenario no aparecen en proyección](features/escenario.feature) | P0 | sistema | [`Notas privadas e indicación privada aparecen en Escenario y nunca en Proyección`](../../apps/desktop/tests/e2e.mjs) | automatizada |
 | QA-ESC-006 | [LAN en un segundo dispositivo sin Internet](features/escenario.feature) | P0 | aceptación | [`remote_state_does_not_contain_stage_notes_or_stage_only_alerts`](../../apps/desktop/src-tauri/src/lan.rs) | parcial |
+| QA-ESC-007 | [Emitir estados públicos sin campos privados y conservar escenario durante el negro global](features/escenario.feature) | P0 | componente | [`public_snapshot_never_serializes_stage_fields_and_stage_ignores_global_black`](../../apps/desktop/src-tauri/src/lib.rs) | automatizada |
 | QA-GRU-001 | [No referenciar canciones, eventos o personas de otro grupo](features/grupos.feature) | P0 | integración | [`cross-group songs, events, people and revisions cannot be linked`](../../tools/turso/test/schema.test.mjs) | automatizada |
 | QA-GRU-002 | [Separar grupos, dispositivos y revisiones fijadas](features/grupos.feature) | P0 | integración | [`band isolation, device ownership and published pinned revisions are enforced`](../../tools/turso/test/ecosystem.test.mjs) | automatizada |
 | QA-IGL-001 | [Cambiar de perfil aísla borradores y rechaza guardados obsoletos](features/iglesias.feature) | P0 | integración | [`switching_profiles_rejects_stale_saves_and_preserves_isolated_pending_drafts_after_restart`](../../crates/songbook-store/src/collaboration.rs) | automatizada |
@@ -54,6 +58,9 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-IMP-009 | [Exportar e importar canciones sin pérdida ni duplicados](features/importacion.feature) | P1 | integración | [`Importación y exportación: JSON (cancelar/error/éxito), duplicados, JSON roto, sourceMetadata y ChordPro`](../../apps/ensayo/tests/smoke.mjs) | automatizada |
 | QA-INT-001 | [Invitación de uso único, caducidad y revocación](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: invitation races, expiration, revocation and transactional rollback preserve recoverability`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-INT-002 | [Vincular y revocar un dispositivo de la misma identidad](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: members link devices without duplicate identities or PIN, revocation is immediate`](../../apps/api/tests/runtime.test.mjs) | automatizada |
+| QA-MON-001 | [Acotar el tamaño de captura y liberar el turno después de un fallo](features/monitorizacion.feature) | P1 | componente | [`capture_limits_resolution_and_releases_global_slot_on_error`](../../apps/desktop/src-tauri/src/capture.rs) | automatizada |
+| QA-MON-002 | [Comprobar radar, captura y coste de recursos en varias topologías](features/monitorizacion.feature) | P0 | aceptación | — | manual |
+| QA-MON-003 | [Abrir el radar integrado y flotante sin capturar el escritorio](features/monitorizacion.feature) | P1 | sistema | [`Pantallas: configuración y radar flotante nativos sin iniciar captura`](../../apps/desktop/tests/e2e.mjs) | automatizada |
 | QA-OFF-001 | [Una edición offline sobrevive a un pull conflictivo](features/offline.feature) | P0 | integración | [`offline_edits_survive_pull_and_require_explicit_conflict_resolution`](../../crates/songbook-store/src/cloud.rs) | automatizada |
 | QA-OFF-002 | [Un ACK tardío no descarta una edición más reciente](features/offline.feature) | P0 | integración | [`late_acknowledgement_never_discards_a_newer_local_edit`](../../crates/songbook-store/src/cloud.rs) | automatizada |
 | QA-OFF-003 | [Un borrado remoto no descarta cambios offline](features/offline.feature) | P0 | integración | [`cloud_delete_does_not_silently_discard_an_offline_edit`](../../crates/songbook-store/src/cloud.rs) | automatizada |
@@ -96,6 +103,9 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-PRO-007 | [Navegación en directo y pantalla negra en la ventana real](features/proyeccion.feature) | P0 | sistema | [`Proyectar al directo, navegar con teclado y apagar/restaurar pantalla negra sin perder posición`](../../apps/desktop/tests/e2e.mjs) | automatizada |
 | QA-PRO-008 | [Segundo monitor y regreso tras desconexión](features/proyeccion.feature) | P0 | aceptación | — | manual |
 | QA-PRO-009 | [Comprobar multimedia en el monitor físico](features/proyeccion.feature) | P0 | aceptación | — | pendiente |
+| QA-PRO-010 | [Resolver topologías extensibles y recuperar solo identidades únicas](features/proyeccion.feature) | P0 | componente | [`topology_plans_many_outputs_and_recovers_only_unique_targets`](../../apps/desktop/src-tauri/src/displays.rs) | automatizada |
+| QA-PRO-011 | [Restaurar asignaciones y perfiles sin abrir salidas al iniciar](features/proyeccion.feature) | P1 | integración | [`assignments_and_independent_profiles_survive_reopen_without_arming`](../../apps/desktop/src-tauri/src/displays.rs) | automatizada |
+| QA-PRO-012 | [Mantener las salidas en su destino físico y proteger el escenario durante cambios de Windows](features/proyeccion.feature) | P0 | aceptación | — | manual |
 | QA-REP-001 | [Contar interpretaciones por entrada y no por diapositiva](features/repertorios.feature) | P1 | componente | [`history_counts_song_entries_not_individual_slides`](../../crates/core-engine/src/lib.rs) | automatizada |
 | QA-REP-002 | [Convertir una publicación fijada sin cambiar el directo](features/repertorios.feature) | P1 | componente | [`conversion_pins_music_repeats_and_key_without_touching_live`](../../crates/core-engine/src/publication.rs) | automatizada |
 | QA-REP-003 | [Rechazar publicaciones inconsistentes](features/repertorios.feature) | P1 | componente | [`rejects_proposals_inconsistent_identity_order_revision_and_mode`](../../crates/core-engine/src/publication.rs) | automatizada |

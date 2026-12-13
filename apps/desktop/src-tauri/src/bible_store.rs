@@ -49,9 +49,11 @@ pub struct Book {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Verse {
     pub id: String,
     pub book: String,
+    pub book_id: String,
     pub chapter: u16,
     pub number: u16,
     pub text: String,
@@ -75,6 +77,7 @@ fn verse(row: &Row<'_>) -> rusqlite::Result<Verse> {
         chapter: row.get(2)?,
         number: row.get(3)?,
         text: row.get(4)?,
+        book_id: row.get(5)?,
     })
 }
 
@@ -247,7 +250,7 @@ impl BibleStore {
     ) -> Result<Vec<Verse>, String> {
         let (first, last) = range.unwrap_or((1, u16::MAX));
         let mut stmt = self.0.prepare(
-            "SELECT v.id,b.name,v.chapter,v.number,v.body FROM verses v JOIN books b ON b.translation=v.translation AND b.id=v.book
+            "SELECT v.id,b.name,v.chapter,v.number,v.body,v.book FROM verses v JOIN books b ON b.translation=v.translation AND b.id=v.book
              WHERE v.translation=? AND v.book=? AND v.chapter=? AND v.number BETWEEN ? AND ? ORDER BY v.number"
         ).map_err(error)?;
         let rows = stmt
@@ -285,7 +288,7 @@ impl BibleStore {
             return Ok(Vec::new());
         }
         let mut stmt=self.0.prepare(
-            "SELECT v.id,b.name,v.chapter,v.number,v.body FROM verse_search
+            "SELECT v.id,b.name,v.chapter,v.number,v.body,v.book FROM verse_search
              JOIN verses v ON v.rowid=verse_search.rowid JOIN books b ON b.translation=v.translation AND b.id=v.book
              WHERE verse_search MATCH ? AND v.translation=? ORDER BY rank,b.position,v.chapter,v.number LIMIT 100"
         ).map_err(error)?;
@@ -310,7 +313,7 @@ impl BibleStore {
             )
             .map_err(error)?;
         let mut stmt=self.0.prepare(
-            "SELECT v.id,b.name,v.chapter,v.number,v.body FROM verses v JOIN books b ON b.translation=v.translation AND b.id=v.book
+            "SELECT v.id,b.name,v.chapter,v.number,v.body,v.book FROM verses v JOIN books b ON b.translation=v.translation AND b.id=v.book
              WHERE v.translation=? AND v.id=?"
         ).map_err(error)?;
         let mut result = Vec::new();
@@ -329,12 +332,31 @@ impl BibleStore {
         Ok((work, result))
     }
 
+    pub fn neighbor(
+        &self,
+        translation: &str,
+        id: &str,
+        forward: bool,
+    ) -> Result<Option<Verse>, String> {
+        let (comparison, order) = if forward { (">", "ASC") } else { ("<", "DESC") };
+        self.0.query_row(
+            &format!("SELECT v.id,b.name,v.chapter,v.number,v.body,v.book
+                FROM verses current JOIN books origin ON origin.translation=current.translation AND origin.id=current.book
+                JOIN verses v ON v.translation=current.translation
+                JOIN books b ON b.translation=v.translation AND b.id=v.book
+                WHERE current.translation=? AND current.id=?
+                AND (b.position,v.chapter,v.number) {comparison} (origin.position,current.chapter,current.number)
+                ORDER BY b.position {order}, v.chapter {order}, v.number {order} LIMIT 1"),
+            params![translation, id], verse
+        ).optional().map_err(error)
+    }
+
     pub fn compare(&self, translation: &str, ids: &[String]) -> Result<Vec<Verse>, String> {
         if ids.len() > 200 {
             return Err("Selecciona hasta 200 versículos".into());
         }
         let mut stmt=self.0.prepare(
-            "SELECT v.id,b.name,v.chapter,v.number,v.body FROM verses v JOIN books b ON b.translation=v.translation AND b.id=v.book
+            "SELECT v.id,b.name,v.chapter,v.number,v.body,v.book FROM verses v JOIN books b ON b.translation=v.translation AND b.id=v.book
              WHERE v.translation=? AND v.id=?"
         ).map_err(error)?;
         let mut result = Vec::new();
@@ -445,6 +467,39 @@ mod tests {
         assert_eq!(store.search(&second, "arbol").unwrap().len(), 1);
         drop(store);
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn bible_order_crosses_gaps_chapters_and_books_without_renumbering() {
+        let mut store = BibleStore::open(Path::new(":memory:")).unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&fixture("Primero")).unwrap();
+        let books = json["osis"][0]["osisText"][0]["div"]
+            .as_array_mut()
+            .unwrap();
+        books[0]["chapter"][0]["verse"][1] = serde_json::json!({
+            "osisID":{"_value":"John.3.8"}, "vnumber":8,"_text":"Hueco dentro del capítulo"
+        });
+        books[0]["chapter"].as_array_mut().unwrap().push(serde_json::json!({
+            "cnumber":5,"verse":[{"osisID":{"_value":"John.5.4"},"vnumber":4,"_text":"Otro capítulo"}]
+        }));
+        books.push(serde_json::json!({"name":{"_value":"Hechos"},"osisID":{"_value":"Acts"},
+            "chapter":[{"cnumber":2,"verse":[{"osisID":{"_value":"Acts.2.9"},"vnumber":9,"_text":"Otro libro"}]}]
+        }));
+        let id = store.import(&serde_json::to_vec(&json).unwrap()).unwrap();
+        let order = ["John.3.1", "John.3.8", "John.5.4", "Acts.2.9"];
+        for pair in order.windows(2) {
+            assert_eq!(
+                store.neighbor(&id, pair[0], true).unwrap().unwrap().id,
+                pair[1]
+            );
+            assert_eq!(
+                store.neighbor(&id, pair[1], false).unwrap().unwrap().id,
+                pair[0]
+            );
+        }
+        assert!(store.neighbor(&id, order[0], false).unwrap().is_none());
+        assert!(store.neighbor(&id, order[3], true).unwrap().is_none());
+        assert!(store.neighbor(&id, "John.3.2", true).unwrap().is_none());
     }
 
     #[test]

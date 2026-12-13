@@ -265,7 +265,9 @@ pub fn verse_slides(reference: &str, mut text: &str) -> Vec<crate::Slide> {
                 .map_or(end, |(i, c)| i + c.len_utf8())
         });
         let (part, rest) = text.split_at(end);
-        slides.push(crate::Slide::text(format!("{part}\n\n{reference}")));
+        let mut slide = crate::Slide::text(format!("{part}\n\n{reference}"));
+        slide.label = reference.into();
+        slides.push(slide);
         text = rest;
     }
     slides
@@ -274,6 +276,31 @@ pub fn verse_slides(reference: &str, mut text: &str) -> Vec<crate::Slide> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spontaneous_bible_live_preserves_preview_and_black_and_bounds_fragments() {
+        let mut state = crate::AppSnapshot::default();
+        let preview = state
+            .add_bible_slides("Prepared".into(), verse_slides("Prepared", "Later"))
+            .unwrap();
+        state.set_blank_mode(true);
+        let text = "Árbol ".repeat(150);
+        let parts = verse_slides("Juan 3:1", &text);
+        state
+            .project_bible("Juan 3:1".into(), parts.clone())
+            .unwrap();
+        assert_eq!(state.service.len(), 1);
+        assert_eq!(state.preview.as_ref().unwrap().entry_id, preview);
+        assert_eq!(state.live_entry().unwrap().slides, parts);
+        for _ in 0..parts.len() {
+            state.step_live(1);
+        }
+        assert_eq!(state.live.as_ref().unwrap().slide_index, parts.len() - 1);
+        assert_eq!(state.blank_mode, crate::BlankMode::Black);
+        state.go_live().unwrap();
+        assert!(state.bible_live.is_none());
+        assert_eq!(state.live_entry().unwrap().id, preview);
+    }
 
     #[test]
     fn bible_projection_splits_without_truncating_or_replacing_live() {

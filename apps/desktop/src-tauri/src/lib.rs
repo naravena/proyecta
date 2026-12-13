@@ -5,19 +5,24 @@ use std::{
 };
 
 mod bible_store;
+mod capture;
+#[cfg(windows)]
+mod display_identity;
+mod displays;
 mod lan;
 mod persistence;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use capture::capture_display;
+use displays::{
+    change_displays, close_output, display_panel, open_radar, radar_jump, radar_rescue,
+};
 use lumenstage_core::{
     AlertDestination, AlertMessage, AppSnapshot, BibleModule, EntityId, PresentationTheme,
     ServiceFile, SongDraft,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{
-    webview::WebviewWindowBuilder, AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl,
-    WindowEvent,
-};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use uuid::Uuid;
 
 #[cfg(windows)]
@@ -31,6 +36,7 @@ struct AppStore {
     persistence: Mutex<persistence::DesktopPersistence>,
     assets_dir: PathBuf,
     bible_path: PathBuf,
+    reading: Mutex<Option<BibleReading>>,
     lan_server: Mutex<Option<lan::LanServer>>,
     collaboration: Mutex<proyecta_songbook_store::collaboration::Collaboration>,
     last_shared_songs: Mutex<Vec<lumenstage_core::Song>>,
@@ -307,20 +313,132 @@ fn merged_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
     Ok(snapshot)
 }
 
+fn output_snapshot(snapshot: &AppSnapshot, public: bool) -> AppSnapshot {
+    let index = snapshot.live.as_ref().and_then(|cursor| {
+        snapshot
+            .service
+            .iter()
+            .position(|entry| entry.id == cursor.entry_id)
+    });
+    let mut service = Vec::new();
+    if let Some(index) = index {
+        service.extend(snapshot.service.iter().skip(index).take(2).cloned());
+        if !public
+            && service
+                .get(1)
+                .is_none_or(|entry| entry.kind != lumenstage_core::ItemKind::Song)
+        {
+            service.extend(
+                snapshot
+                    .service
+                    .iter()
+                    .skip(index + 2)
+                    .find(|entry| entry.kind == lumenstage_core::ItemKind::Song)
+                    .cloned(),
+            );
+        }
+    }
+    let mut output = AppSnapshot {
+        version: snapshot.version,
+        theme: snapshot.theme.clone(),
+        live: snapshot.live.clone(),
+        bible_live: snapshot.bible_live.clone(),
+        blank_mode: if public {
+            snapshot.blank_mode
+        } else {
+            Default::default()
+        },
+        alert: snapshot
+            .alert
+            .clone()
+            .filter(|alert| match alert.destination {
+                AlertDestination::Both => true,
+                AlertDestination::Projector => public,
+                AlertDestination::Stage => !public,
+            }),
+        service,
+        ..Default::default()
+    };
+    if public {
+        for entry in output
+            .service
+            .iter_mut()
+            .chain(output.bible_live.iter_mut())
+        {
+            entry.notes.clear();
+            entry.chords.clear();
+            entry.key.clear();
+            entry.artist.clear();
+            entry.bpm = None;
+            entry.time_signature.clear();
+            for slide in &mut entry.slides {
+                slide.chords_body.clear();
+            }
+        }
+    }
+    output
+}
+
+fn publish_snapshot(app: &AppHandle, snapshot: &AppSnapshot) -> Result<(), String> {
+    app.emit_to(
+        tauri::EventTarget::webview_window("main"),
+        "engine-state",
+        snapshot,
+    )
+    .map_err(|error| error.to_string())?;
+    let mut projector = None;
+    let mut stage = None;
+    for (label, window) in app.webview_windows() {
+        let public = label.starts_with("projector");
+        if public || label.starts_with("stage") {
+            let frame = if public { &mut projector } else { &mut stage };
+            let frame = (
+                &*frame.get_or_insert_with(|| output_snapshot(snapshot, public)),
+                displays::output_settings(app, &label),
+            );
+            // An output may disappear between enumeration and delivery; the
+            // remaining windows must still receive the same authoritative frame.
+            let _ = window.emit_to(
+                tauri::EventTarget::webview_window(&label),
+                "output-state",
+                frame,
+            );
+        }
+    }
+    Ok(())
+}
+
 fn commit(app: &AppHandle, store: &AppStore) -> Result<AppSnapshot, String> {
     let _ = persist_snapshot(store)?;
     if let Ok(shared) = store.collaboration.lock() {
         shared.signal(proyecta_songbook_store::api::SyncSignal::Save);
     }
     let snapshot = merged_snapshot(store)?;
-    app.emit("engine-state", snapshot.clone())
-        .map_err(|error| error.to_string())?;
+    publish_snapshot(app, &snapshot)?;
     Ok(snapshot)
 }
 
 #[tauri::command]
-fn get_snapshot(store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
-    merged_snapshot(&store)
+fn get_snapshot(
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+) -> Result<AppSnapshot, String> {
+    if window.label() == "main" {
+        return merged_snapshot(&store);
+    }
+    let snapshot = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+    Ok(output_snapshot(
+        &snapshot,
+        window.label().starts_with("projector"),
+    ))
+}
+
+#[tauri::command]
+fn get_output_settings(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> (Option<displays::Profile>, bool) {
+    displays::output_settings(&app, window.label())
 }
 
 #[tauri::command]
@@ -501,6 +619,7 @@ fn create_service(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnaps
         snapshot.service_date.clear();
         snapshot.preview = None;
         snapshot.live = None;
+        snapshot.bible_live = None;
         snapshot.alert = None;
         snapshot.version = snapshot.version.saturating_add(1);
     }
@@ -634,6 +753,11 @@ enum BibleRequest {
     Delete {
         id: String,
     },
+    Neighbor {
+        id: String,
+        verse: String,
+        forward: bool,
+    },
     History,
 }
 
@@ -661,6 +785,9 @@ fn bible_query(
         BibleRequest::Delete { id } => {
             db.delete(&id)?;
             Ok(serde_json::Value::Null)
+        }
+        BibleRequest::Neighbor { id, verse, forward } => {
+            serde_json::to_value(db.neighbor(&id, &verse, forward)?)
         }
         BibleRequest::History => serde_json::to_value(db.history()?),
     };
@@ -691,12 +818,107 @@ fn add_bible_selection(
     db.remember(&translation, &title, &verses)?;
     {
         let mut state = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
-        state.add_bible_slides(title, slides)?;
         if project {
-            state.go_live()?;
+            state.project_bible(title, slides)?;
+            *store.reading.lock().map_err(|_| "Lectura bloqueada")? = None;
+        } else {
+            state.add_bible_slides(title, slides)?;
         }
     }
     commit(&app, &store)
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BibleReading {
+    entry: EntityId,
+    translation: String,
+    verse: String,
+    range: Vec<String>,
+    reference: String,
+}
+
+#[tauri::command]
+fn bible_reading(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    translation: Option<String>,
+    verses: Option<Vec<String>>,
+    delta: Option<i8>,
+    stop: Option<bool>,
+) -> Result<Option<BibleReading>, String> {
+    let mut snapshot = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+    let mut active = store.reading.lock().map_err(|_| "Lectura bloqueada")?;
+    if stop == Some(true) {
+        *active = None;
+        return Ok(None);
+    }
+    let current = active.as_ref().filter(|reading| {
+        snapshot
+            .live
+            .as_ref()
+            .is_some_and(|cursor| cursor.entry_id == reading.entry)
+    });
+    if translation.is_none() && delta.is_none() {
+        return Ok(current.cloned());
+    }
+
+    let db = bible_store::BibleStore::open(&store.bible_path)?;
+    let (translation, verse, range) = match (translation, verses, delta) {
+        (Some(translation), Some(verses), None) => {
+            db.selection(&translation, &verses)?;
+            (
+                translation,
+                verses[0].clone(),
+                if verses.len() > 1 { verses } else { Vec::new() },
+            )
+        }
+        (None, None, Some(delta @ (-1 | 1))) => {
+            let Some(current) = current else {
+                return Ok(None);
+            };
+            let next = if current.range.is_empty() {
+                db.neighbor(&current.translation, &current.verse, delta > 0)?
+                    .map(|verse| verse.id)
+            } else {
+                current
+                    .range
+                    .iter()
+                    .position(|id| id == &current.verse)
+                    .and_then(|index| index.checked_add_signed(isize::from(delta)))
+                    .and_then(|index| current.range.get(index))
+                    .cloned()
+            };
+            let Some(next) = next else {
+                return Ok(Some(current.clone()));
+            };
+            (current.translation.clone(), next, current.range.clone())
+        }
+        _ => return Err("Acción de lectura no válida".into()),
+    };
+    let (version, selected) = db.selection(&translation, std::slice::from_ref(&verse))?;
+    let item = &selected[0];
+    let reference = format!("{} {}:{} · {version}", item.book, item.chapter, item.number);
+    snapshot.project_bible(
+        reference.clone(),
+        lumenstage_core::bible::verse_slides(&reference, &item.text),
+    )?;
+    let reading = BibleReading {
+        entry: snapshot
+            .live
+            .as_ref()
+            .expect("project_bible sets the live cursor")
+            .entry_id,
+        translation,
+        verse,
+        range,
+        reference,
+    };
+    *active = Some(reading.clone());
+    drop(active);
+    drop(snapshot);
+    publish_snapshot(&app, &merged_snapshot(&store)?)?;
+    Ok(Some(reading))
 }
 
 #[tauri::command]
@@ -926,13 +1148,19 @@ fn step_live(
     app: AppHandle,
     store: State<'_, AppStore>,
     delta: isize,
+    window: tauri::WebviewWindow,
 ) -> Result<AppSnapshot, String> {
     store
         .snapshot
         .lock()
         .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
         .step_live(delta);
-    commit(&app, &store)
+    let snapshot = commit(&app, &store)?;
+    Ok(if window.label() == "main" {
+        snapshot
+    } else {
+        output_snapshot(&snapshot, true)
+    })
 }
 
 #[tauri::command]
@@ -1051,6 +1279,7 @@ fn open_service_dialog(
         snapshot.service_date = file.service_date;
         snapshot.preview = None;
         snapshot.live = None;
+        snapshot.bible_live = None;
         snapshot.alert = None;
         snapshot.version = snapshot.version.saturating_add(1);
     }
@@ -1059,53 +1288,28 @@ fn open_service_dialog(
 
 #[tauri::command]
 async fn toggle_projector(app: AppHandle) -> Result<bool, String> {
+    if let Some(open) = displays::toggle_type(&app, displays::Role::Public).await? {
+        return Ok(open);
+    }
     if let Some(window) = app.get_webview_window("projector") {
         window.close().map_err(|error| error.to_string())?;
         let _ = app.emit("projector-state", false);
         return Ok(false);
     }
-    let monitors = app
-        .available_monitors()
-        .map_err(|error| error.to_string())?;
-    let primary = app.primary_monitor().map_err(|error| error.to_string())?;
-    let monitor = monitors
-        .iter()
-        .find(|candidate| {
-            primary
-                .as_ref()
-                .is_some_and(|p| p.position() != candidate.position())
-        })
-        .or_else(|| monitors.first())
-        .ok_or_else(|| "Windows no detectó ningún monitor".to_owned())?;
-    let position = monitor.position();
-    let size = monitor.size();
-    let scale = monitor.scale_factor();
-    let has_second = primary
-        .as_ref()
-        .is_some_and(|p| p.position() != monitor.position());
-    let builder =
-        WebviewWindowBuilder::new(&app, "projector", WebviewUrl::App("index.html".into()))
-            .title("Proyecta — Proyección")
-            .decorations(false)
-            .position(position.x as f64 / scale, position.y as f64 / scale)
-            .inner_size(size.width as f64 / scale, size.height as f64 / scale)
-            .fullscreen(has_second);
-    builder.build().map_err(|error| error.to_string())?;
+    displays::legacy_projector(&app)?;
     let _ = app.emit("projector-state", true);
     Ok(true)
 }
 
 #[tauri::command]
 async fn open_stage_window(app: AppHandle) -> Result<(), String> {
-    if app.get_webview_window("stage").is_some() {
+    if displays::toggle_type(&app, displays::Role::Stage)
+        .await?
+        .is_some()
+    {
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "stage", WebviewUrl::App("index.html".into()))
-        .title("Proyecta — Escenario")
-        .inner_size(1180.0, 760.0)
-        .build()
-        .map_err(|error| error.to_string())?;
-    Ok(())
+    displays::legacy_stage(&app)
 }
 
 #[tauri::command]
@@ -1166,7 +1370,7 @@ async fn shared_action(
         };
         if changed {
             if let Ok(snapshot) = merged_snapshot(&store) {
-                let _ = app.emit("engine-state", snapshot);
+                let _ = publish_snapshot(&app, &snapshot);
             }
         }
     }
@@ -1260,9 +1464,8 @@ fn open_shared_publication(
             return Err(error);
         }
     }
-    let snapshot = get_snapshot(store)?;
-    app.emit("engine-state", snapshot.clone())
-        .map_err(|_| "No se pudo actualizar la vista")?;
+    let snapshot = merged_snapshot(&store)?;
+    publish_snapshot(&app, &snapshot)?;
     Ok(snapshot)
 }
 
@@ -1295,67 +1498,114 @@ pub fn run() {
                     .as_ref()
                     .is_some_and(|path| !Path::new(path).is_file());
             }
+            app.manage(
+                displays::Displays::open(data_dir.join("displays.json"))
+                    .map_err(std::io::Error::other)?,
+            );
             app.manage(AppStore {
                 snapshot: Mutex::new(snapshot),
                 persistence: Mutex::new(persistence),
                 assets_dir,
                 bible_path: data_dir.join("bible.sqlite3"),
+                reading: Mutex::new(None),
                 lan_server: Mutex::new(None),
                 collaboration: Mutex::new(
                     proyecta_songbook_store::collaboration::Collaboration::new(data_dir.clone()),
                 ),
                 last_shared_songs: Mutex::new(Vec::new()),
             });
+            displays::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, WindowEvent::CloseRequested { .. }) {
-                window.app_handle().exit(0);
+            if matches!(event, WindowEvent::CloseRequested { .. }) {
+                if window.label() == "main" {
+                    window.app_handle().exit(0);
+                } else {
+                    displays::mark_closed(window.app_handle(), window.label());
+                }
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            shared_action,
-            open_shared_publication,
-            get_snapshot,
-            get_installed_fonts,
-            split_lyrics,
-            save_song,
-            add_demo_song,
-            delete_song,
-            create_service,
-            add_song_to_service,
-            add_custom_text,
-            add_image_to_service,
-            set_service_background,
-            clear_service_background,
-            add_media_to_service,
-            import_bible_module,
-            bible_query,
-            add_bible_selection,
-            import_songbook_json,
-            add_bible_passage,
-            set_slide_background,
-            clear_slide_background,
-            update_service_metadata,
-            update_presentation_theme,
-            move_service_entry,
-            remove_service_entry,
-            update_service_notes,
-            select_preview,
-            project_slide,
-            go_live,
-            step_live,
-            set_blank,
-            send_alert,
-            clear_alert,
-            save_service_as,
-            open_service_dialog,
-            toggle_projector,
-            open_stage_window,
-            start_lan,
-            stop_lan,
-            get_lan_status
-        ])
+        .invoke_handler({
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                shared_action,
+                open_shared_publication,
+                get_snapshot,
+                display_panel,
+                change_displays,
+                open_radar,
+                capture_display,
+                radar_jump,
+                radar_rescue,
+                close_output,
+                get_output_settings,
+                get_installed_fonts,
+                split_lyrics,
+                save_song,
+                add_demo_song,
+                delete_song,
+                create_service,
+                add_song_to_service,
+                add_custom_text,
+                add_image_to_service,
+                set_service_background,
+                clear_service_background,
+                add_media_to_service,
+                import_bible_module,
+                bible_query,
+                add_bible_selection,
+                bible_reading,
+                import_songbook_json,
+                add_bible_passage,
+                set_slide_background,
+                clear_slide_background,
+                update_service_metadata,
+                update_presentation_theme,
+                move_service_entry,
+                remove_service_entry,
+                update_service_notes,
+                select_preview,
+                project_slide,
+                go_live,
+                step_live,
+                set_blank,
+                send_alert,
+                clear_alert,
+                save_service_as,
+                open_service_dialog,
+                toggle_projector,
+                open_stage_window,
+                start_lan,
+                stop_lan,
+                get_lan_status
+            ];
+            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+                let label = invoke.message.webview_ref().label();
+                let command = invoke.message.command();
+                let public = label.starts_with("projector");
+                let output = public || label.starts_with("stage");
+                let allowed = label == "main"
+                    || (output
+                        && matches!(
+                            command,
+                            "get_snapshot" | "get_output_settings" | "close_output"
+                        ))
+                    || (public && command == "step_live")
+                    || (label == "radar"
+                        && matches!(
+                            command,
+                            "display_panel" | "capture_display" | "radar_jump" | "radar_rescue"
+                        ));
+                if allowed {
+                    handler(invoke)
+                } else {
+                    invoke
+                        .resolver
+                        .reject("La salida no tiene acceso a esta operación");
+                    true
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("No se pudo iniciar Proyecta");
     app.run(|handle, event| {
@@ -1374,6 +1624,39 @@ pub fn run() {
 mod tests {
     use super::*;
     use lumenstage_core::{ItemKind, ServiceEntry, Slide};
+
+    #[test]
+    fn public_snapshot_never_serializes_stage_fields_and_stage_ignores_global_black() {
+        let mut state = AppSnapshot::default();
+        state
+            .add_bible_slides("Texto".into(), vec![Slide::text("Letra pública")])
+            .unwrap();
+        state.service[0].notes = "NOTA_PRIVADA".into();
+        state.service[0].key = "TONO_PRIVADO".into();
+        state.service[0].slides[0].chords_body = "ACORDES_PRIVADOS".into();
+        state.go_live().unwrap();
+        state.set_blank_mode(true);
+        state.alert = Some(AlertMessage {
+            id: Uuid::new_v4(),
+            text: "AVISO_PRIVADO".into(),
+            destination: AlertDestination::Stage,
+        });
+        let public = output_snapshot(&state, true);
+        let stage = output_snapshot(&state, false);
+        assert_eq!(
+            public.live.as_ref().unwrap().entry_id,
+            stage.live.as_ref().unwrap().entry_id
+        );
+        assert_eq!(public.blank_mode, lumenstage_core::BlankMode::Black);
+        assert_eq!(stage.blank_mode, lumenstage_core::BlankMode::None);
+        assert!(serde_json::to_string(&public)
+            .unwrap()
+            .contains("Letra pública"));
+        assert!(!serde_json::to_string(&public).unwrap().contains("PRIVAD"));
+        assert!(serde_json::to_string(&stage)
+            .unwrap()
+            .contains("AVISO_PRIVADO"));
+    }
 
     #[test]
     fn service_images_are_embedded_on_export_and_materialized_on_open() {

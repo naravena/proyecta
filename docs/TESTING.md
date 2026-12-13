@@ -49,4 +49,6 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 Get-ChildItem -LiteralPath $env:PROYECTA_TEST_ARTIFACTS_DIR
 ```
 
-Antes de entregar, conservar el SHA, la versión del runtime (`pwsh -File .github/scripts/ensure-webview2.ps1`) y el JUnit con tres casos correctos, cero fallos y cero omisiones. Los datos y el perfil son temporales; los diagnósticos de un fallo no autorizan distribución. Segundo monitor, LAN y multimedia siguen siendo controles físicos separados.
+Antes de entregar, conservar el SHA, la versión del runtime (`pwsh -File .github/scripts/ensure-webview2.ps1`) y el JUnit con cinco casos correctos, cero fallos y cero omisiones. Los datos y el perfil son temporales; los diagnósticos de un fallo no autorizan distribución. Segundo monitor, LAN y multimedia siguen siendo controles físicos separados.
+
+Para topologías físicas, el rescate global y las mediciones de captura y directo, sigue [Desktop: salidas, radar y Biblia](DESKTOP-DISPLAYS.md#evidencia-local-y-aceptación-física-pendiente).

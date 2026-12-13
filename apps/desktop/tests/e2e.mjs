@@ -2,6 +2,7 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -204,6 +205,47 @@ async function createSongAndAddTwice(operator, title, lyrics) {
   await operator.locator('.service-card').nth(1).waitFor();
 }
 
+const require = createRequire(import.meta.url);
+
+/**
+ * Seed only the isolated test database after the normal Rust initialization.
+ * @param {import('playwright').Page} page
+ * @param {string} command
+ * @param {Record<string, unknown>} [args]
+ */
+function desktopInvoke(page, command, args = {}) {
+  return page.evaluate(({ command, args }) => {
+    const tauri = Reflect.get(window, "__TAURI__");
+    return tauri.core.invoke(command, args);
+  }, { command, args });
+}
+
+/** @param {string} dataDir */
+function seedBible(dataDir) {
+  const { Database } = require('bun:sqlite');
+  const db = new Database(join(dataDir, 'bible.sqlite3'), { create: false });
+  try {
+    db.transaction(() => {
+      db.run('INSERT INTO translations VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+        'synthetic', 'Ficticia', 'Edición sintética', 'es', '', '', '',
+        JSON.stringify({books:2, chapters:3, verses:5, missingChapters:['John.4'], verseGaps:[]}),
+      ]);
+      db.run('INSERT INTO translations VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+        'alternate', 'Alterna', 'Edición alterna', 'es', '', '', '',
+        JSON.stringify({books:1, chapters:1, verses:1, missingChapters:[], verseGaps:[]}),
+      ]);
+      db.run("INSERT INTO books VALUES ('synthetic','John','Juan',0), ('synthetic','Acts','Hechos',1), ('alternate','John','Juan',0)");
+      const insert = db.prepare('INSERT INTO verses VALUES (?,?,?,?,?,?)');
+      insert.run('synthetic','John',3,1,'John.3.1','Primero');
+      insert.run('synthetic','John',3,3,'John.3.3','Palabra de prueba '.repeat(60));
+      insert.run('synthetic','John',3,7,'John.3.7','Tercero');
+      insert.run('synthetic','John',5,4,'John.5.4','Capítulo posterior');
+      insert.run('synthetic','Acts',2,9,'Acts.2.9','Libro posterior');
+      insert.run('alternate','John',3,1,'John.3.1','Vista previa distinta');
+    })();
+  } finally { db.close(); }
+}
+
 await runSuite('Proyecta Desktop E2E Windows', [
   {
     name: 'Crear canción, añadirla dos veces al servicio, persistir y reabrir tras reinicio real',
@@ -318,6 +360,95 @@ await runSuite('Proyecta Desktop E2E Windows', [
         const projectorText = (await projector.locator('.projector-view').textContent()) || '';
         assert(!projectorText.includes('Nota secreta de ensayo'));
         assert(!projectorText.includes('Repetir el puente'));
+        const payload = JSON.stringify(await desktopInvoke(projector, 'get_snapshot'));
+        assert(!payload.includes('Nota secreta de ensayo'));
+        assert(!payload.includes('Repetir el puente'));
+        await assert.rejects(() => desktopInvoke(projector, 'get_lan_status'));
+      }),
+  },
+  {
+    name: 'Biblia: vista previa, doble clic, rangos, fragmentos y lectura aislada en WebView2',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        const {operator} = await startApp();
+        await desktopInvoke(operator, 'bible_query', {request:{action:'editions'}});
+        seedBible(dataDir);
+        await operator.locator('[data-action="tab-bible"]').click();
+        await operator.locator('#bible-edition').selectOption('synthetic');
+        const verse = (/** @type {string} */ id) => operator.locator(`[data-verse="${id}"]`);
+        const first = verse('John.3.1');
+        const second = verse('John.3.3');
+        const last = verse('John.3.7');
+        const live = operator.locator('.bible-navigation [role="status"]');
+        const snapshot = () => desktopInvoke(operator, 'get_snapshot');
+        await first.click();
+        await last.click({modifiers:['Shift']});
+        assert.equal(await operator.locator('[data-verse][aria-pressed="true"]').count(), 3);
+        await second.click({modifiers:['Control']});
+        assert.equal(await operator.locator('[data-verse][aria-pressed="true"]').count(), 2);
+        assert.equal((await snapshot()).live, null);
+
+        await second.dblclick();
+        await second.and(operator.locator('.is-projected')).waitFor();
+        assert.match((await live.textContent()) || '', /Juan 3:3/);
+        const firstFragment = (await snapshot()).live;
+        await operator.locator('.bible-navigation [data-action="next-live"]').click();
+        assert.equal((await snapshot()).live.slideIndex, firstFragment.slideIndex + 1);
+        await operator.locator('#bible-text').fill('sin buscar todavía');
+        await operator.keyboard.press('ArrowRight');
+        assert.equal((await snapshot()).live.slideIndex, firstFragment.slideIndex + 1);
+        assert.equal(await operator.locator('#bible-text').inputValue(), 'sin buscar todavía');
+        await operator.locator('#bible-text').fill('');
+
+        await first.click();
+        await second.click({modifiers:['Shift']});
+        await operator.locator('[data-action="bible-read"]').click();
+        await live.filter({hasText:'Juan 3:1'}).waitFor();
+        await operator.locator('[data-action="bible-next"]').click();
+        await live.filter({hasText:'Juan 3:3'}).waitFor();
+        await operator.locator('[data-action="bible-next"]').click();
+        assert.match((await live.textContent()) || '', /Juan 3:3/);
+
+        await last.click();
+        await operator.locator('[data-action="bible-read"]').click();
+        await live.filter({hasText:'Juan 3:7'}).waitFor();
+        await operator.locator('[data-action="bible-next"]').click();
+        await live.filter({hasText:'Juan 5:4'}).waitFor();
+        await operator.locator('[data-action="bible-next"]').click();
+        await live.filter({hasText:'Hechos 2:9'}).waitFor();
+        await operator.locator('#bible-edition').selectOption('alternate');
+        await verse('John.3.1').click();
+        assert.match((await live.textContent()) || '', /Hechos 2:9/);
+        await operator.keyboard.press('Enter');
+        await live.filter({hasText:'Juan 3:1 · Alterna'}).waitFor();
+        assert.equal((await snapshot()).service.length, 0);
+      }),
+  },
+  {
+    name: 'Pantallas: configuración y radar flotante nativos sin iniciar captura',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ startApp }) => {
+        const {operator, browser} = await startApp();
+        await operator.locator('[data-action="display-manager"]').click();
+        const panel = operator.locator('.screen-panel');
+        const monitor = panel.locator('[data-monitor]').first();
+        await monitor.click();
+        assert.equal(await monitor.getAttribute('aria-pressed'), 'true');
+        await panel.locator('[data-mode="radar"]').click();
+        await panel.locator('.screen-mode').filter({hasText:'Radar de cursor'}).waitFor();
+        assert.equal(await panel.locator('img').count(), 0);
+
+        const context = browser.contexts()[0];
+        const opened = context.waitForEvent('page');
+        await panel.locator('[data-screen="float"]').click();
+        const radar = await opened;
+        await radar.locator('#floating-radar [data-monitor]').first().waitFor();
+        assert.equal(await radar.locator('[data-mode="radar"]').getAttribute('aria-pressed'), 'true');
+        assert.equal(await radar.locator('img').count(), 0);
+        await assert.rejects(() => desktopInvoke(radar, 'get_snapshot'));
+        await radar.close();
+        await panel.locator('[data-screen="close"]').click();
+        assert.equal(await panel.count(), 0);
       }),
   },
 ], {

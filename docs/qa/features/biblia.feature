@@ -40,3 +40,27 @@ Característica: Biblia
     Dado un archivo local autorizado que no se incluye en el repositorio
     Cuando se importa dos veces el mismo archivo y se consultan Salmos 1 y 2
     Entonces la importación es idempotente, se detectan las ausencias esperadas y la búsqueda distingue el capítulo indexado del ausente
+
+  @QA-BIB-006 @P0 @integración @automatizada
+  Escenario: Avanzar por los versículos existentes de una edición incompleta
+    # Entorno: Windows; SQLite local en memoria con una edición sintética
+    # Prueba: apps/desktop/src-tauri/src/bible_store.rs :: bible_order_crosses_gaps_chapters_and_books_without_renumbering
+    Dada una edición con versículos, capítulos y libros ausentes
+    Cuando se navega en ambos sentidos por el orden de la edición
+    Entonces solo se devuelven identificadores existentes y se respetan los límites sin renumerar
+
+  @QA-BIB-007 @P0 @componente @automatizada
+  Escenario: Proyectar un pasaje espontáneo sin modificar el servicio ni la pantalla negra
+    # Entorno: núcleo Rust; sin ventanas ni base externa
+    # Prueba: crates/core-engine/src/bible.rs :: spontaneous_bible_live_preserves_preview_and_black_and_bounds_fragments
+    Dado un servicio con vista previa y pantalla pública negra
+    Cuando se proyecta un versículo largo y se recorren sus fragmentos
+    Entonces se conserva la vista previa y el negro y no se avanza a otra entrada del servicio
+
+  @QA-BIB-008 @P0 @sistema @automatizada
+  Escenario: Operar selección y lectura bíblica en una ventana nativa
+    # Entorno: Windows interactivo, CDP y WebView2; base local sintética aislada
+    # Prueba: apps/desktop/tests/e2e.mjs :: Biblia: vista previa, doble clic, rangos, fragmentos y lectura aislada en WebView2
+    Dadas dos traducciones sintéticas con un versículo largo y huecos
+    Cuando se selecciona con clic y modificadores, se proyecta con doble clic o Enter y se inicia la lectura
+    Entonces se distinguen selección, fragmentos y versículos, y el texto en edición o la otra traducción no alteran el directo

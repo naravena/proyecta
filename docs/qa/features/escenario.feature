@@ -48,3 +48,11 @@ Característica: Escenario
     Dado un Desktop y otro dispositivo conectados a una LAN aislada
     Cuando se enlazan mando y escenario, se proyecta y se envía un aviso privado
     Entonces se mantiene el directo offline y el mando público no recibe la nota ni el aviso privado
+
+  @QA-ESC-007 @P0 @componente @automatizada
+  Escenario: Emitir estados públicos sin campos privados y conservar escenario durante el negro global
+    # Entorno: serialización de payload del adaptador Desktop; Rust local
+    # Prueba: apps/desktop/src-tauri/src/lib.rs :: public_snapshot_never_serializes_stage_fields_and_stage_ignores_global_black
+    Dado el mismo directo con notas, tono, acordes y un aviso privado
+    Cuando se enciende la pantalla negra pública
+    Entonces público y escenario comparten el cursor, solo público queda negro y su payload no contiene campos privados

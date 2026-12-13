@@ -29,3 +29,4 @@ Comprobaciones automatizadas de infraestructura, contratos y adaptadores que no 
 | QA-TEC-023 | Resultado, ciclo de vida y diagnósticos del runner | `apps/ensayo/tests/runner.test.mjs :: runner exit and JUnit: mixed` | componente · verificación de tooling local |
 | QA-TEC-024 | Resultado, ciclo de vida y diagnósticos del runner | `apps/ensayo/tests/runner.test.mjs :: runner exit and JUnit: hooks` | componente · verificación de tooling local |
 | QA-TEC-025 | Servidor de pruebas responde 404 a rutas y parámetros no autorizados | `apps/ensayo/tests/smoke.mjs :: Servidor estático, tema persistente y diseño responsive (200% texto / 48px)` | integración · Playwright contra servidor estático local; comprobación dentro de un caso funcional |
+| QA-TEC-026 | La recuperación por hardware exige EDID válido con material de serie | `apps/desktop/src-tauri/src/display_identity.rs :: edid_requires_valid_unique_serial_material` | componente · Windows; EDID sintético |

@@ -250,6 +250,8 @@ pub struct AppSnapshot {
     pub bible_modules: Vec<BibleModule>,
     pub preview: Option<Cursor>,
     pub live: Option<Cursor>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub bible_live: Option<ServiceEntry>,
     pub blank_mode: BlankMode,
     pub alert: Option<AlertMessage>,
 }
@@ -777,16 +779,23 @@ impl AppSnapshot {
         self.add_bible_slides(title, slides)
     }
 
-    pub fn add_bible_slides(
-        &mut self,
-        title: String,
-        slides: Vec<Slide>,
-    ) -> Result<EntityId, String> {
+    pub fn project_bible(&mut self, title: String, slides: Vec<Slide>) -> Result<(), String> {
+        let entry = Self::bible_entry(title, slides)?;
+        self.live = Some(Cursor {
+            entry_id: entry.id,
+            slide_index: 0,
+        });
+        self.bible_live = Some(entry);
+        self.bump_version();
+        Ok(())
+    }
+
+    fn bible_entry(title: String, slides: Vec<Slide>) -> Result<ServiceEntry, String> {
         if slides.is_empty() {
             return Err("Selecciona al menos un versículo".into());
         }
         let id = Uuid::new_v4();
-        self.service.push(ServiceEntry {
+        Ok(ServiceEntry {
             id,
             source_id: None,
             kind: ItemKind::Bible,
@@ -801,7 +810,17 @@ impl AppSnapshot {
             key: String::new(),
             bpm: None,
             time_signature: String::new(),
-        });
+        })
+    }
+
+    pub fn add_bible_slides(
+        &mut self,
+        title: String,
+        slides: Vec<Slide>,
+    ) -> Result<EntityId, String> {
+        let entry = Self::bible_entry(title, slides)?;
+        let id = entry.id;
+        self.service.push(entry);
         self.preview = Some(Cursor {
             entry_id: id,
             slide_index: 0,
@@ -936,6 +955,7 @@ impl AppSnapshot {
         let previous_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
         self.preview = Some(target.clone());
         self.live = Some(target);
+        self.bible_live = None;
         if previous_entry != Some(entry_id) {
             self.record_song_projection(entry_id);
         }
@@ -951,6 +971,7 @@ impl AppSnapshot {
         }
         let previous_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
         self.live = target;
+        self.bible_live = None;
         let current_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
         if previous_entry != current_entry {
             if let Some(entry_id) = current_entry {
@@ -1003,6 +1024,22 @@ impl AppSnapshot {
             self.bump_version();
             return;
         };
+        if let Some(entry) = self
+            .bible_live
+            .as_ref()
+            .filter(|entry| entry.id == cursor.entry_id)
+        {
+            if let Some(index) = cursor
+                .slide_index
+                .checked_add_signed(delta)
+                .filter(|index| *index < entry.slides.len())
+            {
+                cursor.slide_index = index;
+                self.live = Some(cursor);
+                self.bump_version();
+            }
+            return;
+        }
         let Some(entry_index) = self
             .service
             .iter()
@@ -1040,6 +1077,13 @@ impl AppSnapshot {
 
     pub fn live_entry(&self) -> Option<&ServiceEntry> {
         let cursor = self.live.as_ref()?;
+        if let Some(entry) = self
+            .bible_live
+            .as_ref()
+            .filter(|entry| entry.id == cursor.entry_id)
+        {
+            return Some(entry);
+        }
         self.service
             .iter()
             .find(|entry| entry.id == cursor.entry_id)

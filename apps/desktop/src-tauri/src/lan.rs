@@ -455,7 +455,7 @@ fn apply_action(app: &AppHandle, action: RemoteAction) -> Result<AppSnapshot, St
             }
         }
     }
-    commit(app, &store).map_err(|error| error.to_string())
+    commit(app, &store).map(|state| state_for_role(state, false))
 }
 
 fn json_response<T: Serialize>(status: u16, body: &T) -> (u16, &'static str, Vec<u8>) {

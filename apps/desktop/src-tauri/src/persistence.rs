@@ -51,6 +51,15 @@ impl DesktopPersistence {
     pub(super) fn save(&mut self, snapshot: &AppSnapshot) -> Result<(), String> {
         let mut production = snapshot.clone();
         production.songs.clear();
+        if let Some(entry) = production.bible_live.take() {
+            if production
+                .live
+                .as_ref()
+                .is_some_and(|cursor| cursor.entry_id == entry.id)
+            {
+                production.live = None;
+            }
+        }
         let mut document = serde_json::to_value(&production).map_err(|error| error.to_string())?;
         if let Some(publication) = &self.publication {
             document["sharedPublication"] = publication.clone();

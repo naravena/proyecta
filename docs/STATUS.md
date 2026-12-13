@@ -655,3 +655,12 @@ Commit de esta subfase: identificable por `docs(f0): record baseline and APK sig
   - Workflow Android firmado (`candidate-android.yml`, `versionCode 2002`)
     despachado en GitHub Actions sobre `main` (`release-candidate`). La
     aceptación final queda condicionada a las pruebas físicas en los tres clientes.
+
+
+## 2026-12-13 — Desktop: multipantalla, radar y navegación bíblica
+
+- Base actualizada: `f585f0f` en `main`. Salidas nativas por pantalla, perfiles persistidos, mapa sobre coordenadas físicas, rescate y estados de salida independientes. Los estados de público y escenario se derivan del mismo cursor Rust; público no recibe notas ni avisos privados.
+- Captura y radar locales con Win32/Tauri. La utilidad externa se localizó sin licencia de reutilización: no se incorporó su código. Se verificó un BMP válido y decodificado por WebView2 a tres resoluciones en una sesión de un solo monitor, sin guardar imágenes.
+- Lectura bíblica espontánea y navegación offline sobre SQLite, con separación de preview, directo y fragmentos. Se conservaron las entradas bíblicas preparadas y el flujo de LAN.
+- Validación: 38 pruebas Cargo de núcleo y Desktop correctas (una auditoría OSIS del propietario ignorada por diseño), cinco casos nativos WebView2 correctos, Bun `test:quick`, Clippy estricto y formato del workspace, y catálogo Gherkin correctos.
+- Falta aceptación física de topologías múltiples, duplicación, DPI mixto, HDMI y suspensión; falta medir CPU, memoria y cadencia del directo en esas topologías. El procedimiento está en [Desktop: salidas, radar y Biblia](DESKTOP-DISPLAYS.md). No se generaron instaladores ni se modificó producción.

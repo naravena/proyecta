@@ -17,3 +17,5 @@ python .github/scripts/check_qa.py
 ```
 
 Las fichas manuales y pendientes se apoyan en [pruebas mínimas](../MINIMUM-TESTS.md) y [aceptación](../STAGING.md). La [estrategia QA](../TESTING.md) especifica los comandos y el control interactivo previo a distribuir Desktop.
+
+Para la monitorización y las salidas gestionadas, consulta las [pruebas físicas de Windows 11](../DESKTOP-DISPLAYS.md#evidencia-local-y-aceptación-física-pendiente).

@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Core permissions for the operator, projector and stage windows",
-  "windows": ["main", "projector", "stage"],
+  "windows": ["main", "projector", "projector-*", "stage", "stage-*", "radar"],
   "permissions": ["core:default"]
 }
