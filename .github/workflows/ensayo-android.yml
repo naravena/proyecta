@@ -47,7 +47,7 @@ jobs:
         run: bun run test:clients
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: ensayo-ui-test-results

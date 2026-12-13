@@ -41,7 +41,7 @@ jobs:
           $files = Get-ChildItem target/release/bundle -Recurse -File | Where-Object { $_.Extension -in '.exe','.msi' }
           if (!$files) { throw 'No installers' }
           $files | ForEach-Object { "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content target/release/bundle/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: desktop-candidate-${{ github.sha }}
           path: |

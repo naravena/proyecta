@@ -25,7 +25,7 @@ jobs:
       - run: bun run test:tools
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: data-contracts-test-results
@@ -51,7 +51,7 @@ jobs:
       - run: bun run --cwd apps/api test --concurrent --max-concurrency 2
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: api-worker-test-results-${{ matrix.os }}

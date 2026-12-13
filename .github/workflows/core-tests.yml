@@ -72,7 +72,7 @@ jobs:
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/desktop-test-results
         run: "& $env:PROYECTA_GSUDO_EXE --integrity Medium bun run test:desktop"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() && needs.scope.outputs.desktop == 'true' }}
         with:
           name: desktop-test-results

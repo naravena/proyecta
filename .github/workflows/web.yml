@@ -55,7 +55,7 @@ jobs:
       - run: bun run test:pwa
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: web-test-results
@@ -67,7 +67,7 @@ jobs:
         run: |
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C apps/ensayo/web . | gzip -n > ensayo-web.tar.gz
           sha256sum ensayo-web.tar.gz > SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: inputs.candidate
         with:
           name: pwa-candidate-${{ github.sha }}
