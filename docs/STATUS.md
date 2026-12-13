@@ -3,6 +3,11 @@
 Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
 
 
+## Website oficial
+
+- Landing responsive y portal Pages independiente en [apps/website](../apps/website/README.md). Fuentes de GitHub fijadas por commit para documentación; JUnit original e historial de snapshots sin repetir suites.
+- Verificación de TypeScript, Bun, Chromium en tres tamaños, compilación local de Pages Functions, catálogo QA y selección CI. Producción sin modificar: siguiente acción, configurar el entorno aislado de Pages y validar las fuentes reales con credenciales de solo lectura antes de publicar.
+
 ## Registros históricos (no representan el estado actual)
 
 F0 validada (Windows, dominio/UI y Android sin firma). F0.1 validada en `4b35087`. F1 validada en consumidores nativos, con evaluación WASM bloqueada documentada. Hilo 2: arquitectura 1.1 ratificada; F2 validada localmente y en CI; F3 implementada y validada localmente y en CI Linux/Windows/workerd. No desplegado. Firma original APK pendiente exclusivamente para distribución, no bloquea compilación Android sin firma. No se toca Turso.

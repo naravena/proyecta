@@ -10,6 +10,10 @@ class Validation(unittest.TestCase):
     def test_real_push_and_pr_diffs_select_transitive_consumers(self):
         cases = {
             'docs/STATUS.md': (),
+            'apps/website/src/server.ts': (),
+            '.github/workflows/website.yml': (),
+            '.github/workflows/website-publish.yml': (),
+            '.github/workflows/website-snapshot.yml': (),
             'contracts/openapi.yaml': ('native', 'desktop', 'ensayo', 'sync', 'web', 'api', 'full'),
             'apps/shared-web/collaboration.js': ('desktop', 'ensayo', 'web'),
             'apps/api/src/sync.ts': ('ensayo', 'web', 'api'),

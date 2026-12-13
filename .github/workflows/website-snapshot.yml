@@ -1,0 +1,41 @@
+name: Website QA snapshot
+on:
+  workflow_run:
+    workflows:
+      - Core tests
+      - Data and API validation (no deploy)
+      - Ensayo web
+      - Ensayo validation (no APK distribution)
+      - Website validation
+    branches: [main]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  snapshot:
+    if: github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/website
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run snapshot "$RUN_ID" "$RUN_ATTEMPT"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: qa-snapshot-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          path: apps/website/website-snapshot.json
+          retention-days: 90
+          overwrite: true

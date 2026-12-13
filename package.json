@@ -3,7 +3,9 @@
   "private": true,
   "packageManager": "bun@1.4.5",
   "workspaces": [
-    "apps/*",
+    "apps/api",
+    "apps/desktop",
+    "apps/ensayo",
     "tools/turso"
   ],
   "scripts": {

@@ -1,0 +1,50 @@
+# language: es
+Característica: Portal web de Proyecta
+
+  @QA-WEB-101 @P0 @integracion @automatizada
+  Escenario: El portal no consulta fuentes privadas sin sesión
+    # Entorno: Bun; handler de Pages y GitHub sintético
+    # Prueba: apps/website/tests/website.test.ts :: Bloquea páginas y URLs privadas antes de consultar GitHub
+    Dada una petición sin sesión válida
+    Cuando se abre directamente una página, informe o evidencia privada
+    Entonces el servidor deniega el acceso antes de consultar GitHub
+
+  @QA-WEB-102 @P0 @integracion @automatizada
+  Escenario: Validar el acceso de un único administrador
+    # Entorno: Bun; Web Crypto y peticiones HTTP sintéticas
+    # Prueba: apps/website/tests/website.test.ts :: Valida credenciales, caducidad, cierre y límite de intentos en servidor
+    Dada una configuración administrativa sintética
+    Cuando se inicia o cierra sesión o se repiten intentos fallidos
+    Entonces el servidor emite y elimina la cookie segura, rechaza orígenes ajenos y permite solo intentos acotados
+
+  @QA-WEB-103 @P0 @integracion @automatizada
+  Escenario: Actualizar contenido al consultar el commit integrado
+    # Entorno: Bun; dos revisiones GitHub sintéticas
+    # Prueba: apps/website/tests/website.test.ts :: Consulta Markdown y Gherkin del commit integrado sin incluirlos en el área pública
+    Dada una fuente GitHub con documentación, catálogo y releases
+    Cuando el portal consulta un commit posterior
+    Entonces muestra la revisión nueva y en novedades solo aparecen los datos publicables
+
+  @QA-WEB-104 @P0 @integracion @automatizada
+  Escenario: Exportar informes sin ofrecer evidencias no autorizadas
+    # Entorno: Bun; GitHub sintético, ZIP y JUnit
+    # Prueba: apps/website/tests/website.test.ts :: Conserva estados JUnit y exporta solo el artefacto autorizado
+    Dado un JUnit con resultados correctos, fallidos, omitidos y errores
+    Cuando el administrador exporta el informe
+    Entonces se conservan resultados y duraciones y se deniegan descargas no autorizadas
+
+  @QA-WEB-105 @P1 @integracion @automatizada
+  Escenario: Generar un snapshot compacto al terminar CI
+    # Entorno: Bun; metadatos Actions y JUnit sintéticos
+    # Prueba: apps/website/tests/website.test.ts :: Genera snapshot compacto atribuible sin duplicar diagnósticos
+    Dada una ejecución CI terminada con commit, entorno y artefactos
+    Cuando se resumen los resultados existentes
+    Entonces se conserva la atribución de cada informe sin copiar diagnósticos
+
+  @QA-WEB-106 @P0 @componente @automatizada
+  Escenario: Renderizar Markdown y analizar informes sin interpretar contenido activo
+    # Entorno: Bun; Markdown y JUnit sintéticos
+    # Prueba: apps/website/tests/website.test.ts :: Sanea Markdown y conserva anclas, pasos y enlaces a código
+    Dado un documento con enlaces y marcado no confiable
+    Cuando se prepara la vista privada y se analiza JUnit
+    Entonces se eliminan el contenido activo y los esquemas no permitidos y se conservan las anclas

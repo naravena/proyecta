@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (124):** automatizada: 115, parcial: 2, manual: 4, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (130):** automatizada: 121, parcial: 2, manual: 4, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -132,3 +132,9 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-SIN-014 | [Lote atómico y replay autorizado antes de responder](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd sync: transactional batches, concurrent replay, lost responses and authorization before replay`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-SIN-015 | [Cursor de sincronización ligado al alcance](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd sync: consistent snapshot, cursor scope isolation, tampering and newly granted visibility`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-SIN-016 | [Snapshot paginado sin mezclar versiones](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd sync: page watermark rejects mixed snapshots, no proposal data crosses bands`](../../apps/api/tests/runtime.test.mjs) | automatizada |
+| QA-WEB-101 | [El portal no consulta fuentes privadas sin sesión](features/website.feature) | P0 | integracion | [`Bloquea páginas y URLs privadas antes de consultar GitHub`](../../apps/website/tests/website.test.ts) | automatizada |
+| QA-WEB-102 | [Validar el acceso de un único administrador](features/website.feature) | P0 | integracion | [`Valida credenciales, caducidad, cierre y límite de intentos en servidor`](../../apps/website/tests/website.test.ts) | automatizada |
+| QA-WEB-103 | [Actualizar contenido al consultar el commit integrado](features/website.feature) | P0 | integracion | [`Consulta Markdown y Gherkin del commit integrado sin incluirlos en el área pública`](../../apps/website/tests/website.test.ts) | automatizada |
+| QA-WEB-104 | [Exportar informes sin ofrecer evidencias no autorizadas](features/website.feature) | P0 | integracion | [`Conserva estados JUnit y exporta solo el artefacto autorizado`](../../apps/website/tests/website.test.ts) | automatizada |
+| QA-WEB-105 | [Generar un snapshot compacto al terminar CI](features/website.feature) | P1 | integracion | [`Genera snapshot compacto atribuible sin duplicar diagnósticos`](../../apps/website/tests/website.test.ts) | automatizada |
+| QA-WEB-106 | [Renderizar Markdown y analizar informes sin interpretar contenido activo](features/website.feature) | P0 | componente | [`Sanea Markdown y conserva anclas, pasos y enlaces a código`](../../apps/website/tests/website.test.ts) | automatizada |

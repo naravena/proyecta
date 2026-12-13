@@ -1,0 +1,54 @@
+name: Website validation
+on:
+  push:
+    branches: [main]
+    paths: ['apps/website/**', '.github/workflows/website*.yml']
+  pull_request:
+    paths: ['apps/website/**', '.github/workflows/website*.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/website
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Gitleaks
+        run: |
+          version=8.30.1
+          work="$(mktemp -d)"
+          cd "$work"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v$version"
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/gitleaks_${version}_checksums.txt"
+          sha256sum --ignore-missing --check "gitleaks_${version}_checksums.txt"
+          tar -xzf "$archive" gitleaks
+          "$work/gitleaks" dir --redact --no-banner "$GITHUB_WORKSPACE/apps/website"
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun src/check-public.ts
+      - name: Bun tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/website-test-results"
+          bun test --reporter=junit --reporter-outfile="$RUNNER_TEMP/website-test-results/bun.xml"
+      - run: bunx playwright install --with-deps chromium
+      - run: bun tests/browser.mjs
+      - run: bunx wrangler pages functions build --outfile="$RUNNER_TEMP/website-worker.js"
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: website-test-results
+          path: ${{ runner.temp }}/website-test-results
+          retention-days: 14

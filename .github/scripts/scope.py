@@ -11,6 +11,11 @@ DOCS = ('AGENTS.md', 'README.md', '.gitattributes', '.gitignore', '.graphifyigno
 def classify(paths, full=False, package_android=False):
     selected = set()
     for path in paths:
+        if path.startswith('apps/website/') or path in (
+            '.github/workflows/website.yml', '.github/workflows/website-publish.yml',
+            '.github/workflows/website-snapshot.yml',
+        ):
+            continue
         if path.startswith('docs/') or path in DOCS or path.endswith('/AGENTS.md'):
             continue
         if path.startswith(('contracts/', '.github/')) or path in ('Cargo.toml', 'Cargo.lock', 'package.json', 'bun.lock'):
