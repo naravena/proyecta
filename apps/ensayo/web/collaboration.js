@@ -69,8 +69,15 @@ export async function openCollaboration(invoke, openPublication, onChange) {
   heading.textContent = "Biblioteca compartida";
   const message = document.createElement("p");
   message.setAttribute("role", "status");
+  const alert = document.createElement("p");
+  alert.className = "shared-error";
+  alert.setAttribute("role", "alert");
+  alert.tabIndex = -1;
+  const showError = (error) => {
+    alert.textContent = error instanceof Error ? error.message : String(error);
+  };
   const body = document.createElement("div");
-  dialog.append(heading, message, body);
+  dialog.append(heading, message, alert, body);
   document.body.append(dialog);
   dialog.addEventListener("close", () => {
     onChange?.().catch(() => {});
@@ -91,12 +98,14 @@ export async function openCollaboration(invoke, openPublication, onChange) {
       control.disabled = busy > 0;
   };
   const safely = (fn) => async () => {
+    alert.textContent = "";
     busy++;
     setBusy();
     try {
       await fn();
     } catch (error) {
-      message.textContent = String(error);
+      showError(error);
+      alert.focus();
     } finally {
       busy--;
       setBusy();
@@ -932,7 +941,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
           }),
         )
         .catch((error) => {
-          message.textContent = String(error);
+          showError(error);
         });
     };
     for (const input of [title, key, chart])

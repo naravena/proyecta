@@ -52,6 +52,7 @@ let browser;
           const requests = [];
           await firstRun.exposeFunction('native', (/** @type {any} */ _, /** @type {any} */ { request }) => {
             requests.push(request);
+            if (request.action === 'adminLogin') throw new Error('No se pudo iniciar sesión; revisa conexión');
             return { unlocked: true, profiles: [], active: null };
           });
           await firstRun.goto(baseUrl);
@@ -66,11 +67,18 @@ let browser;
             await firstRun.getByRole('button', { name: 'Actualizar bandas' }).count(),
             0,
           );
+          await firstRun.getByText('Entrar como propietario o administrador', { exact: true }).click();
+          await firstRun.getByLabel('Contraseña del administrador', { exact: true }).fill('synthetic password');
+          await firstRun.getByRole('button', { name: 'Entrar como administrador' }).click();
+          const alert = firstRun.getByRole('alert').filter({ hasText: 'No se pudo iniciar sesión' });
+          await alert.waitFor();
+          assert.equal(await alert.evaluate(node => node === document.activeElement), true);
           await firstRun
             .getByLabel('Código de invitación o dispositivo')
             .fill(`https://api.invalid/v1#${'a'.repeat(64)}`);
           await firstRun.getByLabel('Nombre visible', { exact: true }).fill('Synthetic');
           await firstRun.getByRole('button', { name: 'Vincular', exact: true }).click();
+          await alert.waitFor({ state: 'hidden' });
           assert.deepEqual(
             requests.find((r) => r.action === 'link'),
             {

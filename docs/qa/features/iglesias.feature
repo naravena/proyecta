@@ -14,8 +14,10 @@ Característica: Iglesias
     # Entorno: UI compartida Windows/Android en Chromium; solo IPC simulado
     # Prueba: apps/desktop/tests/collaboration.mjs :: Primer arranque sin iglesias y parseo de código de invitación
     Dada una UI sin iglesias con el IPC simulado
-    Cuando se abre colaboración y se proporciona una invitación
-    Entonces se muestra que no hay iglesias ni acciones de banda y el IPC recibe la URL y el código separados
+    Cuando se abre colaboración, falla el inicio de sesión y luego se proporciona una invitación
+    Entonces se muestra que no hay iglesias ni acciones de banda
+    Y el error aparece como alerta y recibe el foco
+    Y al intentar vincular se limpia el error y el IPC recibe la URL y el código separados
 
   @QA-IGL-003 @P0 @integración_de_sistemas @automatizada
   Escenario: Una escritura en otra iglesia no cambia la propia
