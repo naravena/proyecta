@@ -1,6 +1,6 @@
 // @ts-check
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -249,7 +249,14 @@ function seedBible(dataDir) {
 const smokeOnly = process.argv.includes('--cdp-smoke');
 await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E Windows', smokeOnly ? [{
   name: 'Desktop: el operador responde por CDP con WebView2',
-  fn: (caseName) => withDesktopCase(caseName, async ({ startApp }) => { await startApp(); }),
+  fn: (caseName) => withDesktopCase(caseName, async ({ startApp }) => {
+    if (process.env.PROYECTA_CDP_REQUIRE_MEDIUM === '1') {
+      const groups = execFileSync('whoami.exe', ['/groups', '/fo', 'csv', '/nh'], { encoding: 'utf8' });
+      assert.match(groups, /"S-1-16-8192"/, 'El proceso del smoke no tiene integridad Medium');
+      console.log('[INFO] Integridad Medium verificada (S-1-16-8192)');
+    }
+    await startApp();
+  }),
 }] : [
   {
     name: 'Crear canción, añadirla dos veces al servicio, persistir y reabrir tras reinicio real',
@@ -350,10 +357,12 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
 
         await operator.locator('.live-card [data-action="open-stage"]').click();
         const stage = await waitForView(browser, 'stage');
+        await operator.bringToFront();
 
         await operator.locator('[data-action="stage-cue"]').click();
         await operator.locator('#alert-text').fill('Repetir el puente');
         await operator.locator('#send-alert').click();
+        await operator.locator('.alerts-card').getByText('Repetir el puente', { exact: true }).waitFor();
 
         await stage.locator('.stage-notes').filter({ hasText: 'Nota secreta de ensayo' }).waitFor();
         await stage.locator('.alert-banner').filter({ hasText: 'Repetir el puente' }).waitFor();

@@ -20,6 +20,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
@@ -46,23 +48,30 @@ jobs:
         shell: pwsh
         run: |
           ./.github/scripts/ensure-webview2.ps1
-          if (-not (Get-Command gsudo -ErrorAction SilentlyContinue)) {
+          $installed = Get-Command gsudo.exe -CommandType Application -ErrorAction SilentlyContinue
+          if ($installed) {
+            $gsudoExe = $installed.Source
+          } else {
             choco install gsudo --yes --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            Join-Path $env:ChocolateyInstall 'bin' >> $env:GITHUB_PATH
+            $toolsDir = if ($env:ChocolateyToolsLocation) { $env:ChocolateyToolsLocation } else { Join-Path $env:SystemDrive 'tools' }
+            $gsudoExe = Join-Path $toolsDir 'gsudo/Current/gsudo.exe'
           }
+          if (-not (Test-Path -LiteralPath $gsudoExe -PathType Leaf)) { throw "gsudo.exe not found: $gsudoExe" }
+          "PROYECTA_GSUDO_EXE=$gsudoExe" >> $env:GITHUB_ENV
       - name: Smoke CDP at Medium integrity
         if: needs.scope.outputs.desktop == 'true'
         shell: pwsh
         env:
+          PROYECTA_CDP_REQUIRE_MEDIUM: '1'
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/desktop-test-results
-        run: gsudo --integrity Medium bun apps/desktop/tests/e2e.mjs --cdp-smoke
+        run: "& $env:PROYECTA_GSUDO_EXE --integrity Medium bun apps/desktop/tests/e2e.mjs --cdp-smoke"
       - name: Desktop Playwright at Medium integrity
         if: needs.scope.outputs.desktop == 'true'
         shell: pwsh
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/desktop-test-results
-        run: gsudo --integrity Medium bun run test:desktop
+        run: "& $env:PROYECTA_GSUDO_EXE --integrity Medium bun run test:desktop"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && needs.scope.outputs.desktop == 'true' }}
         with:

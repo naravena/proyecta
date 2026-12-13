@@ -235,6 +235,7 @@ function casesForEngine(engine) {
                 'Access-Control-Allow-Origin': server.origin,
                 'Access-Control-Allow-Headers': 'authorization,content-type,idempotency-key',
                 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+                'Access-Control-Max-Age': '600',
               };
               if (request.method() === 'OPTIONS') {
                 return route.fulfill({ status: 204, headers });
