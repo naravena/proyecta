@@ -246,7 +246,11 @@ function seedBible(dataDir) {
   } finally { db.close(); }
 }
 
-await runSuite('Proyecta Desktop E2E Windows', [
+const smokeOnly = process.argv.includes('--cdp-smoke');
+await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E Windows', smokeOnly ? [{
+  name: 'Desktop: el operador responde por CDP con WebView2',
+  fn: (caseName) => withDesktopCase(caseName, async ({ startApp }) => { await startApp(); }),
+}] : [
   {
     name: 'Crear canción, añadirla dos veces al servicio, persistir y reabrir tras reinicio real',
     fn: (caseName) =>

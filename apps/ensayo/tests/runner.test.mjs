@@ -15,6 +15,8 @@ for (const [label, cases, hooks, exit, expected] of [
   ['mixed', '[{name:"good",fn:async()=>{}},{name:"skip",skip:"not applicable"},' +
     '{name:"bad",fn:async()=>{throw new Error("primary <&>")}}]', '{}', 1,
     ['tests="3" failures="1" skipped="1"', '<failure message="primary &lt;&amp;&gt;"', '<skipped']],
+  ['parallel', '[{name:"first",fn:()=>gate.promise},{name:"second",fn:async()=>{gate.resolve();throw new Error("worker cause")}}]',
+    '{concurrency:2,teardown:async()=>{}}', 1, ['tests="2" failures="1" skipped="0"', 'worker cause']],
   ['hooks', '[{name:"blocked",fn:async()=>{throw new Error("must not run")}}]',
     '{setup:async()=>{throw new Error("setup cause")}, teardown:async()=>{throw new Error("teardown cause")}}',
     1, ['tests="3" failures="2" skipped="1"', 'setup cause', 'teardown cause', '<skipped']],
@@ -24,9 +26,10 @@ for (const [label, cases, hooks, exit, expected] of [
       const dir = await mkdtemp(join(tmpdir(), 'proyecta-runner-'));
       defer(() => rm(dir, { recursive: true, force: true }));
       const junit = join(dir, 'result.xml');
-      const command = `import { runSuite } from ${JSON.stringify(runner)}; await runSuite("synthetic", ${cases}, ${hooks});`;
+      const command = `import { runSuite } from ${JSON.stringify(runner)}; const gate = Promise.withResolvers(); await runSuite("synthetic", ${cases}, ${hooks});`;
       const child = Bun.spawn([process.execPath, '-e', command], {
         env: { ...process.env, PROYECTA_JUNIT_PATH: junit },
+        timeout: 5000,
         stdout: 'ignore',
         stderr: 'pipe',
       });
@@ -36,6 +39,7 @@ for (const [label, cases, hooks, exit, expected] of [
       const xml = await readFile(junit, 'utf8');
       for (const fragment of expected) expect(xml).toContain(fragment);
       expect(xml).not.toContain('must not run');
+      if (label === 'parallel') expect(xml.indexOf('name="first"')).toBeLessThan(xml.indexOf('name="second"'));
     });
   });
 }

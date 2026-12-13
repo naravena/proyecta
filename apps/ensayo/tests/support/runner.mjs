@@ -116,9 +116,13 @@ export async function withCleanup(body) {
  * @typedef {{ name: string } & ({fn: (caseName: string) => Promise<void>} | {skip: string})} TestCase
  * @param {string} suiteName
  * @param {TestCase[]} cases
- * @param {{setup?: () => Promise<void>, teardown?: () => Promise<void>}} [hooks]
+ * @param {{setup?: () => Promise<void>, teardown?: () => Promise<void>, concurrency?: number}} [hooks]
  */
 export async function runSuite(suiteName, cases, hooks = {}) {
+  const concurrency = hooks.concurrency ?? 1;
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+    throw new Error('La concurrencia de pruebas debe ser un entero positivo');
+  }
   const suiteStart = performance.now();
   /** @type {CaseResult[]} */
   const results = [];
@@ -127,15 +131,16 @@ export async function runSuite(suiteName, cases, hooks = {}) {
    * @param {string} name
    * @param {() => Promise<void>} fn
    * @param {boolean} [reportPass]
+   * @param {CaseResult[]} [destination]
    */
-  async function attempt(name, fn, reportPass = true) {
+  async function attempt(name, fn, reportPass = true, destination = results) {
     const start = performance.now();
     try {
       await fn();
     } catch (error) {
       const durationMs = Math.round(performance.now() - start);
       const errorDetails = inspect(error, { depth: null, colors: false });
-      results.push({
+      destination.push({
         name, status: 'failed', durationMs,
         errorMessage: error instanceof Error ? error.message : String(error),
         errorDetails,
@@ -145,7 +150,7 @@ export async function runSuite(suiteName, cases, hooks = {}) {
     }
     if (reportPass) {
       const durationMs = Math.round(performance.now() - start);
-      results.push({ name, status: 'passed', durationMs });
+      destination.push({ name, status: 'passed', durationMs });
       console.log(`[PASS] ${name} (${durationMs} ms)`);
     }
     return true;
@@ -157,15 +162,24 @@ export async function runSuite(suiteName, cases, hooks = {}) {
     await attempt('[suite]', async () => { throw new Error('La suite no contiene casos ejecutables'); });
   }
   const ready = hasRunnable && (!hooks.setup || await attempt('[setup]', hooks.setup, false));
-  for (const testCase of cases) {
-    if ('skip' in testCase || !ready) {
-      const reason = 'skip' in testCase ? testCase.skip : 'Falló el setup de la suite';
-      results.push({ name: testCase.name, status: 'skipped', durationMs: 0, errorMessage: reason });
-      console.log(`[SKIP] ${testCase.name}: ${reason}`);
-    } else {
-      await attempt(testCase.name, () => testCase.fn(testCase.name));
+  const caseResults = cases.map(() => /** @type {CaseResult[]} */ ([]));
+  let next = 0;
+  async function worker() {
+    while (next < cases.length) {
+      const index = next++;
+      const testCase = cases[index];
+      const destination = caseResults[index];
+      if ('skip' in testCase || !ready) {
+        const reason = 'skip' in testCase ? testCase.skip : 'Falló el setup de la suite';
+        destination.push({ name: testCase.name, status: 'skipped', durationMs: 0, errorMessage: reason });
+        console.log(`[SKIP] ${testCase.name}: ${reason}`);
+      } else {
+        await attempt(testCase.name, () => testCase.fn(testCase.name), true, destination);
+      }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(concurrency, cases.length) }, worker));
+  for (const result of caseResults) results.push(...result);
   if (hooks.teardown) await attempt('[teardown]', hooks.teardown, false);
 
   const totalMs = Math.round(performance.now() - suiteStart);

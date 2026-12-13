@@ -41,3 +41,31 @@ jobs:
         run: bun install --frozen-lockfile
       - if: needs.scope.outputs.desktop == 'true'
         run: bun run check:tests
+      - name: Prepare WebView2 and gsudo
+        if: needs.scope.outputs.desktop == 'true'
+        shell: pwsh
+        run: |
+          ./.github/scripts/ensure-webview2.ps1
+          if (-not (Get-Command gsudo -ErrorAction SilentlyContinue)) {
+            choco install gsudo --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Join-Path $env:ChocolateyInstall 'bin' >> $env:GITHUB_PATH
+          }
+      - name: Smoke CDP at Medium integrity
+        if: needs.scope.outputs.desktop == 'true'
+        shell: pwsh
+        env:
+          PROYECTA_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/desktop-test-results
+        run: gsudo --integrity Medium bun apps/desktop/tests/e2e.mjs --cdp-smoke
+      - name: Desktop Playwright at Medium integrity
+        if: needs.scope.outputs.desktop == 'true'
+        shell: pwsh
+        env:
+          PROYECTA_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/desktop-test-results
+        run: gsudo --integrity Medium bun run test:desktop
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && needs.scope.outputs.desktop == 'true' }}
+        with:
+          name: desktop-test-results
+          path: ${{ runner.temp }}/desktop-test-results
+          if-no-files-found: ignore

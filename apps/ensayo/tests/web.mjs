@@ -9,11 +9,6 @@ import { startPwaServer } from './support/server.mjs';
 
 const ensayoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const webRoot = resolve(ensayoRoot, 'web');
-let assetVersion = 0;
-
-/** @type {Awaited<ReturnType<typeof startPwaServer>>} */
-let server;
-
 /**
  * Crea un contexto Playwright con `localStorage` bloqueado para verificar que la PWA
  * opera exclusivamente con IndexedDB/WebCrypto y Service Worker.
@@ -42,8 +37,11 @@ function casesForEngine(engine) {
     {
       name: `${engineName}: PWA offline, IndexedDB, bóveda cifrada y actualización de Service Worker`,
       fn: async (caseName) => {
-        const browser = await engine.launch();
         await withCleanup(async (defer) => {
+          let assetVersion = 0;
+          const server = await startPwaServer(webRoot, () => assetVersion);
+          defer(() => server.close());
+          const browser = await engine.launch();
           defer(() => browser.close());
           const context = await createIsolatedPwaContext(browser);
           /** @type {string[]} */
@@ -177,8 +175,10 @@ function casesForEngine(engine) {
     {
       name: `${engineName}: Sincronización API, aislamiento multi-iglesia, ACK perdido, 403/401 y exclusión de caché SW`,
       fn: async (caseName) => {
-        const browser = await engine.launch();
         await withCleanup(async (defer) => {
+          const server = await startPwaServer(webRoot, () => 0);
+          defer(() => server.close());
+          const browser = await engine.launch();
           defer(() => browser.close());
           const context = await createIsolatedPwaContext(browser);
           /** @type {string[]} */
@@ -603,14 +603,11 @@ function casesForEngine(engine) {
   ];
 }
 
-await runSuite('Ensayo PWA (Chromium + WebKit)', [
-  ...casesForEngine(chromium),
-  ...casesForEngine(webkit),
-], {
-  async setup() {
-    server = await startPwaServer(webRoot, () => assetVersion);
-  },
-  async teardown() {
-    await server?.close();
-  },
+const chromiumCases = casesForEngine(chromium);
+const webkitCases = casesForEngine(webkit);
+await runSuite('Ensayo PWA (Chromium + WebKit)', chromiumCases.flatMap((testCase, index) => [
+  testCase,
+  webkitCases[index],
+]), {
+  concurrency: Number(process.env.PROYECTA_PWA_WORKERS ?? 2),
 });
