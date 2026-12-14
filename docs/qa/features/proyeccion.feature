@@ -131,3 +131,12 @@ Característica: Proyección
     Dado un vídeo con duración conocida en reproducción
     Cuando se busca otra posición y llega un evento atrasado antes de pausar y detener
     Entonces el evento no sustituye la posición nueva y detener vuelve al origen sin perder la duración
+
+  @QA-PRO-017 @P0 @sistema @automatizada
+  Escenario: Mantener los mandos visibles en un viewport compacto
+    # Entorno: Windows interactivo o CI con integridad Medium; WebView2 y viewport de prueba por CDP
+    # Prueba: apps/desktop/tests/e2e.mjs :: Operador: mantener barras visibles y redimensionar paneles sin scroll global
+    Dado un servicio sintético que desborda su lista en una ventana compacta
+    Cuando se desplaza la lista, se selecciona una entrada y se redimensiona el panel en una ventana amplia
+    Entonces la lista conserva su desplazamiento, la ventana no se desplaza globalmente y los mandos siguen visibles
+    Y la barra lateral conserva el único acceso LAN y las teclas del separador no modifican el directo

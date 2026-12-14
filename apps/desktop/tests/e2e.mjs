@@ -704,6 +704,49 @@ await runSuite(suiteName, smokeOnly ? [{
       }),
   },
   {
+    name: 'Operador: mantener barras visibles y redimensionar paneles sin scroll global',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        await mkdir(dataDir, { recursive: true });
+        const service = Array.from({length:18}, (_, index) => {
+          const id = crypto.randomUUID();
+          return {id, kind:'custom-text', title:`Elemento sintético ${index + 1}`, slides:[{id, body:'Texto local'}]};
+        });
+        await writeFile(join(dataDir, 'library.json'), JSON.stringify({service}));
+        const {operator} = await startApp();
+        await operator.setViewportSize({width:860, height:625});
+        const dimensions = await operator.evaluate(() => ({
+          width: document.documentElement.scrollWidth,
+          height: document.documentElement.scrollHeight,
+          viewportWidth: innerWidth, viewportHeight: innerHeight,
+          dockBottom: document.querySelector('.v0-control-dock')?.getBoundingClientRect().bottom ?? Infinity,
+        }));
+        assert.equal(dimensions.width, dimensions.viewportWidth);
+        assert.equal(dimensions.height, dimensions.viewportHeight, 'The viewport must not scroll globally');
+        assert.ok(dimensions.dockBottom <= dimensions.viewportHeight);
+        assert.equal(await operator.locator('[data-action="lan-toggle"]').count(), 1);
+        const list = operator.locator('.service-list');
+        await list.hover();
+        await operator.mouse.wheel(0, 320);
+        await operator.waitForFunction(() => (document.querySelector('.service-list')?.scrollTop ?? 0) > 0);
+        const before = await list.evaluate(node => node.scrollTop);
+        assert.equal(await operator.evaluate(() => scrollY), 0);
+        await operator.locator('.service-card', {hasText:'Elemento sintético 13'}).click();
+        assert.ok(await operator.locator('.service-list').evaluate(list => list.scrollTop) >= before);
+        await operator.setViewportSize({width:640, height:600});
+        assert.equal(await operator.evaluate(() => document.documentElement.scrollWidth), 640);
+        assert.equal(await operator.evaluate(() => document.documentElement.scrollHeight), 600);
+        await operator.getByRole('button', {name:'Guardar', exact:true}).waitFor();
+        await operator.setViewportSize({width:1280, height:760});
+        const splitter = operator.getByRole('separator', {name:'Ancho del panel de proyección'});
+        await splitter.waitFor();
+        const width = Number(await splitter.getAttribute('aria-valuenow'));
+        await splitter.press('ArrowLeft');
+        assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width);
+        assert.equal(await operator.locator('.live-card .v0-canvas').innerText(), 'La salida está en espera');
+      }),
+  },
+  {
     name: 'Pantallas: configuración y radar flotante nativos sin iniciar captura',
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ startApp }) => {

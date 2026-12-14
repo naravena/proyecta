@@ -27,6 +27,11 @@ Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión autom
 - Pantallas separa topología, perfiles, controles, captura y radar. La calidad se elige por monitor; la captura local muestra FPS y resolución efectivos. Se conserva GDI, se evitan las consultas EDID por fotograma y se descartan resultados al dejar captura.
 - Sondeo Windows de cinco segundos: antes 6/6 FPS a objetivo 8, después 8/8; automático 9,2/9,4 con dos fuentes y 17,8 con una. Durante el directo el presupuesto prioriza la salida. Método, CPU, memoria y límites en [Desktop: salidas, radar y Biblia](DESKTOP-DISPLAYS.md#captura-y-presupuesto).
 
+## Estabilización Desktop (fase 4)
+
+- Barras de acciones y navegación con altura limitada al viewport; se desplazan las regiones de contenido y se mantiene la posición de la lista al seleccionar. El separador del panel de proyección admite puntero y teclado, sin modificar el directo. Control LAN queda en la navegación. WebView2 comprueba viewports de 640, 860 y 1280 px; quedan gestos de touchpad y otros DPI para aceptación física.
+- Se usaron [layout adaptable](https://learn.microsoft.com/en-us/windows/apps/design/layout/layouts-with-xaml), [interacción de teclado](https://learn.microsoft.com/en-us/windows/apps/design/input/keyboard-interactions), [tipografía](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography), [geometría](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/geometry) y el [ejemplo de navegación de WinUI Gallery](https://github.com/microsoft/WinUI-Gallery/blob/main/WinUIGallery/Samples/NavigationView/NavigationViewPage.xaml) como referencias, sin migrar de Tauri.
+
 ## Website oficial
 
 - Landing responsive y portal Pages independiente en [apps/website](../apps/website/README.md). Fuentes de GitHub fijadas por commit para documentación; JUnit original e historial de snapshots sin repetir suites.
