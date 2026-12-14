@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (130):** automatizada: 121, parcial: 2, manual: 4, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (131):** automatizada: 122, parcial: 2, manual: 4, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -138,3 +138,4 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-WEB-104 | [Exportar informes sin ofrecer evidencias no autorizadas](features/website.feature) | P0 | integracion | [`Conserva estados JUnit y exporta solo el artefacto autorizado`](../../apps/website/tests/website.test.ts) | automatizada |
 | QA-WEB-105 | [Generar un snapshot compacto al terminar CI](features/website.feature) | P1 | integracion | [`Genera snapshot compacto atribuible sin duplicar diagnósticos`](../../apps/website/tests/website.test.ts) | automatizada |
 | QA-WEB-106 | [Renderizar Markdown y analizar informes sin interpretar contenido activo](features/website.feature) | P0 | componente | [`Sanea Markdown y conserva anclas, pasos y enlaces a código`](../../apps/website/tests/website.test.ts) | automatizada |
+| QA-WEB-107 | [Encontrar información técnica en el espacio de trabajo privado](features/website.feature) | P1 | integracion | [`Navega y busca documentos y escenarios dentro del espacio privado`](../../apps/website/tests/website.test.ts) | automatizada |

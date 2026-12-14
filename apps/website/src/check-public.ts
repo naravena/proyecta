@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 
 const allowed = [
   '404.html', '_headers', '_routes.json', 'assets', 'assets/balance.webp', 'assets/coast.webp',
-  'assets/forms.webp', 'assets/menu.js', 'assets/mountains.webp', 'assets/site.css', 'index.html',
+  'assets/forms.webp', 'assets/menu.js', 'assets/mountains.webp', 'assets/site.css', 'assets/workspace.css', 'assets/workspace.js', 'index.html',
 ];
 const files = await Array.fromAsync(new Bun.Glob('**/*').scan({ cwd: 'public', dot: true, onlyFiles: false, followSymlinks: false }));
 const normalized = files.map(file => file.replaceAll('\\', '/'));

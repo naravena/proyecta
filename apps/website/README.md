@@ -18,6 +18,12 @@ bun run dev
 
 El comando de instalación del navegador se muestra para shell POSIX; en PowerShell, usa `$env:PLAYWRIGHT_SKIP_BROWSER_GC = '1'` antes de instalar. `WEBSITE_SCREENSHOTS` puede apuntar a un directorio temporal para guardar las vistas de 1440, 800 y 375 px. El test de navegador usa Chromium y un servidor Bun local; no es una validación de infraestructura productiva.
 
+## Espacio de trabajo privado
+
+Resumen, Documentación, Casos de prueba, Trazabilidad, Ejecuciones, Informes y Roadmap comparten navegación y búsqueda. La búsqueda consulta nombres de archivos, contenido Markdown y escenarios de la misma revisión. Si el catálogo supera el presupuesto de solicitudes de Pages, el contenido Markdown se divide en lotes. El ancho y el estado de la barra lateral, así como el tema, se conservan en el navegador. No se guarda contenido privado en las preferencias.
+
+Los enlaces de revisión fijan el SHA. Las tablas se filtran y ordenan en el navegador tras cargar los datos autorizados. Los informes mantienen los controles existentes de acceso y caducidad; los ZIP de evidencias siguen sujetos a la bandera administrativa.
+
 ## Administrador y secretos
 
 - Ejecuta `bun src/credentials.ts` en una terminal privada. Guarda la contraseña aleatoria de 192 bits en un gestor y usa el hash con sal generado. No sustituyas la contraseña por una frase humana: el verificador SHA-256 con sal está diseñado para contraseñas aleatorias de alta entropía y evita superar el presupuesto CPU de Workers Free.

@@ -48,3 +48,11 @@ Característica: Portal web de Proyecta
     Dado un documento con enlaces y marcado no confiable
     Cuando se prepara la vista privada y se analiza JUnit
     Entonces se eliminan el contenido activo y los esquemas no permitidos y se conservan las anclas
+
+  @QA-WEB-107 @P1 @integracion @automatizada
+  Escenario: Encontrar información técnica en el espacio de trabajo privado
+    # Entorno: Bun; datos GitHub sintéticos y rutas privadas del sitio
+    # Prueba: apps/website/tests/website.test.ts :: Navega y busca documentos y escenarios dentro del espacio privado
+    Dada una sesión de administración y documentos y escenarios en la misma revisión
+    Cuando se busca un término y se abren las secciones de documentación, trazabilidad, informes y roadmap
+    Entonces aparecen enlaces y resultados privados sin incorporarlos a las páginas públicas

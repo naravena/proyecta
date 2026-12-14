@@ -1,6 +1,6 @@
 import { allowAttempt, configured, credentials, endSession, hasSession, startSession, type AuthEnv } from './auth';
 import { GitHub } from './github';
-import { dashboard, documentation, history, published, quality, reportDetail, runDetail, selectedArtifact } from './portal';
+import { dashboard, documentation, history, published, quality, reportDetail, reportIndex, runDetail, search, selectedArtifact } from './portal';
 import { reports } from './qa';
 import { esc, layout } from './view';
 
@@ -34,7 +34,7 @@ function redirect(location: string, cookie?: string) {
 }
 
 function problem(status: number, title: string) {
-  return html(layout(title, '<p><a href="/">Volver a Proyecta</a></p>', false, false), status);
+  return html(layout(title, '<p><a href="/">Volver a Proyecta</a></p>'), status);
 }
 
 function login(message = '', status = 200, next = '/admin') {
@@ -42,7 +42,7 @@ function login(message = '', status = 200, next = '/admin') {
   ${message ? `<p class="notice" role="alert">${esc(message)}</p>` : ''}<input type="hidden" name="next" value="${esc(next)}">
   <label>Usuario<input name="user" autocomplete="username" maxlength="128" required></label>
   <label>Contraseña<input name="password" type="password" autocomplete="current-password" maxlength="48" required></label>
-  <button class="pill dark">Entrar</button></form>`, false, false), status);
+  <button class="pill dark">Entrar</button></form>`), status);
 }
 
 function destination(value: string | null) {
@@ -109,6 +109,10 @@ export async function handle(request: Request, env: Env, fetcher = fetch): Promi
     let result: string | null = null;
     if (path === '/admin') result = await dashboard(client);
     else if (path === '/admin/docs') result = await documentation(client, url.searchParams);
+    else if (path === '/admin/traceability') result = await documentation(client, url.searchParams, 'trace');
+    else if (path === '/admin/roadmap') result = await documentation(client, url.searchParams, 'roadmap');
+    else if (path === '/admin/search') result = await search(client, url.searchParams);
+    else if (path === '/admin/reports') result = await reportIndex(client, url.searchParams);
     else if (path === '/admin/qa') result = await quality(client, url.searchParams);
     else if (path === '/admin/actions') result = await history(client, url.searchParams);
     else {
