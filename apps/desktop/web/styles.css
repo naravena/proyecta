@@ -634,3 +634,8 @@ video.projector-media { height: 85vh; object-fit: contain; background: #000; }
 .shared-dialog-desktop .shared-content { padding-bottom: 1rem; min-width: 0; }
 .shared-dialog-desktop progress { display: block; width: calc(100% - 2rem); height: .35rem; accent-color: var(--accent); }
 .shared-dialog-desktop progress[hidden], .shared-dialog-desktop [hidden] { display: none; }
+
+.screen-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
+.screen-header h2 { margin: 0; }
+.screen-profile-actions { flex-basis: 100%; }
+.screen-configuration > section[hidden] { display: none; }

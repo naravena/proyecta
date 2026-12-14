@@ -1,8 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{ipc::Response, AppHandle};
-
-use super::displays;
+use tauri::ipc::Response;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -23,26 +21,17 @@ impl Drop for CaptureSlot {
 }
 
 #[tauri::command]
-pub(super) async fn capture_display(
-    app: AppHandle,
-    x: i32,
-    y: i32,
-    resolution: u32,
-) -> Result<Response, String> {
+pub(super) async fn capture_display(x: i32, y: i32, resolution: u32) -> Result<Response, String> {
     let slot = CaptureSlot::acquire()?;
     tauri::async_runtime::spawn_blocking(move || {
         let _slot = slot;
-        let monitors = displays::topology(&app)?;
-        let display = monitors
-            .iter()
-            .find(|display| display.x == x && display.y == y)
-            .ok_or("Pantalla desconectada")?;
-        capture(display, resolution.clamp(120, 1280)).map(Response::new)
+        capture(x, y, resolution.clamp(120, 1280)).map(Response::new)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
+#[cfg(any(windows, test))]
 fn reduced_size(width: u32, height: u32, limit: u32) -> (u32, u32) {
     let largest = width.max(height).max(1);
     let scale = limit.min(largest);
@@ -52,12 +41,14 @@ fn reduced_size(width: u32, height: u32, limit: u32) -> (u32, u32) {
 }
 
 #[cfg(windows)]
-fn capture(display: &displays::Display, limit: u32) -> Result<Vec<u8>, String> {
+fn capture(x: i32, y: i32, limit: u32) -> Result<Vec<u8>, String> {
     use std::{ptr::null_mut, slice};
+    use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
-        SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-        CAPTUREBLT, COLORONCOLOR, DIB_RGB_COLORS, HBITMAP, HDC, SRCCOPY,
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
+        MonitorFromPoint, ReleaseDC, SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, COLORONCOLOR, DIB_RGB_COLORS, HBITMAP, HDC,
+        MONITORINFO, MONITOR_DEFAULTTONULL, SRCCOPY,
     };
 
     struct Dc(HDC);
@@ -86,7 +77,24 @@ fn capture(display: &displays::Display, limit: u32) -> Result<Vec<u8>, String> {
     }
 
     let unavailable = "Captura no disponible o protegida";
-    let (width, height) = reduced_size(display.width, display.height, limit);
+    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if monitor.is_null()
+        || unsafe { GetMonitorInfoW(monitor, &mut info) } == 0
+        || info.rcMonitor.left != x
+        || info.rcMonitor.top != y
+    {
+        return Err("La geometría del monitor ha cambiado".into());
+    }
+    let source_width = info.rcMonitor.right - info.rcMonitor.left;
+    let source_height = info.rcMonitor.bottom - info.rcMonitor.top;
+    if source_width <= 0 || source_height <= 0 {
+        return Err(unavailable.into());
+    }
+    let (width, height) = reduced_size(source_width as u32, source_height as u32, limit);
     let pixel_bytes = width * height * 4;
     // The DIB is already the requested size; there is no full-resolution RGBA readback.
     let info = BITMAPINFO {
@@ -132,10 +140,10 @@ fn capture(display: &displays::Display, limit: u32) -> Result<Vec<u8>, String> {
             width as i32,
             height as i32,
             source.0,
-            display.x,
-            display.y,
-            display.width as i32,
-            display.height as i32,
+            x,
+            y,
+            source_width,
+            source_height,
             SRCCOPY | CAPTUREBLT,
         ) == 0
         {
@@ -164,7 +172,7 @@ fn capture(display: &displays::Display, limit: u32) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(not(windows))]
-fn capture(_: &displays::Display, _: u32) -> Result<Vec<u8>, String> {
+fn capture(_: i32, _: i32, _: u32) -> Result<Vec<u8>, String> {
     Err("Captura disponible en Windows".into())
 }
 

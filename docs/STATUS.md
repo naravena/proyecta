@@ -22,6 +22,11 @@ Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión autom
 - Recuperación administrativa: se reutilizan el cambio de contraseña y los códigos de un solo uso, sin ampliar permisos de plataforma. Se mantiene el mínimo de 15 caracteres del servidor. La ceremonia de passkey exige el origen HTTPS y el RP configurados en el servidor; no se cambia esa validación para WebView2 y la gestión de passkeys no se incorpora en esta entrega.
 - Referencias de interfaz: [guías Windows](https://learn.microsoft.com/en-us/windows/apps/design/guidelines-overview), [navegación](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview), [barras de acciones](https://learn.microsoft.com/en-us/windows/apps/design/controls/command-bar) y [progreso](https://learn.microsoft.com/en-us/windows/apps/design/controls/progress-controls). Se aplican sobre HTML/Tauri, sin incorporar WinUI.
 
+## Estabilización Desktop (fase 3)
+
+- Pantallas separa topología, perfiles, controles, captura y radar. La calidad se elige por monitor; la captura local muestra FPS y resolución efectivos. Se conserva GDI, se evitan las consultas EDID por fotograma y se descartan resultados al dejar captura.
+- Sondeo Windows de cinco segundos: antes 6/6 FPS a objetivo 8, después 8/8; automático 9,2/9,4 con dos fuentes y 17,8 con una. Durante el directo el presupuesto prioriza la salida. Método, CPU, memoria y límites en [Desktop: salidas, radar y Biblia](DESKTOP-DISPLAYS.md#captura-y-presupuesto).
+
 ## Website oficial
 
 - Landing responsive y portal Pages independiente en [apps/website](../apps/website/README.md). Fuentes de GitHub fijadas por commit para documentación; JUnit original e historial de snapshots sin repetir suites.

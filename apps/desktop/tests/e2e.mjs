@@ -713,6 +713,14 @@ await runSuite(suiteName, smokeOnly ? [{
         const monitor = panel.locator('[data-monitor]').first();
         await monitor.click();
         assert.equal(await monitor.getAttribute('aria-pressed'), 'true');
+        await panel.locator('[data-mode="profile"]').click();
+        await panel.getByRole('button', {name:'Guardar perfil'}).waitFor();
+        assert.equal(await panel.locator('[data-assign="role"]').isVisible(), false);
+        await panel.locator('[data-mode="outputs"]').click();
+        await panel.getByRole('heading', {name:'Proyección pública y escenario'}).waitFor();
+        assert.equal(await panel.getByRole('button', {name:'Guardar perfil'}).count(), 0);
+        assert.equal(await panel.locator('[data-capture="fps"] option[value="60"]').count(), 1);
+        assert.equal(await panel.locator('[data-capture="fps"] option[value="0"]').count(), 1);
         await panel.locator('[data-mode="radar"]').click();
         await panel.locator('.screen-mode').filter({hasText:'Radar de cursor'}).waitFor();
         assert.equal(await panel.locator('img').count(), 0);

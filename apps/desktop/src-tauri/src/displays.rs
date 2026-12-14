@@ -26,6 +26,7 @@ pub(super) struct Display {
     scale: f64,
     duplicated: bool,
     rotation: Option<u16>,
+    refresh_hz: Option<f64>,
     recoverable: bool,
 }
 
@@ -55,7 +56,7 @@ pub(super) fn topology(app: &AppHandle) -> Result<Vec<Display>, String> {
             let PhysicalPosition { x, y } = *monitor.position();
             let PhysicalSize { width, height } = *monitor.size();
             #[cfg(windows)]
-            let (id, name, duplicated, rotation, recoverable) = {
+            let (id, name, duplicated, rotation, refresh_hz, recoverable) = {
                 use super::display_identity as native;
                 let source = native::source_at(
                     x.saturating_add((width / 2) as i32),
@@ -71,15 +72,18 @@ pub(super) fn topology(app: &AppHandle) -> Result<Vec<Display>, String> {
                         target.name.clone(),
                         false,
                         Some(target.rotation),
+                        target.refresh_hz,
                         target.recoverable,
                     ),
-                    Some(targets) if targets.len() > 1 => (None, String::new(), true, None, false),
-                    _ => (None, String::new(), false, None, false),
+                    Some(targets) if targets.len() > 1 => {
+                        (None, String::new(), true, None, None, false)
+                    }
+                    _ => (None, String::new(), false, None, None, false),
                 }
             };
             #[cfg(not(windows))]
-            let (id, name, duplicated, rotation, recoverable) =
-                (None, String::new(), false, None, false);
+            let (id, name, duplicated, rotation, refresh_hz, recoverable) =
+                (None, String::new(), false, None, None, false);
             Display {
                 id,
                 name: if name.is_empty() {
@@ -94,6 +98,7 @@ pub(super) fn topology(app: &AppHandle) -> Result<Vec<Display>, String> {
                 scale: monitor.scale_factor(),
                 duplicated,
                 rotation,
+                refresh_hz,
                 recoverable,
             }
         })
@@ -348,6 +353,7 @@ pub(super) struct DisplayPanel {
     cursor: Option<(i32, i32)>,
     rescue_key: u8,
     hotkey_conflict: bool,
+    projection_active: bool,
 }
 
 #[cfg(windows)]
@@ -390,6 +396,10 @@ pub(super) fn display_panel(
         cursor: cursor_position(),
         rescue_key: preferences.rescue_key,
         hotkey_conflict: runtime.hotkey_conflict,
+        projection_active: runtime.public_open
+            || app
+                .get_webview_window("stage")
+                .is_some_and(|window| window.is_visible().unwrap_or(false)),
     })
 }
 
@@ -1271,6 +1281,7 @@ mod tests {
             scale: if index % 2 == 0 { 1.5 } else { 1.0 },
             duplicated: false,
             rotation: Some(0),
+            refresh_hz: Some(60.0),
             recoverable: true,
         }
     }

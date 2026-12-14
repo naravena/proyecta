@@ -693,7 +693,7 @@ document.addEventListener("dragend", () => {
 });
 
 function showDisplayManager() {
-  overlay.innerHTML = '<div class="modal-backdrop"><section class="modal screen-modal" aria-label="Gestor de pantallas"><h2>Pantallas</h2><div class="screen-panel"></div></section></div>';
+  overlay.innerHTML = '<div class="modal-backdrop"><section class="modal screen-modal" aria-label="Gestor de pantallas"><div class="screen-panel"></div></section></div>';
   const stop = mountDisplays(overlay.querySelector(".screen-panel"), {onClose: () => { stop(); overlay.replaceChildren(); }});
 }
 

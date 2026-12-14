@@ -14,6 +14,24 @@ La utilidad externa se encontró con las versiones declaradas, pero sin licencia
 
 En **Biblia**, clic prepara la vista previa, doble clic o **Enter** proyectan, **Shift + clic** elige un rango visible y **Ctrl + clic** modifica la multiselección. El botón **Añadir al servicio** sigue disponible. **Iniciar lectura en directo** fija la traducción y, si seleccionaste más de un versículo, el conjunto inicial. Las flechas izquierda/derecha y los botones de versículo avanzan en la lectura; sin lectura solo cambian la vista previa. Los botones de fragmento recorren las partes del pasaje largo sin cambiar de versículo en modo lectura. La búsqueda y el cambio de traducción siguen siendo independientes. Los pasos entre capítulos y libros consultan solo los versículos indexados; no completan ni renumeran huecos.
 
+## Captura y presupuesto
+
+El panel separa asignación, perfil, controles de salida, captura y radar. En captura, el objetivo Automático y los objetivos manuales se ajustan a la frecuencia activa que comunica Windows y al coste real por fotograma. La cifra de Windows es el refresco del monitor, no una garantía. Cada miniatura muestra su resolución y cadencia efectiva. La calidad se cambia para el monitor elegido; se puede enfocar solo ese monitor o ampliarlo. La ampliación reutiliza el mismo fotograma de la miniatura. En captura, usa **Saltar al seleccionado** para mover el cursor; en radar, el clic sigue saltando directamente.
+
+La adquisición sigue usando GDI en un trabajador, con un solo fotograma pendiente. Se comprueba el rectángulo con Win32 sin volver a consultar EDID ni toda la topología por fotograma. Tras cambiar de sección, cerrar u ocultar el panel se descartan resultados obsoletos. El presupuesto deja más margen cuando la proyección está activa. No se justifica sustituir el backend antes de medir otras cargas.
+
+Sondeo local de 5 s por modalidad, 320 px, Windows con dos monitores (2560×1600 al 175 % y 1920×1080 al 100 %). Se contaron cambios de imagen en WebView2 sin guardar fotogramas. CPU es el incremento agregado en segundos de proceso de Desktop y su sesión WebView2; memoria es memoria privada al final, no el pico.
+
+| Modalidad | FPS por fuente | CPU (s de proceso) | Memoria privada (MiB) |
+| --- | ---: | ---: | ---: |
+| Antes, objetivo 8, dos fuentes | 6 / 6 | 4,23 | 569 |
+| Nuevo, mismo objetivo y dos fuentes | 8 / 8 | 3,34 | 557 |
+| Nuevo, automático, dos fuentes | 9,2 / 9,4 | 4,17 | 635 |
+| Nuevo, automático, solo seleccionado | 17,8 | 3,92 | 596 |
+| Nuevo, automático, dos fuentes con proyección | 6,2 / 6,2 | 3,81 | 641 |
+
+Una ejecución por modalidad; no extrapolar FPS ni coste a otras topologías. Quedan pendientes repetición, latencia p95 del directo, cuatro o más monitores y medidas prolongadas.
+
 ## Evidencia local y aceptación física pendiente
 
 En la sesión interactiva disponible, Windows anunció un monitor. Se comprobó la ruta GDI → IPC binario → decodificación WebView2 sin guardar fotogramas: 160×100 (42 ms), 320×200 (27 ms) y 640×400 (42 ms). Son tres muestras individuales de latencia de extremo a extremo, no una medición de CPU, memoria ni rendimiento sostenido.
