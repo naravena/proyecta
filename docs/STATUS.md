@@ -3,15 +3,20 @@
 Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
 
 
-## Estabilización Desktop (fase 1, parcial)
+## Estabilización Desktop (fase 1 integrada)
 
 - Proyección: seleccionar una diapositiva del servicio solo cambia la vista previa. Biblia: proyectar con doble clic o Enter inicia la lectura en directo; flechas y botones cambian el versículo sin avanzar sus fragmentos.
 - Escape respeta el diálogo activo del operador; un segundo Escape cierra las salidas públicas sin cambiar escena ni posición. Validado en el operador y la salida pública, con una topología física de dos monitores.
 - Tipografía: Windows enumera familias con GDI, el selector muestra la familia elegida y el tema distingue tamaño manual de reducción por viewport. Las fuentes ausentes conservan la preferencia y usan alternativa local.
 - Multimedia: la política de contenido permitía imágenes pero bloqueaba audio/vídeo del protocolo local. WebView2 ya reproduce el MP4 sintético y la vista previa se abre silenciada. Se conserva el reproductor existente: libVLC o una integración directa con Media Foundation introducirían otro backend sin resolver la causa de este fallo. Transporte local con controles de reproducción, pausa, detener, progreso, búsqueda, volumen y encuadre. Dos salidas WebView2 reales siguieron la misma búsqueda y solo una habilitó audio. Pendientes escucha física, deriva prolongada y más códecs.
 - El selector bíblico incluye libro, capítulo y versículo; la búsqueda Gn 1:1-17 reutiliza el parser Rust. Los versículos largos se ajustan al ancho de su fila.
-- Proyección abre salidas públicas inequívocas con la preferencia activa; no abre salidas ocultas, privadas o sin identidad estable. Verificado en Windows con 175 % en operador y 100 % en salida de 1920×1080 en (329, −1080), sin borde horizontal en el viewport. Pendiente comprobar otros DPI de salida, reconexión y más de una salida pública física.
-- Regresión en WebView2 con datos sintéticos: selección frente a directo y recorrido Génesis 1:1–17 (QA-PRO-007, QA-BIB-008). Quedan pendientes los otros puntos de fase 1, las fases 2–4 y la aceptación física. Sin candidato ni despliegue.
+- Proyección abre salidas públicas inequívocas con la preferencia activa; no abre salidas ocultas, privadas o sin identidad estable. Verificado en Windows con 175 % en operador y 100 % en salida de 1920×1080 en (329, −1080), sin borde horizontal en el viewport. Pendiente comprobar otros DPI de salida, reconexión y más de dos salidas públicas físicas.
+- Regresión en WebView2 con datos sintéticos: selección frente a directo y recorrido Génesis 1:1–17 (QA-PRO-007, QA-BIB-008). Integración en main: c49df94. Queda pendiente la aceptación física completa. Sin candidato ni despliegue.
+
+## Estabilización Desktop (fase 2, parcial)
+
+- Windows puede proteger la clave de la bóveda con DPAPI de usuario, al crear un almacén o al desbloquear uno existente. Es optativo, no vincula dispositivos ni cambia contraseñas de administrador. Una clave migrada sigue funcionando y no se reescribe la bóveda. Si se pierde la cuenta de Windows y no existe otra clave, se conserva el archivo sin prometer que se pueda descifrar; lo sincronizado se puede recuperar mediante una nueva vinculación autorizada.
+- La biblioteca local conserva su acceso sin iniciar sesión. Se verifican el bloqueo voluntario, el desbloqueo tras reiniciar y el rechazo de alteraciones en el blob DPAPI.
 
 ## Website oficial
 

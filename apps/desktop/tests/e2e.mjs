@@ -681,6 +681,29 @@ await runSuite(suiteName, smokeOnly ? [{
       }),
   },
   {
+    name: 'Perfiles: proteger una bóveda con Windows, bloquear y volver a abrir',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        const { operator } = await startApp();
+        await operator.locator('[data-action="shared-library"]').click();
+        const dialog = operator.locator('dialog.shared-dialog');
+        await dialog.getByRole('button', {name:'Proteger con mi cuenta de Windows'}).click();
+        await dialog.getByRole('button', {name:'Bloquear perfiles'}).click();
+        await dialog.getByRole('button', {name:'Desbloquear con Windows'}).waitFor();
+        assert.equal((await desktopInvoke(operator, 'shared_action', {request:{action:'status'}})).unlocked, false);
+        assert.ok((await readFile(join(dataDir, 'profiles.windows-key'))).length > 32);
+        await dialog.getByRole('button', {name:'Cerrar', exact:true}).click();
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
+        await operator.locator('.song-list').waitFor();
+        const restarted = (await startApp()).operator;
+        await restarted.locator('[data-action="shared-library"]').click();
+        const reopened = restarted.locator('dialog.shared-dialog');
+        await reopened.getByRole('button', {name:'Desbloquear con Windows'}).click();
+        await reopened.getByRole('button', {name:'Bloquear perfiles'}).waitFor();
+        assert.deepEqual((await desktopInvoke(restarted, 'shared_action', {request:{action:'status'}})).profiles, []);
+      }),
+  },
+  {
     name: 'Pantallas: configuración y radar flotante nativos sin iniciar captura',
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ startApp }) => {

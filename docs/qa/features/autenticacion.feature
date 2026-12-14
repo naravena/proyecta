@@ -56,3 +56,20 @@ Característica: Autenticación
     Dada una iglesia y administradores sintéticos con contraseña
     Cuando se accede por nombre único y después se prueba ambigüedad, nombre visible e iglesia inexistente
     Entonces se obtiene la sesión correcta solo si se desambigua y los demás intentos reciben 401
+
+  @QA-AUT-008 @P0 @integración @automatizada
+  Escenario: Recordar una clave con DPAPI sin sustituir el almacén portátil
+    # Entorno: Windows; cuenta local de prueba y bóveda sintética temporal
+    # Prueba: apps/desktop/src-tauri/src/windows_vault.rs :: windows_remembering_preserves_the_original_portable_vault
+    # Prueba: apps/desktop/src-tauri/src/windows_vault.rs :: windows_protection_does_not_store_plaintext_and_rejects_tampering
+    Dada una bóveda local existente protegida con una clave
+    Cuando se protege la clave con la cuenta actual de Windows, se vuelve a abrir y se altera una copia del blob
+    Entonces los perfiles y el archivo original permanecen intactos y no se acepta el blob alterado
+
+  @QA-AUT-009 @P0 @sistema @automatizada
+  Escenario: Bloquear un perfil y desbloquearlo con Windows tras reiniciar
+    # Entorno: Windows interactivo o CI con integridad Medium; WebView2 y datos sintéticos aislados
+    # Prueba: apps/desktop/tests/e2e.mjs :: Perfiles: proteger una bóveda con Windows, bloquear y volver a abrir
+    Dado un directorio de datos sin bóveda
+    Cuando se protege el almacén con Windows, se bloquea, se abre la biblioteca local y se reinicia la aplicación
+    Entonces la biblioteca local no requiere clave y Windows vuelve a desbloquear el almacén voluntariamente

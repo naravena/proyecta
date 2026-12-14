@@ -61,7 +61,7 @@ function parseInviteInput(invitation, advancedBase, advancedToken) {
   return { server, secret };
 }
 
-export async function openCollaboration(invoke, openPublication, onChange) {
+export async function openCollaboration(invoke, openPublication, onChange, { useWindowsVault = false } = {}) {
   let pendingInviteCode = consumeInviteFromLocation();
   const dialog = document.createElement("dialog");
   dialog.className = "shared-dialog";
@@ -91,6 +91,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     events = [],
     draftId = crypto.randomUUID();
   const send = (request) => invoke("shared_action", { request });
+  const windowsVault = (request) => invoke("windows_vault", { request });
   let busy = 0;
   const bandOperations = new Map();
   const setBusy = () => {
@@ -215,16 +216,41 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     body.replaceChildren();
     const profiles = section("Perfiles y dispositivo");
     if (!state.unlocked) {
-      text(
-        profiles,
-        "Clave exclusivamente local, mínimo 12 caracteres. No se envía al servidor. Conserva esta clave para reabrir las sesiones cifradas.",
-      );
-      const phrase = field(profiles, "Clave local", "", "password");
+      const windows = useWindowsVault ? await windowsVault({ action: "status" }).catch(() => null) : null;
+      if (version !== renderVersion) return;
+      text(profiles, "La biblioteca de este equipo sigue disponible sin desbloquear las sesiones de la iglesia.");
+      if (windows?.remembered) {
+        button(profiles, "Desbloquear con Windows", async () => {
+          await windowsVault({ action: "unlock" });
+          await refresh();
+        });
+      } else if (windows && !windows.hasVault) {
+        text(profiles, "Puedes proteger una nueva bóveda con tu cuenta de Windows. Si pierdes esa cuenta, podrás solicitar una nueva vinculación para recuperar lo sincronizado, pero Windows no podrá abrir la bóveda anterior.");
+        button(profiles, "Proteger con mi cuenta de Windows", async () => {
+          await windowsVault({ action: "create" });
+          await refresh();
+        });
+      }
+      const manual = windows && !windows.hasVault ? document.createElement("details") : profiles;
+      if (manual !== profiles) {
+        text(manual, "Usar una clave local independiente", "summary");
+        profiles.append(manual);
+      }
+      text(manual, "La clave local (mínimo 12 caracteres) no es tu contraseña administrativa y nunca se envía al servidor. Conserva la clave para volver a abrir la bóveda cifrada.");
+      const phrase = field(manual, "Clave local", "", "password");
       phrase.autocomplete = "off";
-      button(profiles, "Desbloquear / crear almacén", async () => {
+      let remember;
+      if (windows) {
+        const label = text(manual, "", "label");
+        remember = document.createElement("input");
+        remember.type = "checkbox";
+        label.append(remember, " Asociar esta clave a mi cuenta de Windows");
+      }
+      button(manual, "Desbloquear / crear almacén", async () => {
         const value = phrase.value;
         phrase.value = "";
-        await send({ action: "unlock", phrase: value });
+        if (remember?.checked) await windowsVault({ action: "remember", phrase: value });
+        else await send({ action: "unlock", phrase: value });
         await refresh();
       });
       return;

@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (135):** automatizada: 125, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (137):** automatizada: 127, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -15,6 +15,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-AUT-005 | [Recuperación con códigos de un solo uso](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: owner recovery codes are single-use, atomic, revoke sessions and require step-up to rotate`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-AUT-006 | [Registro y recuperación por passkey](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: real passkey registration/recovery rejects wrong origin, RP, UV, replay, counter and revoked credential`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-AUT-007 | [Acceso administrativo por nombre de iglesia](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: name-based admin login avoids manual UUIDs and enforces disambiguation`](../../apps/api/tests/runtime.test.mjs) | automatizada |
+| QA-AUT-008 | [Recordar una clave con DPAPI sin sustituir el almacén portátil](features/autenticacion.feature) | P0 | integración | [`windows_remembering_preserves_the_original_portable_vault`](../../apps/desktop/src-tauri/src/windows_vault.rs)<br>[`windows_protection_does_not_store_plaintext_and_rejects_tampering`](../../apps/desktop/src-tauri/src/windows_vault.rs) | automatizada |
+| QA-AUT-009 | [Bloquear un perfil y desbloquearlo con Windows tras reiniciar](features/autenticacion.feature) | P0 | sistema | [`Perfiles: proteger una bóveda con Windows, bloquear y volver a abrir`](../../apps/desktop/tests/e2e.mjs) | automatizada |
 | QA-BIB-001 | [Añadir un rango bíblico local al servicio](features/biblia.feature) | P1 | componente | [`offline_bible_module_adds_verse_range_as_separate_slides`](../../crates/core-engine/src/lib.rs) | automatizada |
 | QA-BIB-002 | [Dividir una proyección bíblica larga sin truncar ni cambiar el directo](features/biblia.feature) | P1 | componente | [`bible_projection_splits_without_truncating_or_replacing_live`](../../crates/core-engine/src/bible.rs) | automatizada |
 | QA-BIB-003 | [Importar y buscar una edición bíblica tras reabrir](features/biblia.feature) | P1 | integración | [`bible_import_and_search_survive_reopen`](../../apps/desktop/src-tauri/src/bible_store.rs) | automatizada |
