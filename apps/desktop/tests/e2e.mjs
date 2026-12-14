@@ -681,6 +681,86 @@ await runSuite(suiteName, smokeOnly ? [{
       }),
   },
   {
+    name: 'Perfiles: proteger una bóveda con Windows, bloquear y volver a abrir',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        const { operator } = await startApp();
+        await operator.locator('[data-action="shared-library"]').click();
+        const dialog = operator.locator('dialog.shared-dialog');
+        await dialog.getByRole('button', {name:'Proteger con mi cuenta de Windows'}).click();
+        await dialog.getByRole('button', {name:'Bloquear perfiles'}).click();
+        await dialog.getByRole('button', {name:'Desbloquear con Windows'}).waitFor();
+        assert.equal((await desktopInvoke(operator, 'shared_action', {request:{action:'status'}})).unlocked, false);
+        assert.ok((await readFile(join(dataDir, 'profiles.windows-key'))).length > 32);
+        await dialog.getByRole('button', {name:'Cerrar', exact:true}).click();
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
+        await operator.locator('.song-list').waitFor();
+        const restarted = (await startApp()).operator;
+        await restarted.locator('[data-action="shared-library"]').click();
+        const reopened = restarted.locator('dialog.shared-dialog');
+        await reopened.getByRole('button', {name:'Desbloquear con Windows'}).click();
+        await reopened.getByRole('button', {name:'Bloquear perfiles'}).waitFor();
+        assert.deepEqual((await desktopInvoke(restarted, 'shared_action', {request:{action:'status'}})).profiles, []);
+      }),
+  },
+  {
+    name: 'Operador: mantener barras visibles y redimensionar paneles sin scroll global',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        await mkdir(dataDir, { recursive: true });
+        const service = Array.from({length:18}, (_, index) => {
+          const id = crypto.randomUUID();
+          return {id, kind:'custom-text', title:`Elemento sintético ${index + 1}`, slides:[{id, body:'Texto local'}]};
+        });
+        await writeFile(join(dataDir, 'library.json'), JSON.stringify({service}));
+        const {operator} = await startApp();
+        await operator.setViewportSize({width:860, height:625});
+        const dimensions = await operator.evaluate(() => ({
+          width: document.documentElement.scrollWidth,
+          height: document.documentElement.scrollHeight,
+          viewportWidth: innerWidth, viewportHeight: innerHeight,
+          dockBottom: document.querySelector('.v0-control-dock')?.getBoundingClientRect().bottom ?? Infinity,
+        }));
+        assert.equal(dimensions.width, dimensions.viewportWidth);
+        assert.equal(dimensions.height, dimensions.viewportHeight, 'The viewport must not scroll globally');
+        assert.ok(dimensions.dockBottom <= dimensions.viewportHeight);
+        assert.equal(await operator.locator('[data-action="lan-toggle"]').count(), 1);
+        const list = operator.locator('.service-list');
+        await list.hover();
+        await operator.mouse.wheel(0, 320);
+        await operator.waitForFunction(() => (document.querySelector('.service-list')?.scrollTop ?? 0) > 0);
+        assert.equal(await operator.evaluate(() => scrollY), 0);
+        const row = await list.evaluate(node => {
+          node.scrollTop = 320;
+          const listRect = node.getBoundingClientRect();
+          const pane = node.closest('.v0-main')?.getBoundingClientRect();
+          const top = Math.max(listRect.top, pane?.top ?? 0);
+          const bottom = Math.min(listRect.bottom, pane?.bottom ?? innerHeight);
+          const title = [...node.querySelectorAll('.service-title')].find(item => {
+            const rect = item.getBoundingClientRect();
+            return rect.top >= top + 8 && rect.bottom <= bottom - 8;
+          });
+          return {id:title?.closest('.service-card')?.getAttribute('data-id'), scrollTop:node.scrollTop};
+        });
+        assert.ok(row.id && row.scrollTop > 0, JSON.stringify(row));
+        const card = operator.locator(`.service-card[data-id="${row.id}"]`);
+        await card.locator('.service-title').click();
+        await card.and(operator.locator('.selected')).waitFor();
+        assert.equal(await list.evaluate(node => node.scrollTop), row.scrollTop);
+        await operator.setViewportSize({width:640, height:600});
+        assert.equal(await operator.evaluate(() => document.documentElement.scrollWidth), 640);
+        assert.equal(await operator.evaluate(() => document.documentElement.scrollHeight), 600);
+        await operator.getByRole('button', {name:'Guardar', exact:true}).waitFor();
+        await operator.setViewportSize({width:1280, height:760});
+        const splitter = operator.getByRole('separator', {name:'Ancho del panel de proyección'});
+        await splitter.waitFor();
+        const width = Number(await splitter.getAttribute('aria-valuenow'));
+        await splitter.press('ArrowLeft');
+        assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width);
+        assert.equal(await operator.locator('.live-card .v0-canvas').innerText(), 'La salida está en espera');
+      }),
+  },
+  {
     name: 'Pantallas: configuración y radar flotante nativos sin iniciar captura',
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ startApp }) => {
@@ -690,6 +770,14 @@ await runSuite(suiteName, smokeOnly ? [{
         const monitor = panel.locator('[data-monitor]').first();
         await monitor.click();
         assert.equal(await monitor.getAttribute('aria-pressed'), 'true');
+        await panel.locator('[data-mode="profile"]').click();
+        await panel.getByRole('button', {name:'Guardar perfil'}).waitFor();
+        assert.equal(await panel.locator('[data-assign="role"]').isVisible(), false);
+        await panel.locator('[data-mode="outputs"]').click();
+        await panel.getByRole('heading', {name:'Proyección pública y escenario'}).waitFor();
+        assert.equal(await panel.getByRole('button', {name:'Guardar perfil'}).count(), 0);
+        assert.equal(await panel.locator('[data-capture="fps"] option[value="60"]').count(), 1);
+        assert.equal(await panel.locator('[data-capture="fps"] option[value="0"]').count(), 1);
         await panel.locator('[data-mode="radar"]').click();
         await panel.locator('.screen-mode').filter({hasText:'Radar de cursor'}).waitFor();
         assert.equal(await panel.locator('img').count(), 0);

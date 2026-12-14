@@ -8,6 +8,7 @@ const convertFileSrc = tauri?.core?.convertFileSrc;
 const listen = tauri?.event?.listen;
 const windowLabel = tauri?.window?.getCurrentWindow?.().label;
 const view = windowLabel?.startsWith("projector") ? "projector" : windowLabel?.startsWith("stage") ? "stage" : (document.body.dataset.view || "operator");
+document.documentElement.dataset.windowRole = view;
 let outputProfile = null;
 let outputBlack = false;
 let refreshMedia;
@@ -33,6 +34,49 @@ let searchScope = "all";
 let compactLibrary = localStorage.getItem("proyecta-library-compact") === "true";
 
 const app = document.querySelector("#app");
+const railWidthKey = "proyecta-rail-width";
+const minRailWidth = 240;
+const maxRailWidth = 460;
+let railWidth = Math.max(minRailWidth, Math.min(maxRailWidth, Number(localStorage.getItem(railWidthKey)) || 320));
+let resizePointer = null;
+const availableRailWidth = () => Math.min(maxRailWidth, Math.max(minRailWidth, Math.floor(innerWidth * .42)));
+function updateSplitterValue() {
+  const splitter = app.querySelector(".rail-splitter");
+  splitter?.setAttribute("aria-valuemax", availableRailWidth());
+  splitter?.setAttribute("aria-valuenow", Math.min(availableRailWidth(), railWidth));
+}
+
+function updateRailWidth(width) {
+  railWidth = Math.round(Math.max(minRailWidth, Math.min(maxRailWidth, width)));
+  document.documentElement.style.setProperty("--live-rail-width", `${railWidth}px`);
+  updateSplitterValue();
+}
+if (view === "operator") {
+  updateRailWidth(railWidth);
+  window.addEventListener("resize", updateSplitterValue);
+}
+
+app.addEventListener("pointerdown", event => {
+  const splitter = event.target.closest(".rail-splitter");
+  if (!splitter || event.button !== 0) return;
+  event.preventDefault();
+  splitter.focus();
+  resizePointer = event.pointerId;
+});
+window.addEventListener("pointermove", event => {
+  if (resizePointer !== event.pointerId) return;
+  const edge = app.querySelector(".v0-workspace")?.getBoundingClientRect().right;
+  if (edge !== undefined) updateRailWidth(Math.min(availableRailWidth(), edge - event.clientX));
+});
+function endRailResize(event) {
+  if (resizePointer !== event.pointerId) return;
+  resizePointer = null;
+  localStorage.setItem(railWidthKey, railWidth);
+}
+window.addEventListener("pointerup", endRailResize);
+window.addEventListener("pointercancel", endRailResize);
+window.addEventListener("blur", () => { resizePointer = null; });
+
 const overlay = document.createElement("div");
 overlay.id = "overlay";
 document.body.append(overlay);
@@ -190,7 +234,7 @@ function renderControlDock(previewEntry, previewSlide, liveEntry) {
   return '<footer class="v0-control-dock" aria-label="Controles persistentes de proyección">' +
     '<div class="v0-dock-status"><span class="live-indicator ' + status.state + '"><i></i>' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Sin proyección") + '</strong><span>' + (previewEntry ? "Selección: " + esc(previewEntry.title) + (previewSlide?.label ? " · " + esc(previewSlide.label) : "") : "Selecciona una diapositiva") + '</span></div>' +
     '<div class="v0-dock-controls"><button class="btn" data-action="prev-live" title="Anterior (flecha izquierda)">← Anterior</button><button class="btn primary" data-action="go-live" ' + (previewSlide ? "" : "disabled") + '>Proyectar selección <kbd>Enter</kbd></button><button class="btn" data-action="next-live" title="Siguiente (flecha derecha)">Siguiente →</button><span class="v0-dock-divider"></span><button class="btn ' + (state.blankMode === "black" ? "is-selected" : "") + '" data-action="blank">' + (state.blankMode === "black" ? "Mostrar pantalla" : "Pantalla negra") + '</button><button class="btn ' + (projectorOpen ? "is-projector-open" : "") + '" data-action="toggle-projector">' + (projectorOpen ? "Cerrar proyección" : "Abrir proyección") + '</button></div>' +
-    '<div class="v0-dock-tools"><button class="small-btn" data-action="send-alert">Aviso</button>' + (state.alert ? '<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>' : "") + '<button class="small-btn" data-action="lan-toggle">' + (lanInfo.running ? "LAN · QR" : "Control LAN") + '</button><span class="v0-shortcut-hint">← / → · Espacio</span></div></footer>';
+    '<div class="v0-dock-tools"><button class="small-btn" data-action="send-alert">Aviso</button>' + (state.alert ? '<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>' : "") + '<span class="v0-shortcut-hint">← / → · Espacio</span></div></footer>';
 }
 function notify(message) {
   let node = document.querySelector(".toast");
@@ -389,6 +433,13 @@ function renderStage() {
 }
 
 function renderOperator() {
+  const regions = [".v0-main", ".v0-live-rail", ".service-list", ".slide-strip", ".v0-sidebar"];
+  const sameWorkspace = app.querySelector(".v0-main")?.dataset.workspace === workspace;
+  const offsets = sameWorkspace ? regions.map(selector => {
+    const region = app.querySelector(selector);
+    return [region?.scrollLeft || 0, region?.scrollTop || 0];
+  }) : [];
+  const splitterFocused = document.activeElement?.classList.contains("rail-splitter");
   const previewEntry = currentEntry(state.preview);
   const previewSlide = currentSlide(state.preview);
   const liveEntry = currentEntry(state.live);
@@ -404,11 +455,17 @@ function renderOperator() {
   const active = (name) => workspace === name ? " active" : "";
   app.innerHTML = '<div class="shell v0-shell">' +
     '<header class="v0-titlebar"><div class="v0-brand"><div class="brand-mark">P</div><strong>Proyecta</strong><span class="v0-title-separator">/</span><span class="v0-document-name">' + esc(state.serviceName || "Servicio") + '</span></div><div class="v0-title-actions"><button class="btn" data-action="shared-library">Biblioteca compartida</button><button class="btn" data-action="open-service">Abrir</button><button class="btn primary" data-action="save-service">Guardar</button></div></header>' +
-    '<div class="v0-workspace"><nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service"><span>▤</span>Servicio</button><button class="v0-nav-item' + active("library") + '" data-action="tab-library"><span>♫</span>Biblioteca <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible"><span>▧</span>Biblia</button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports"><span>▥</span>Informes</button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item" data-action="display-manager"><span>▣</span>Pantallas</button><button class="v0-nav-item" data-action="lan-toggle"><span>⌁</span>Control LAN <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span>Vista de escenario</button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
-    '<main class="v0-main"><div class="v0-page ' + (workspace === "service" ? "v0-service-page" : "v0-content-page") + '">' + page + '</div></main>' +
+    '<div class="v0-workspace"><nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service" aria-label="Servicio" title="Servicio"' + (workspace === "service" ? ' aria-current="page"' : '') + '><span>▤</span>Servicio</button><button class="v0-nav-item' + active("library") + '" data-action="tab-library" aria-label="Biblioteca" title="Biblioteca"' + (workspace === "library" ? ' aria-current="page"' : '') + '><span>♫</span>Biblioteca <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible" aria-label="Biblia" title="Biblia"' + (workspace === "bible" ? ' aria-current="page"' : '') + '><span>▧</span>Biblia</button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports" aria-label="Informes" title="Informes"' + (workspace === "reports" ? ' aria-current="page"' : '') + '><span>▥</span>Informes</button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item" data-action="display-manager"><span>▣</span>Pantallas</button><button class="v0-nav-item" data-action="lan-toggle" title="Control LAN"><span aria-hidden="true">⌁</span>Control LAN <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span>Vista de escenario</button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
+    '<main class="v0-main" data-workspace="' + workspace + '"><div class="v0-page ' + (workspace === "service" ? "v0-service-page" : "v0-content-page") + '">' + page + '</div></main>' +
+    '<div class="rail-splitter" role="separator" aria-label="Ancho del panel de proyección" aria-orientation="vertical" aria-valuemin="' + minRailWidth + '" aria-valuemax="' + maxRailWidth + '" aria-valuenow="' + railWidth + '" tabindex="0"></div>' +
     renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) +
     '</div>' + renderControlDock(previewEntry, previewSlide, liveEntry) +
     '<footer class="v0-statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin Internet</span><span>' + state.songs.length + ' canciones · ' + state.service.length + ' elementos</span></footer></div>';
+  regions.forEach((selector, index) => {
+    if (offsets[index]) app.querySelector(selector)?.scrollTo(...offsets[index]);
+  });
+  updateSplitterValue();
+  if (splitterFocused) app.querySelector(".rail-splitter")?.focus({preventScroll:true});
 }
 
 function renderLegacyBible() {
@@ -693,7 +750,7 @@ document.addEventListener("dragend", () => {
 });
 
 function showDisplayManager() {
-  overlay.innerHTML = '<div class="modal-backdrop"><section class="modal screen-modal" aria-label="Gestor de pantallas"><h2>Pantallas</h2><div class="screen-panel"></div></section></div>';
+  overlay.innerHTML = '<div class="modal-backdrop"><section class="modal screen-modal" aria-label="Gestor de pantallas"><div class="screen-panel"></div></section></div>';
   const stop = mountDisplays(overlay.querySelector(".screen-panel"), {onClose: () => { stop(); overlay.replaceChildren(); }});
 }
 
@@ -725,7 +782,7 @@ document.addEventListener("click", async (event) => {
   button.closest("details")?.removeAttribute("open");
   try {
     switch (action) {
-      case 'shared-library': await openCollaboration(invoke, id => call('open_shared_publication', {id}), async () => { state = await call("get_snapshot"); render(); }); break;
+      case 'shared-library': await openCollaboration(invoke, id => call('open_shared_publication', {id}), async () => { state = await call("get_snapshot"); render(); }, {desktop:true}); break;
       case "display-manager": showDisplayManager(); break;
       case "tab-library": workspace = "library"; render(); break;
       case "tab-service": workspace = "service"; render(); break;
@@ -807,6 +864,14 @@ document.addEventListener("click", async (event) => {
 
 window.addEventListener("keydown", async (event) => {
   if (!["operator", "projector"].includes(view) || event.altKey) return;
+  if (event.target.closest(".rail-splitter") && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+    const currentWidth = Math.min(railWidth, availableRailWidth());
+    const nextWidth = {ArrowLeft: currentWidth + 16, ArrowRight: currentWidth - 16, Home: minRailWidth, End: availableRailWidth()}[event.key];
+    event.preventDefault();
+    updateRailWidth(Math.min(availableRailWidth(), nextWidth));
+    localStorage.setItem(railWidthKey, railWidth);
+    return;
+  }
   if (event.key === "Escape" && !event.ctrlKey && !event.metaKey) {
     if (event.defaultPrevented || event.isComposing || event.repeat) return;
     if (view === "operator" && document.querySelector("dialog:modal")) return;

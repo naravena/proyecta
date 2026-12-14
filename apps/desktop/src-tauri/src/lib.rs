@@ -12,6 +12,8 @@ mod displays;
 mod lan;
 mod media;
 mod persistence;
+#[cfg(windows)]
+mod windows_vault;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use capture::capture_display;
@@ -1540,6 +1542,8 @@ pub fn run() {
         .invoke_handler({
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 shared_action,
+                #[cfg(windows)]
+                windows_vault::windows_vault,
                 open_shared_publication,
                 get_snapshot,
                 display_panel,

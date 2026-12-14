@@ -15,11 +15,13 @@ Característica: Monitorización local de pantallas
     Dados un servicio en directo y varias pantallas con contenido de prueba
     Cuando se alternan el radar sin vídeo, la captura y la ampliación usando distintas tasas y tamaños
     Entonces el cursor llega a la pantalla correcta, la captura no sale del equipo y se mide el coste frente al directo sin captura
+    Y se muestran resolución y FPS efectivos por monitor sin confundirlos con el refresco de Windows
 
   @QA-MON-003 @P1 @sistema @automatizada
-  Escenario: Abrir el radar integrado y flotante sin capturar el escritorio
+  Escenario: Separar controles y abrir el radar integrado y flotante sin capturar el escritorio
     # Entorno: Windows interactivo o CI con integridad Medium; CDP y WebView2, sin solicitar imágenes reales
     # Prueba: apps/desktop/tests/e2e.mjs :: Pantallas: configuración y radar flotante nativos sin iniciar captura
     Dadas la ventana de operador y la topología real anunciada por Windows
     Cuando se selecciona una pantalla y se abre el radar integrado y flotante
     Entonces no se cargan imágenes y el flotante no puede consultar el estado privado de producción
+    Y las acciones de perfil se separan de controles de salida y están disponibles objetivos Automático y 60 FPS

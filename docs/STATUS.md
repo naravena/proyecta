@@ -3,15 +3,34 @@
 Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
 
 
-## Estabilización Desktop (fase 1, parcial)
+## Estabilización Desktop (fase 1 integrada)
 
 - Proyección: seleccionar una diapositiva del servicio solo cambia la vista previa. Biblia: proyectar con doble clic o Enter inicia la lectura en directo; flechas y botones cambian el versículo sin avanzar sus fragmentos.
 - Escape respeta el diálogo activo del operador; un segundo Escape cierra las salidas públicas sin cambiar escena ni posición. Validado en el operador y la salida pública, con una topología física de dos monitores.
 - Tipografía: Windows enumera familias con GDI, el selector muestra la familia elegida y el tema distingue tamaño manual de reducción por viewport. Las fuentes ausentes conservan la preferencia y usan alternativa local.
 - Multimedia: la política de contenido permitía imágenes pero bloqueaba audio/vídeo del protocolo local. WebView2 ya reproduce el MP4 sintético y la vista previa se abre silenciada. Se conserva el reproductor existente: libVLC o una integración directa con Media Foundation introducirían otro backend sin resolver la causa de este fallo. Transporte local con controles de reproducción, pausa, detener, progreso, búsqueda, volumen y encuadre. Dos salidas WebView2 reales siguieron la misma búsqueda y solo una habilitó audio. Pendientes escucha física, deriva prolongada y más códecs.
 - El selector bíblico incluye libro, capítulo y versículo; la búsqueda Gn 1:1-17 reutiliza el parser Rust. Los versículos largos se ajustan al ancho de su fila.
-- Proyección abre salidas públicas inequívocas con la preferencia activa; no abre salidas ocultas, privadas o sin identidad estable. Verificado en Windows con 175 % en operador y 100 % en salida de 1920×1080 en (329, −1080), sin borde horizontal en el viewport. Pendiente comprobar otros DPI de salida, reconexión y más de una salida pública física.
-- Regresión en WebView2 con datos sintéticos: selección frente a directo y recorrido Génesis 1:1–17 (QA-PRO-007, QA-BIB-008). Quedan pendientes los otros puntos de fase 1, las fases 2–4 y la aceptación física. Sin candidato ni despliegue.
+- Proyección abre salidas públicas inequívocas con la preferencia activa; no abre salidas ocultas, privadas o sin identidad estable. Verificado en Windows con 175 % en operador y 100 % en salida de 1920×1080 en (329, −1080), sin borde horizontal en el viewport. Pendiente comprobar otros DPI de salida, reconexión y más de dos salidas públicas físicas.
+- Regresión en WebView2 con datos sintéticos: selección frente a directo y recorrido Génesis 1:1–17 (QA-PRO-007, QA-BIB-008). Integración en main: c49df94. Queda pendiente la aceptación física completa. Sin candidato ni despliegue.
+
+## Estabilización Desktop (fase 2, parcial)
+
+- Windows puede proteger la clave de la bóveda con DPAPI de usuario, al crear un almacén o al desbloquear uno existente. Es optativo, no vincula dispositivos ni cambia contraseñas de administrador. Una clave migrada sigue funcionando y no se reescribe la bóveda. Si se pierde la cuenta de Windows y no existe otra clave, se conserva el archivo sin prometer que se pueda descifrar; lo sincronizado se puede recuperar mediante una nueva vinculación autorizada.
+- La biblioteca local conserva su acceso sin iniciar sesión. Se verifican el bloqueo voluntario, el desbloqueo tras reiniciar y el rechazo de alteraciones en el blob DPAPI.
+
+- Biblioteca compartida en Desktop: secciones separadas, acciones en cabecera, controles administrativos sujetos al rol consultado al servidor y avance indeterminado durante la carga al vincularse o iniciar sesión. El estado nativo distingue verificación, descarga, aplicación, finalización, trabajo local y error; conserva la última sincronización completada y no calcula porcentajes sin un total.
+- Recuperación administrativa: se reutilizan el cambio de contraseña y los códigos de un solo uso, sin ampliar permisos de plataforma. Se mantiene el mínimo de 15 caracteres del servidor. La ceremonia de passkey exige el origen HTTPS y el RP configurados en el servidor; no se cambia esa validación para WebView2 y la gestión de passkeys no se incorpora en esta entrega.
+- Referencias de interfaz: [guías Windows](https://learn.microsoft.com/en-us/windows/apps/design/guidelines-overview), [navegación](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview), [barras de acciones](https://learn.microsoft.com/en-us/windows/apps/design/controls/command-bar) y [progreso](https://learn.microsoft.com/en-us/windows/apps/design/controls/progress-controls). Se aplican sobre HTML/Tauri, sin incorporar WinUI.
+
+## Estabilización Desktop (fase 3)
+
+- Pantallas separa topología, perfiles, controles, captura y radar. La calidad se elige por monitor; la captura local muestra FPS y resolución efectivos. Se conserva GDI, se evitan las consultas EDID por fotograma y se descartan resultados al dejar captura.
+- Sondeo Windows de cinco segundos: antes 6/6 FPS a objetivo 8, después 8/8; automático 9,2/9,4 con dos fuentes y 17,8 con una. Durante el directo el presupuesto prioriza la salida. Método, CPU, memoria y límites en [Desktop: salidas, radar y Biblia](DESKTOP-DISPLAYS.md#captura-y-presupuesto).
+
+## Estabilización Desktop (fase 4)
+
+- Barras de acciones y navegación con altura limitada al viewport; se desplazan las regiones de contenido y se mantiene la posición de la lista al seleccionar. El separador del panel de proyección admite puntero y teclado, sin modificar el directo. Control LAN queda en la navegación. WebView2 comprueba viewports de 640, 860 y 1280 px; quedan gestos de touchpad y otros DPI para aceptación física.
+- Se usaron [layout adaptable](https://learn.microsoft.com/en-us/windows/apps/design/layout/layouts-with-xaml), [interacción de teclado](https://learn.microsoft.com/en-us/windows/apps/design/input/keyboard-interactions), [tipografía](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography), [geometría](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/geometry) y el [ejemplo de navegación de WinUI Gallery](https://github.com/microsoft/WinUI-Gallery/blob/main/WinUIGallery/Samples/NavigationView/NavigationViewPage.xaml) como referencias, sin migrar de Tauri.
 
 ## Website oficial
 

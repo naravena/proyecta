@@ -19,20 +19,34 @@ function layout(displays) {
 export function mountDisplays(root, {floating = false, onClose} = {}) {
   let panel, geometry = "", selected = "", selectedIndex = -1;
   let mode = floating ? "radar" : "config", enlarged = false, stopped = false, generation = 0;
-  let fps = 2, resolution = 320, frameIndex = 0, refreshTicket = 0;
+  let fps = 0, selectedOnly = false, frameIndex = 0, refreshTicket = 0;
+  let frameCost = 8;
+  const resolutionByMonitor = new Map();
+  const frames = new Map();
+  const due = new Map();
   const urls = new Map();
+  const monitorKey = display => display?.id || `${display?.x}:${display?.y}`;
 
-  root.innerHTML = `<div class="screen-toolbar">
-    ${floating ? "" : '<button type="button" class="btn" data-mode="config">Asignar salidas</button>'}
+  root.innerHTML = `
+  <header class="screen-header">
+    <h2>${floating ? "Monitorización local" : "Pantallas"}</h2>
+    <div class="screen-toolbar">
+      <button type="button" class="btn" data-screen="rescue">Rescatar cursor</button>
+      ${floating ? "" : '<button type="button" class="btn" data-screen="identify">Identificar</button><button type="button" class="btn" data-screen="float">Flotante</button><button type="button" class="btn" data-screen="close">Cerrar panel</button>'}
+    </div>
+  </header>
+  <div class="screen-toolbar" role="group" aria-label="Secciones de pantallas">
+    ${floating ? "" : '<button type="button" class="btn" data-mode="config">Asignar salidas</button><button type="button" class="btn" data-mode="profile">Perfil de contenido</button><button type="button" class="btn" data-mode="outputs">Control de salidas</button>'}
     <button type="button" class="btn" data-mode="radar">Radar (sin vídeo)</button>
     <button type="button" class="btn" data-mode="capture">Captura real</button>
-    <button type="button" class="btn" data-screen="rescue">Rescatar cursor</button>
-    ${floating ? "" : '<button type="button" class="btn" data-screen="identify">Identificar</button><button type="button" class="btn" data-screen="float">Flotante</button><button type="button" class="btn" data-screen="close">Cerrar panel</button>'}
   </div>
   <div class="screen-toolbar capture-settings" hidden>
-    <label>FPS por monitor <select class="field" data-capture="fps">${[1,2,4,8].map(n => option(n,n,2)).join("")}</select></label>
-    <label>Resolución máxima <select class="field" data-capture="resolution">${[160,320,640,960].map(n => option(n,n+" px",320)).join("")}</select></label>
-    <label><input type="checkbox" data-capture="enlarge"> Ampliar la miniatura seleccionada</label>
+    <label>FPS objetivo <select class="field" data-capture="fps">${[0,2,4,8,15,24,30,45,60,90,120,144,240].map(n => option(n,n || "Automático",0)).join("")}</select></label>
+    <label>Calidad del monitor seleccionado <select class="field" data-capture="resolution">${[160,320,640,960,1280].map(n => option(n,n+" px",320)).join("")}</select></label>
+    <label><input type="checkbox" data-capture="selected"> Capturar solo el seleccionado</label>
+    <label><input type="checkbox" data-capture="enlarge"> Ampliar el seleccionado</label>
+    <button type="button" class="btn" data-screen="jump">Saltar al seleccionado</button>
+    <output data-capture-display></output>
   </div>
   <p class="screen-mode" role="status"></p><p class="screen-error" role="alert"></p>
   <div class="screen-map-box"><div class="screen-map"></div></div>
@@ -48,6 +62,8 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
     generation++;
     for (const url of urls.values()) URL.revokeObjectURL(url);
     urls.clear();
+    frames.clear();
+    due.clear();
     root.querySelectorAll(".screen-map img, .screen-expanded img").forEach(img => img.remove());
     root.querySelectorAll(".screen-frame-status").forEach(node => { node.textContent = ""; });
   }
@@ -79,6 +95,12 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
   }
 
   function highlight() {
+    const display = panel.monitors[selectedIndex];
+    const resolution = root.querySelector('[data-capture="resolution"]');
+    resolution.value = resolutionByMonitor.get(monitorKey(display)) || 320;
+    resolution.disabled = !display;
+    const rate = root.querySelector("[data-capture-display]");
+    rate.textContent = display ? `${display.name} · ${display.refreshHz ? display.refreshHz.toFixed(1) + " Hz de Windows" : "frecuencia no informada"}` : "";
     const cursor = panel.cursor;
     for (const node of map.querySelectorAll("[data-monitor]")) {
       const index = Number(node.dataset.monitor);
@@ -97,6 +119,8 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
     if (!profile) { host.innerHTML = ""; return; }
     const order = [...profile.fields, ...Object.keys(fields).filter(key => !profile.fields.includes(key))];
     host.innerHTML = `<form class="screen-profile-form">
+      <div class="screen-toolbar screen-profile-actions"><button class="btn primary" name="operation" value="${creating ? "new" : "save"}">Guardar perfil</button>
+      ${creating ? "" : '<button class="btn" name="operation" value="duplicate">Duplicar perfil</button>'}</div>
       <label>Nombre <input class="field" name="name" maxlength="80" required value="${escape(profile.name)}"></label>
       <label>Fuente <select class="field" name="font">${fonts.map(font => option(font, font, profile.font)).join("")}</select></label>
       <label>Tamaño <input class="field" type="number" name="size" min="16" max="120" required value="${profile.size}"></label>
@@ -109,13 +133,11 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
         <button type="button" class="small-btn" data-order="up" aria-label="Subir ${fields[key]}">↑</button>
         <button type="button" class="small-btn" data-order="down" aria-label="Bajar ${fields[key]}">↓</button>
       </div>`).join("")}</fieldset>
-      <div class="screen-toolbar"><button class="btn primary" name="operation" value="${creating ? "new" : "save"}">Guardar perfil</button>
-      ${creating ? "" : '<button class="btn" name="operation" value="duplicate">Duplicar perfil</button>'}</div>
     </form>`;
   }
 
   function renderConfig(profileId) {
-    config.hidden = floating || mode !== "config";
+    config.hidden = floating || mode === "capture";
     if (config.hidden) return;
     const display = panel.monitors[selectedIndex];
     const assignment = selected ? panel.assignments[selected] : null;
@@ -126,6 +148,7 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
     const outputButtons = (target, values) => values.map(control => `<button type="button" class="small-btn" data-control="${control}" data-role="${target}">${controls[control]}</button>`).join("");
     const disconnected = Object.entries(panel.assignments).filter(([id]) => !panel.monitors.some(display => display.id === id));
     config.innerHTML = `
+      <section ${mode === "config" ? "" : "hidden"}>
       ${panel.monitors.some(d => d.duplicated) ? '<p role="status">Windows presenta una pantalla duplicada o ambigua. Usa Extender para asignarla de forma independiente.</p>' : ''}
       <div class="screen-toolbar screen-drag-roles">${roleOptions.map(([key,label]) => `<button type="button" class="btn" data-drag-role="${key}" draggable="true">${label}</button>`).join("")}</div>
       ${display ? `<p><strong>Pantalla ${selectedIndex + 1} · ${escape(display.name)}</strong> · ${display.width}×${display.height} · ${display.rotation === null ? (display.width >= display.height ? "horizontal" : "vertical") : display.rotation + "°"} · (${display.x}, ${display.y}) · ${Math.round(display.scale * 96)} DPI</p>` : ""}
@@ -133,19 +156,29 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
       ${display && !selected ? '<p>No se puede reconocer esta pantalla inequívocamente.</p>' : ""}
       ${selected ? `<div class="screen-toolbar">
         <label>Salida <select class="field" data-assign="role">${option("", "Sin asignar", assignment?.role || "")}${roleOptions.map(([key,label]) => option(key,label,assignment?.role)).join("")}</select></label>
-        ${assignment && assignment.role !== "operator" ? `<label>Perfil <select class="field" data-assign="profile">${Object.entries(panel.profiles).map(([id,p]) => option(id,p.name,assignedProfile)).join("")}</select></label>` : ""}
+
       </div>` : ""}
+      ${disconnected.map(([id,a]) => `<div class="screen-toolbar"><span>${escape(a.name)} · ${roles[a.role]} · desconectada</span><button type="button" class="small-btn" data-forget="${escape(id)}">Quitar asignación</button></div>`).join("")}
+      </section>
+      <section ${mode === "outputs" ? "" : "hidden"}>
+      <h3>Proyección pública y escenario</h3>
       ${assignment?.role === "public" ? `<label><input type="checkbox" data-auto-open ${assignment.autoOpen ? "checked" : ""}> Abrir al proyectar una selección</label>` : ""}
       ${assignment && assignment.role !== "operator" ? `<div class="screen-toolbar"><strong>${state?.enabled ? (state.hidden ? "Oculta" : state.black ? "Activada · negro" : "Activada") : "Cerrada"}</strong>${outputButtons("", Object.keys(controls))}</div>` : ""}
       ${["public","stage"].map(role => `<div class="screen-toolbar"><strong>${roles[role]}</strong>${outputButtons(role, ["open","close","hide","show"])}</div>`).join("")}
-      ${disconnected.map(([id,a]) => `<div class="screen-toolbar"><span>${escape(a.name)} · ${roles[a.role]} · desconectada</span><button type="button" class="small-btn" data-forget="${escape(id)}">Quitar asignación</button></div>`).join("")}
+
+      </section>
+      <section ${mode === "profile" ? "" : "hidden"}>
+        ${assignment && assignment.role !== "operator" ? `<label>Perfil <select class="field" data-assign="profile">${Object.entries(panel.profiles).map(([id,p]) => option(id,p.name,assignedProfile)).join("")}</select></label>` : ""}
       <div class="screen-toolbar"><h3>Perfiles de salida</h3><button type="button" class="btn" data-screen="new-profile">Nuevo perfil</button></div>
       <label>Editar perfil <select class="field" data-profile-editor>${Object.entries(panel.profiles).map(([id,p]) => option(id,p.name,editing)).join("")}</select></label>
       <p>En público solo están disponibles el contenido, la siguiente diapositiva, la referencia, el reloj y los avisos públicos.</p>
       <div class="screen-profile-editor"></div>
+      </section>
+      <section ${mode === "radar" ? "" : "hidden"}>
       <label>Atajo de rescate: Ctrl + Shift + <select class="field" data-rescue-key>${[0,32,...Array.from({length:26},(_,i) => 65+i)].map(key => option(key,key === 0 ? "Desactivado" : key === 32 ? "Espacio" : String.fromCharCode(key),panel.rescueKey)).join("")}</select></label>
-      ${panel.hotkeyConflict ? '<p role="status">El atajo está ocupado. Elige otra tecla o usa Rescatar cursor.</p>' : ""}`;
-    renderProfile(config.querySelector("[data-profile-editor]").value);
+      ${panel.hotkeyConflict ? '<p role="status">El atajo está ocupado. Elige otra tecla o usa Rescatar cursor.</p>' : ""}
+      </section>`;
+    if (mode === "profile") renderProfile(editing);
   }
 
   async function refresh(redraw = false) {
@@ -178,6 +211,8 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
     expanded.hidden = mode !== "capture" || !enlarged;
     root.querySelector(".screen-mode").textContent = {
       config:"Selecciona un monitor o arrastra un tipo de salida hasta él.",
+      profile:"Selecciona el monitor y el perfil de contenido que quieres editar.",
+      outputs:"Abre, cierra u oculta salidas por monitor o por tipo.",
       radar:"Radar de cursor. Haz clic en una pantalla para llevar el cursor a su centro.",
       capture:"Captura local del escritorio; no es la vista previa de Proyecta. Windows puede ocultar contenido protegido.",
     }[mode];
@@ -207,16 +242,20 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
     if (button.dataset.screen === "new-profile") renderProfile("public", true);
     if (button.dataset.screen === "identify") await send({action:"identify"});
     if (button.dataset.screen === "rescue") await invoke("radar_rescue");
+    if (button.dataset.screen === "jump") {
+      const display = panel.monitors[selectedIndex];
+      if (display) await invoke("radar_jump", {x:display.x, y:display.y});
+    }
     if (button.dataset.dragRole && selectedIndex >= 0) await assign(selectedIndex, button.dataset.dragRole);
     if (button.dataset.monitor !== undefined) {
       selectedIndex = Number(button.dataset.monitor);
       selected = panel.monitors[selectedIndex]?.id || "";
-      if (mode === "config") renderConfig();
-      else {
-        if (enlarged && mode === "capture") clearFrames();
+      if (mode === "radar") {
         const display = panel.monitors[selectedIndex];
         if (display) await invoke("radar_jump", {x:display.x, y:display.y});
-      }
+      } else if (mode === "capture") {
+        if (enlarged || selectedOnly) clearFrames();
+      } else renderConfig();
       highlight();
     }
     if (button.dataset.control) {
@@ -232,8 +271,13 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
 
   async function change(event) {
     const target = event.target;
-    if (target.dataset.capture === "fps") fps = Number(target.value);
-    if (target.dataset.capture === "resolution") { resolution = Number(target.value); clearFrames(); }
+    if (target.dataset.capture === "fps") { fps = Number(target.value); due.clear(); }
+    if (target.dataset.capture === "resolution") {
+      const display = panel.monitors[selectedIndex];
+      if (display) resolutionByMonitor.set(monitorKey(display), Number(target.value));
+      clearFrames();
+    }
+    if (target.dataset.capture === "selected") { selectedOnly = target.checked; clearFrames(); }
     if (target.dataset.capture === "enlarge") { enlarged = target.checked; expanded.hidden = !enlarged; clearFrames(); }
     if (target.dataset.assign === "role") await assign(selectedIndex, target.value);
     if (target.dataset.assign === "profile") await assign(selectedIndex, panel.assignments[selected].role, target.value);
@@ -277,40 +321,72 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
       const count = panel?.monitors.length || 0;
       if (mode !== "capture" || !count || document.hidden) { await delay(120); continue; }
       const ticket = generation;
-      const step = frameIndex++;
-      // A focused enlargement gets alternate slots; spare slots cycle through every monitor.
-      const large = enlarged && selectedIndex >= 0 && step % 2 === 0;
-      const index = large ? selectedIndex : (enlarged ? Math.floor(step / 2) : step) % count;
-      const node = large ? expanded : map.querySelector(`[data-monitor="${index}"]`);
-      const key = large ? "expanded" : index;
-      const {x, y} = panel.monitors[index];
       const started = performance.now();
+      let index = -1;
+      let next = Infinity;
+      for (let offset = 0; offset < count; offset++) {
+        const candidate = (frameIndex + offset) % count;
+        if (selectedOnly && candidate !== selectedIndex) continue;
+        const time = due.get(candidate) || 0;
+        if (time <= started) { index = candidate; break; }
+        next = Math.min(next, time);
+      }
+      if (index < 0) { await delay(Math.min(120, next - started)); continue; }
+      frameIndex = (index + 1) % count;
+      const display = panel.monitors[index];
+      const {x, y} = display;
+      const goal = Math.min(fps || Infinity, display.refreshHz || 60);
+      due.set(index, started + 1000 / goal);
+      const large = enlarged && index === selectedIndex;
+      const node = map.querySelector(`[data-monitor="${index}"]`);
+      const quality = resolutionByMonitor.get(monitorKey(display)) || 320;
+      const resolution = large ? Math.min(quality * 2, 1280) : quality;
+      let url;
       try {
-        const bytes = await invoke("capture_display", {x, y, resolution:large ? Math.min(resolution * 2, 1280) : resolution});
-        if (!stopped && ticket === generation && mode === "capture" && node) {
-          const previous = urls.get(key);
-          const url = URL.createObjectURL(new Blob([Array.isArray(bytes) ? Uint8Array.from(bytes) : bytes], {type:"image/bmp"}));
-          const img = node.querySelector("img") || new Image();
-          img.alt = large ? "Monitor ampliado" : "";
-          img.src = url;
-          if (!img.isConnected) node.prepend(img);
-          const status = node.querySelector(".screen-frame-status");
-          if (status) status.textContent = "";
-          if (previous) URL.revokeObjectURL(previous);
-          urls.set(key, url);
+        const data = await invoke("capture_display", {x, y, resolution});
+        if (stopped || ticket !== generation || mode !== "capture" || !node) continue;
+        const bytes = Array.isArray(data) ? Uint8Array.from(data) : data;
+        url = URL.createObjectURL(new Blob([bytes], {type:"image/bmp"}));
+        const img = node.querySelector("img") || new Image();
+        img.alt = "";
+        img.src = url;
+        await img.decode();
+        if (stopped || ticket !== generation || !node.isConnected) continue;
+        if (!img.isConnected) node.prepend(img);
+        if (large) {
+          const preview = expanded.querySelector("img") || new Image();
+          preview.alt = "Monitor seleccionado ampliado";
+          preview.src = url;
+          if (!preview.isConnected) expanded.replaceChildren(preview);
         }
+        const previous = urls.get(index);
+        if (previous) URL.revokeObjectURL(previous);
+        urls.set(index, url);
+        url = null;
+        const now = performance.now();
+        const times = [...(frames.get(index) || []).slice(-7), now];
+        frames.set(index, times);
+        const effective = times.length > 1 ? ((times.length - 1) * 1000 / (now - times[0])).toFixed(1) : "—";
+        node.querySelector(".screen-frame-status").textContent =
+          `${img.naturalWidth}×${img.naturalHeight} · ${effective} FPS`;
       } catch (failure) {
         if (ticket === generation && node && String(failure) !== "Captura ocupada") {
           node.querySelector("img")?.remove();
-          if (urls.has(key)) URL.revokeObjectURL(urls.get(key));
-          urls.delete(key);
-          const status = node.querySelector(".screen-frame-status");
-          if (status) status.textContent = String(failure);
-          else node.textContent = String(failure);
+          if (large) expanded.replaceChildren();
+          if (urls.has(index)) URL.revokeObjectURL(urls.get(index));
+          urls.delete(index);
+          frames.delete(index);
+          node.querySelector(".screen-frame-status").textContent = String(failure);
         }
+      } finally {
+        if (url) URL.revokeObjectURL(url);
       }
-      const budget = Math.min(12, fps * count + (enlarged ? fps : 0));
-      await delay(Math.max(0, 1000 / budget - (performance.now() - started)));
+      const time = performance.now() - started;
+      frameCost = frameCost * .8 + time * .2;
+      const projecting = panel.projectionActive || Object.values(panel.active).some(output => output.enabled && !output.hidden);
+      // One in-flight frame and a work/rest ratio based on observed capture/decode cost.
+      // During projection, leave more time for rendering and input even at high FPS targets.
+      await delay(Math.max(0, frameCost * (projecting ? 2.4 : 1.55) - time));
     }
   }
 

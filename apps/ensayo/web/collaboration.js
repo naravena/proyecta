@@ -61,10 +61,10 @@ function parseInviteInput(invitation, advancedBase, advancedToken) {
   return { server, secret };
 }
 
-export async function openCollaboration(invoke, openPublication, onChange) {
+export async function openCollaboration(invoke, openPublication, onChange, { desktop = false } = {}) {
   let pendingInviteCode = consumeInviteFromLocation();
   const dialog = document.createElement("dialog");
-  dialog.className = "shared-dialog";
+  dialog.className = desktop ? "shared-dialog shared-dialog-desktop" : "shared-dialog";
   const heading = document.createElement("h2");
   heading.textContent = "Biblioteca compartida";
   const message = document.createElement("p");
@@ -76,8 +76,36 @@ export async function openCollaboration(invoke, openPublication, onChange) {
   const showError = (error) => {
     alert.textContent = error instanceof Error ? error.message : String(error);
   };
+  const header = document.createElement("header");
+  header.className = "shared-header";
+  const actions = document.createElement("div");
+  actions.className = "shared-header-actions";
+  header.append(heading, actions);
+  const progress = document.createElement("progress");
+  progress.setAttribute("aria-label", "Actividad de la biblioteca");
+  progress.hidden = true;
   const body = document.createElement("div");
-  dialog.append(heading, message, alert, body);
+  body.className = "shared-content";
+  const navigation = document.createElement("nav");
+  navigation.setAttribute("aria-label", "Secciones de la biblioteca compartida");
+  navigation.className = "shared-navigation";
+  const sections = [
+    ["profile", "Mi perfil e iglesia"], ["library", "Biblioteca y sincronización"],
+    ["groups", "Grupos de alabanza"], ["members", "Integrantes y roles"],
+    ["devices", "Invitaciones y dispositivos"], ["security", "Seguridad y recuperación"],
+    ["advanced", "Configuración avanzada"],
+  ];
+  let selectedSection = "profile";
+  let panes = new Map();
+  function showSection(id) {
+    selectedSection = id;
+    for (const [key, pane] of panes) pane.hidden = key !== id;
+    for (const item of navigation.querySelectorAll("button")) {
+      if (item.dataset.section === id) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    }
+  }
+  dialog.append(header, message, progress, alert, navigation, body);
   document.body.append(dialog);
   dialog.addEventListener("close", () => {
     onChange?.().catch(() => {});
@@ -91,11 +119,52 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     events = [],
     draftId = crypto.randomUUID();
   const send = (request) => invoke("shared_action", { request });
+  function updateSync(active, loading = false) {
+    if (!active && !loading) return;
+    const pending = active?.pending?.length;
+    const count = active?.availableSongs;
+    const last = active?.lastSyncMs;
+    message.textContent = [
+      loading ? "Cargando canciones y repertorios disponibles" : active.connection,
+      Number.isInteger(count) ? `${count} canciones disponibles` : "",
+      pending ? `${pending} cambios pendientes` : "",
+      last ? `Última sincronización: ${new Date(last).toLocaleString()}` : "",
+    ].filter(Boolean).join(" · ");
+    progress.hidden = !loading && !["authentication", "download", "apply"].includes(active?.phase);
+  }
+  const statusTimer = desktop ? setInterval(async () => {
+    const scope = state?.active?.scope;
+    if (!dialog.open || !scope || busy) return;
+    try {
+      const current = (await send({action:"syncStatus"})).active;
+      if (dialog.open && current?.scope === scope && state?.active?.scope === scope && !busy) {
+        updateSync(current);
+      }
+    } catch { /* Refresh and reconnect remain available. */ }
+  }, 1600) : null;
+  const windowsVault = (request) => invoke("windows_vault", { request });
+  async function finishAuthentication(request) {
+    if (desktop) {
+      progress.hidden = false;
+      message.textContent = "Autenticando con el servidor";
+    }
+    let linked;
+    try {
+      linked = await send(request);
+    } finally {
+      if (desktop) progress.hidden = true;
+    }
+    if (desktop && linked?.linkedProfileId) {
+      await send({action:"activate", id:linked.linkedProfileId, band:null});
+      selectedSection = "library";
+    }
+    await refresh();
+  }
   let busy = 0;
   const bandOperations = new Map();
   const setBusy = () => {
     for (const control of dialog.querySelectorAll("button"))
-      control.disabled = busy > 0;
+      if (!control.matches("[data-always-available]")) control.disabled = busy > 0;
   };
   const safely = (fn) => async () => {
     alert.textContent = "";
@@ -139,10 +208,10 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     parent.append(wrapper);
     return input;
   };
-  const section = (label) => {
+  const section = (label, area = "library") => {
     const el = document.createElement("section");
     text(el, label, "h3");
-    body.append(el);
+    (panes.get(area) || body).append(el);
     return el;
   };
   const select = (parent, label, options) => {
@@ -194,8 +263,13 @@ export async function openCollaboration(invoke, openPublication, onChange) {
       "Guardado local. Pendiente de autorización y sincronización.";
     await refresh();
   };
-  button(dialog, "Cerrar", () => dialog.close());
-  dialog.onclose = () => dialog.remove();
+  if (desktop) button(actions, "Actualizar", refresh);
+  const close = button(desktop ? actions : dialog, "Cerrar", () => dialog.close());
+  close.dataset.alwaysAvailable = "";
+  dialog.onclose = () => {
+    clearInterval(statusTimer);
+    dialog.remove();
+  };
   dialog.showModal();
   async function allDrafts() {
     const result = [];
@@ -212,19 +286,61 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     const report = await send({ action: "status" });
     if (version !== renderVersion) return;
     state = report;
+    progress.hidden = true;
+    message.textContent = "";
     body.replaceChildren();
-    const profiles = section("Perfiles y dispositivo");
+    navigation.replaceChildren();
+    panes = new Map();
+    if (desktop && state.unlocked) {
+      for (const [id, label] of sections) {
+        if (["groups", "members"].includes(id) && !state.profiles.length) continue;
+        const pane = document.createElement("div");
+        panes.set(id, pane);
+        body.append(pane);
+        const item = button(navigation, label, () => showSection(id));
+        item.dataset.section = id;
+      }
+      showSection(panes.has(selectedSection) ? selectedSection : "profile");
+    } else {
+      selectedSection = "profile";
+    }
+    const profiles = section("Perfiles y dispositivo", "profile");
     if (!state.unlocked) {
-      text(
-        profiles,
-        "Clave exclusivamente local, mínimo 12 caracteres. No se envía al servidor. Conserva esta clave para reabrir las sesiones cifradas.",
-      );
-      const phrase = field(profiles, "Clave local", "", "password");
+      const windows = desktop ? await windowsVault({ action: "status" }).catch(() => null) : null;
+      if (version !== renderVersion) return;
+      text(profiles, "La biblioteca de este equipo sigue disponible sin desbloquear las sesiones de la iglesia.");
+      if (windows?.remembered) {
+        button(profiles, "Desbloquear con Windows", async () => {
+          await windowsVault({ action: "unlock" });
+          await refresh();
+        });
+      } else if (windows && !windows.hasVault) {
+        text(profiles, "Puedes proteger una nueva bóveda con tu cuenta de Windows. Si pierdes esa cuenta, podrás solicitar una nueva vinculación para recuperar lo sincronizado, pero Windows no podrá abrir la bóveda anterior.");
+        button(profiles, "Proteger con mi cuenta de Windows", async () => {
+          await windowsVault({ action: "create" });
+          await refresh();
+        });
+      }
+      const manual = windows && !windows.hasVault ? document.createElement("details") : profiles;
+      if (manual !== profiles) {
+        text(manual, "Usar una clave local independiente", "summary");
+        profiles.append(manual);
+      }
+      text(manual, "La clave local (mínimo 12 caracteres) no es tu contraseña administrativa y nunca se envía al servidor. Conserva la clave para volver a abrir la bóveda cifrada.");
+      const phrase = field(manual, "Clave local", "", "password");
       phrase.autocomplete = "off";
-      button(profiles, "Desbloquear / crear almacén", async () => {
+      let remember;
+      if (windows) {
+        const label = text(manual, "", "label");
+        remember = document.createElement("input");
+        remember.type = "checkbox";
+        label.append(remember, " Asociar esta clave a mi cuenta de Windows");
+      }
+      button(manual, "Desbloquear / crear almacén", async () => {
         const value = phrase.value;
         phrase.value = "";
-        await send({ action: "unlock", phrase: value });
+        if (remember?.checked) await windowsVault({ action: "remember", phrase: value });
+        else await send({ action: "unlock", phrase: value });
         await refresh();
       });
       return;
@@ -278,6 +394,9 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     let rosterCache = null;
     profile.onchange = () => {
       rosterCache = null;
+      groupAdmin.hidden = true;
+      adminSecurity.replaceChildren();
+      recoveryCodes.replaceChildren();
       bands();
       showMembers();
     };
@@ -290,6 +409,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
         id: requireProfile(),
         band: band.value || null,
       });
+      if (desktop) selectedSection = "library";
       await refresh();
     });
     button(profileControls, "Actualizar bandas", async () => {
@@ -298,9 +418,13 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     });
     const groups = document.createElement("details");
     text(groups, "Grupos de alabanza e integrantes", "summary");
-    profileControls.append(groups);
-    const groupName = field(groups, "Nombre del grupo");
-    button(groups, "Crear grupo (administración)", async () => {
+    (panes.get("groups") || profileControls).append(groups);
+    if (desktop) groups.open = true;
+    const groupAdmin = document.createElement("div");
+    groupAdmin.hidden = true;
+    groups.append(groupAdmin);
+    const groupName = field(groupAdmin, "Nombre del grupo");
+    button(groupAdmin, "Crear grupo (administración)", async () => {
       const id = requireProfile();
       const name = groupName.value.trim();
       if (!name || name.length > 100) throw new Error("Introduce un nombre de grupo válido.");
@@ -316,26 +440,31 @@ export async function openCollaboration(invoke, openPublication, onChange) {
       await refresh();
     });
     const members = document.createElement("div");
-    groups.append(members);
+    const roster = panes.get("members") || groups;
+    roster.append(members);
     const churchMembers = document.createElement("div");
-    groups.append(churchMembers);
+    roster.append(churchMembers);
     async function loadRoster() {
       rosterCache = await send({
         action: "account",
         id: requireProfile(),
         operation: { kind: "members" },
       });
+      groupAdmin.hidden = !isChurchAdmin();
       showMembers();
       showChurchMembers();
     }
-    button(groups, "Cargar integrantes y roles de la iglesia", loadRoster);
+    const selectedUser = () => state.profiles.find((item) => item.id === profile.value)?.userId;
+    const isChurchAdmin = () => rosterCache?.members?.some(member => member.userId === selectedUser() && member.role === "admin");
+    button(roster, "Cargar integrantes y roles de la iglesia", loadRoster);
     function showMembers() {
       members.replaceChildren();
       const selectedBand = state.profiles.find((p) => p.id === profile.value)
         ?.bands.find((item) => item.id === band.value);
       if (!selectedBand) return;
       const bandRoles = rosterCache?.bandMembers?.filter((m) => m.bandId === selectedBand.id) || [];
-      if (rosterCache?.members?.length) {
+      const canManageGroup = isChurchAdmin() || bandRoles.some(role => role.userId === selectedUser() && role.role === "director");
+      if (canManageGroup && rosterCache?.members?.length) {
         const available = rosterCache.members.filter(
           (m) => !(selectedBand.members || []).some((bm) => bm.userId === m.userId),
         );
@@ -362,7 +491,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
         const roleInfo = bandRoles.find((r) => r.userId === member.userId);
         const isProtected = roleInfo ? (roleInfo.protected || roleInfo.role === "director") : false;
         text(row, `${member.displayName}${roleInfo ? ` · ${roleInfo.role}` : ""}`);
-        if (roleInfo && !roleInfo.protected) {
+        if (isChurchAdmin() && roleInfo && !roleInfo.protected && roleInfo.role !== "director") {
           button(row, "Hacer director (admin)", async () => {
             await send({
               action: "account",
@@ -377,7 +506,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
             });
             await loadRoster();
           });
-        } else if (roleInfo?.role === "director") {
+        } else if (isChurchAdmin() && roleInfo?.role === "director") {
           button(row, "Quitar dirección (admin)", async () => {
             await send({
               action: "account",
@@ -393,7 +522,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
             await loadRoster();
           });
         }
-        if (!isProtected) {
+        if (canManageGroup && !isProtected) {
           button(row, "Retirar del grupo", async () => {
             if (!confirm("¿Retirar este integrante del grupo?")) return;
             await send({
@@ -415,7 +544,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
         const row = document.createElement("div");
         churchMembers.append(row);
         text(row, `${person.displayName} · ${person.role}${person.isOwner ? " · propietario" : ""}`);
-        if (!person.isOwner) {
+        if (isChurchAdmin() && !person.isOwner) {
           const roleSelect = select(row, "Rol iglesia", [
             ["viewer", "Lector / miembro"],
             ["editor", "Editor"],
@@ -441,23 +570,58 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     showMembers();
     const account = document.createElement("details");
     text(account, "Seguridad y sesiones", "summary");
-    profileControls.append(account);
-    const password = field(
-      account,
-      "Contraseña administrativa (refuerzo de cinco minutos)",
-      "",
-      "password",
-    );
-    password.autocomplete = "off";
-    button(account, "Reforzar sesión", async () => {
-      const value = password.value;
-      password.value = "";
-      await send({
-        action: "account",
-        id: requireProfile(),
-        operation: { kind: "reinforce", password: value },
+    (panes.get("security") || profileControls).append(account);
+    if (desktop) {
+      account.open = true;
+      account.hidden = !hasProfiles;
+      groups.hidden = !hasProfiles;
+    }
+    const adminSecurity = document.createElement("div");
+    const recoveryCodes = document.createElement("div");
+    account.append(adminSecurity, recoveryCodes);
+    button(account, "Consultar permisos de mi cuenta", async () => {
+      const id = requireProfile();
+      const actor = await send({action:"account", id, operation:{kind:"profile"}});
+      if (profile.value !== id) return;
+      adminSecurity.replaceChildren();
+      recoveryCodes.replaceChildren();
+      text(adminSecurity, `Rol en la iglesia: ${actor.role === "admin" ? "Administrador" : "Integrante"}`);
+      if (actor.role !== "admin") return;
+      const password = field(adminSecurity, "Contraseña administrativa (refuerzo de cinco minutos)", "", "password");
+      password.autocomplete = "current-password";
+      button(adminSecurity, "Reforzar sesión", async () => {
+        const value = password.value;
+        password.value = "";
+        await send({action:"account", id, operation:{kind:"reinforce", password:value}});
+        message.textContent = "Sesión reforzada temporalmente";
       });
-      message.textContent = "Sesión reforzada temporalmente";
+      const nextPassword = field(adminSecurity, "Nueva contraseña administrativa", "", "password");
+      nextPassword.autocomplete = "new-password";
+      nextPassword.minLength = 15;
+      button(adminSecurity, "Cambiar contraseña administrativa", async () => {
+        if (nextPassword.value.length < 15) throw new Error("Usa al menos 15 caracteres.");
+        if (!confirm("El cambio cerrará las sesiones de esta cuenta. ¿Continuar?")) return;
+        const value = nextPassword.value;
+        nextPassword.value = "";
+        await send({action:"account", id, operation:{kind:"changePassword", password:value}});
+        await send({action:"lock"});
+        await refresh();
+        message.textContent = "Contraseña cambiada. Vuelve a entrar como administrador.";
+      });
+      if (!actor.owner) return;
+      const user = field(adminSecurity, "Identificador para recuperar la cuenta", actor.userId);
+      user.readOnly = true;
+      button(adminSecurity, "Generar códigos de recuperación", async () => {
+        if (!confirm("Los códigos nuevos invalidan los anteriores. ¿Generarlos?")) return;
+        const result = await send({action:"account", id, operation:{kind:"recoveryCodes"}});
+        if (!Array.isArray(result.codes) || !result.codes.length) throw new Error("El servidor no devolvió códigos.");
+        recoveryCodes.replaceChildren();
+        const codes = document.createElement("details");
+        text(codes, "Mostrar códigos de recuperación", "summary");
+        const list = field(codes, "Códigos de un solo uso · guarda una copia fuera de esta aplicación", result.codes.join("\n"), "textarea");
+        list.readOnly = true;
+        recoveryCodes.append(codes);
+      });
     });
     const devicesList = document.createElement("div");
     button(account, "Ver dispositivos revocables", async () => {
@@ -554,7 +718,8 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     const linking = document.createElement("details");
     text(linking, "Unirme con código o invitación", "summary");
     linking.open = !hasProfiles || Boolean(pendingInviteCode);
-    profiles.append(linking);
+    (hasProfiles ? panes.get("devices") || profiles : profiles).append(linking);
+    if (desktop) linking.open = true;
     const code = field(
       linking,
       "Código de invitación o dispositivo",
@@ -598,7 +763,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
         base.value,
         advancedToken,
       );
-      await send({
+      await finishAuthentication({
         action: "link",
         base: server,
         token: secret,
@@ -606,7 +771,6 @@ export async function openCollaboration(invoke, openPublication, onChange) {
         label: label.value,
         ...(identityLink?.value ? { existingProfileId: identityLink.value } : {}),
       });
-      await refresh();
     });
     const adminAccess = document.createElement("details");
     text(
@@ -615,7 +779,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
       "summary",
     );
     profiles.append(adminAccess);
-    const loginChurch = field(adminAccess, "Iglesia (nombre)", "Atelier");
+    const loginChurch = field(adminAccess, "Iglesia (nombre)");
     const loginDisplay = field(
       adminAccess,
       "Nombre visible (opcional si eres único administrador)",
@@ -643,7 +807,7 @@ export async function openCollaboration(invoke, openPublication, onChange) {
     button(adminAccess, "Entrar como administrador", async () => {
       const pw = loginPassword.value;
       loginPassword.value = "";
-      await send({
+      await finishAuthentication({
         action: "adminLogin",
         base: loginBase.value.trim() || DEFAULT_API_BASE,
         workspaceName: loginChurch.value.trim(),
@@ -651,11 +815,31 @@ export async function openCollaboration(invoke, openPublication, onChange) {
         password: pw,
         label: loginLabel.value.trim() || "Proyecta",
       });
-      await refresh();
+    });
+    const recover = document.createElement("details");
+    text(recover, "Recuperar contraseña administrativa", "summary");
+    (panes.get("security") || profiles).append(recover);
+    text(recover, "El código es de un solo uso. Recuperar la contraseña revoca las sesiones de la cuenta y no concede autorización para crear iglesias.");
+    const recoveryId = field(recover, "Identificador de recuperación");
+    const recoveryCode = field(recover, "Código de recuperación", "", "password");
+    recoveryCode.autocomplete = "off";
+    const recoveryPassword = field(recover, "Nueva contraseña para recuperar la cuenta", "", "password");
+    recoveryPassword.autocomplete = "new-password";
+    recoveryPassword.minLength = 15;
+    button(recover, "Restablecer con código", async () => {
+      const userId = recoveryId.value.trim();
+      const password = recoveryPassword.value;
+      const code = recoveryCode.value.trim();
+      if (!userId || !code || password.length < 15) throw new Error("Introduce el identificador, el código y una contraseña de al menos 15 caracteres.");
+      recoveryPassword.value = "";
+      recoveryCode.value = "";
+      await send({action:"recoverAdminCode", base:loginBase.value.trim() || DEFAULT_API_BASE, userId, code, password});
+      message.textContent = "Contraseña restablecida. Entra de nuevo como administrador.";
+      if (desktop) showSection("profile");
     });
     const createChurch = document.createElement("details");
     text(createChurch, "Crear iglesia adicional (autorización de plataforma)", "summary");
-    linking.append(createChurch);
+    (panes.get("advanced") || linking).append(createChurch);
     const churchBase = field(createChurch, "Servidor API de iglesia", DEFAULT_API_BASE);
     const platformToken = field(createChurch, "Token de plataforma", "", "password");
     platformToken.autocomplete = "off";
@@ -683,16 +867,28 @@ export async function openCollaboration(invoke, openPublication, onChange) {
       });
       await refresh();
     });
-    if (!state.active) return;
-    message.textContent = state.active.connection;
-    button(profiles, "Reconectar", async () => {
+    if (!state.active) {
+      if (desktop) text(panes.get("library"), "Abre un perfil de iglesia para consultar su biblioteca y sincronización.");
+      return;
+    }
+    updateSync(state.active);
+    const sync = panes.get("library") || profiles;
+    if (desktop) text(sync, "Estado de sincronización", "h3");
+    button(sync, "Reconectar", async () => {
       await send({ action: "reconnect" });
       message.textContent = "Sincronización solicitada";
     });
-    button(profiles, "Actualizar vista", refresh);
-    [songs, publications, setlists, proposals, events] = await Promise.all(
-      ["song", "setlist_publication", "setlist", "proposal", "event"].map(all),
-    );
+    if (!desktop) button(profiles, "Actualizar vista", refresh);
+    updateSync(state.active, true);
+    try {
+      [songs, publications, setlists, proposals, events] = await Promise.all(
+        ["song", "setlist_publication", "setlist", "proposal", "event"].map(all),
+      );
+    } finally {
+      if (version === renderVersion) {
+        updateSync({ ...state.active, availableSongs: state.active.availableSongs ?? songs.filter(song => !song.deleted).length });
+      }
+    }
     if (version !== renderVersion) return;
     const pending = section("Pendientes y conflictos");
     text(

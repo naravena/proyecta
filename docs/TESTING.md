@@ -51,7 +51,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 Get-ChildItem -LiteralPath $env:PROYECTA_TEST_ARTIFACTS_DIR
 ```
 
-Antes de entregar, conservar el SHA, la versión del runtime (`pwsh -File .github/scripts/ensure-webview2.ps1`) y el JUnit con seis casos correctos, cero fallos y cero omisiones. Los datos y el perfil son temporales; los diagnósticos de un fallo no autorizan distribución. La prueba de MP4 sintético verifica decodificación, no el audio físico ni la sincronía entre salidas. Segundo monitor, LAN y multimedia siguen siendo controles físicos separados.
+Antes de entregar, conservar el SHA, la versión del runtime (`pwsh -File .github/scripts/ensure-webview2.ps1`) y el JUnit con ocho casos correctos, cero fallos y cero omisiones. Los datos y el perfil son temporales; los diagnósticos de un fallo no autorizan distribución. La prueba de MP4 sintético verifica decodificación, no el audio físico ni la sincronía entre salidas. Segundo monitor, LAN y multimedia siguen siendo controles físicos separados.
 
 El fixture MP4 se generó con FFmpeg a partir de un color y un tono, sin recursos externos. No se requiere FFmpeg para ejecutar las pruebas:
 

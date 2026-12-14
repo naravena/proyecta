@@ -56,3 +56,28 @@ Característica: Autenticación
     Dada una iglesia y administradores sintéticos con contraseña
     Cuando se accede por nombre único y después se prueba ambigüedad, nombre visible e iglesia inexistente
     Entonces se obtiene la sesión correcta solo si se desambigua y los demás intentos reciben 401
+
+  @QA-AUT-008 @P0 @integración @automatizada
+  Escenario: Recordar una clave con DPAPI sin sustituir el almacén portátil
+    # Entorno: Windows; cuenta local de prueba y bóveda sintética temporal
+    # Prueba: apps/desktop/src-tauri/src/windows_vault.rs :: windows_remembering_preserves_the_original_portable_vault
+    # Prueba: apps/desktop/src-tauri/src/windows_vault.rs :: windows_protection_does_not_store_plaintext_and_rejects_tampering
+    Dada una bóveda local existente protegida con una clave
+    Cuando se protege la clave con la cuenta actual de Windows, se vuelve a abrir y se altera una copia del blob
+    Entonces los perfiles y el archivo original permanecen intactos y no se acepta el blob alterado
+
+  @QA-AUT-009 @P0 @sistema @automatizada
+  Escenario: Bloquear un perfil y desbloquearlo con Windows tras reiniciar
+    # Entorno: Windows interactivo o CI con integridad Medium; WebView2 y datos sintéticos aislados
+    # Prueba: apps/desktop/tests/e2e.mjs :: Perfiles: proteger una bóveda con Windows, bloquear y volver a abrir
+    Dado un directorio de datos sin bóveda
+    Cuando se protege el almacén con Windows, se bloquea, se abre la biblioteca local y se reinicia la aplicación
+    Entonces la biblioteca local no requiere clave y Windows vuelve a desbloquear el almacén voluntariamente
+
+  @QA-AUT-010 @P0 @sistema @automatizada
+  Escenario: Recuperar contraseña sin mostrar creación de iglesias
+    # Entorno: Chromium y transporte de cliente sintético; la autorización real se prueba en QA-AUT-005
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop: secciones, progreso real y recuperación separada de plataforma
+    Dado el panel de biblioteca con navegación Desktop y una identidad sintética
+    Cuando se abre la biblioteca al autenticarse y se recupera una contraseña con el código y el identificador de recuperación
+    Entonces se muestra el progreso real del cancionero, se solicita recuperar la cuenta y la operación de plataforma no se muestra en esa sección

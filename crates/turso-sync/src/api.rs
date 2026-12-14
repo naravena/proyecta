@@ -305,6 +305,36 @@ impl ApiClient {
         )
         .await
     }
+    pub async fn change_admin_password(&self, password: &str) -> Result<Value, ApiFailure> {
+        self.request_method(
+            "/admin/password",
+            Some(serde_json::json!({"password": password})),
+            Some(Method::PUT),
+            None,
+        )
+        .await
+    }
+
+    pub async fn recovery_codes(&self) -> Result<Value, ApiFailure> {
+        self.request("/recovery/codes", Some(serde_json::json!({})))
+            .await
+    }
+
+    pub async fn recover_admin_code(
+        base: &str,
+        user: Uuid,
+        code: &str,
+        password: &str,
+    ) -> Result<Value, ApiFailure> {
+        let client = Self::new_anonymous(base)?;
+        client
+            .request(
+                "/recovery/code",
+                Some(serde_json::json!({"userId": user, "code": code, "password": password})),
+            )
+            .await
+    }
+
     pub async fn sessions(&self) -> Result<Value, ApiFailure> {
         self.request("/sessions", None).await
     }

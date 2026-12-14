@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
   if (req.url === '/') {
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end(
-      '<html lang="es"><body><script type="module">import {openCollaboration} from "/collaboration.js"; window.openShared=()=>openCollaboration(window.native,()=>{});</script></body></html>',
+      '<html lang="es"><body><script type="module">import {openCollaboration} from "/collaboration.js"; window.openShared=(desktop=false)=>openCollaboration(window.native,()=>{},undefined,{desktop});</script></body></html>',
     );
     return;
   }
@@ -89,6 +89,75 @@ let browser;
               label: 'Proyecta',
             },
           );
+          });
+        });
+      },
+    },
+
+    {
+      name: 'Desktop: secciones, progreso real y recuperación separada de plataforma',
+      fn: async (caseName) => {
+        await withCleanup(async (defer) => {
+          const context = await browser.newContext();
+          defer(() => context.close());
+          await withPlaywrightDiagnostics(context, 'collaboration-ui', caseName, async () => {
+            const page = await context.newPage();
+            const userId = 'cee12d71-5fee-435d-ac73-c46035ddbec1';
+            let phase = 'download';
+            /** @type {Record<string, unknown> | null} */
+            let activation = null;
+            /** @type {any} */
+            let recovery;
+            await page.exposeFunction('native', (/** @type {string} */ command, /** @type {any} */ { request }) => {
+              if (command === 'windows_vault') throw new Error('No Windows vault in browser fixture');
+              if (request.action === 'documents' || request.action === 'drafts') return [];
+              if (request.action === 'adminLogin') return {linkedProfileId:userId};
+              if (request.action === 'activate') activation = request;
+              if (request.action === 'recoverAdminCode') {
+                recovery = request;
+                return {ok:true};
+              }
+              return {
+                unlocked: true,
+                profiles: [{id:userId, userId, displayName:'Perfil de prueba', workspaceName:'Iglesia sintética', base:'https://synthetic.invalid/v1', bands:[]}],
+                active: activation ? {
+                  id:userId, scope:'synthetic-scope', phase, pending:[],
+                  connection:phase === 'download' ? 'Descargando cancionero' : 'Sincronizado',
+                  availableSongs:11, lastSyncMs:phase === 'complete' ? 1700000000000 : null,
+                } : null,
+              };
+            });
+            await page.goto(baseUrl);
+            await page.waitForFunction(() => Boolean(/** @type {any} */ (window).openShared));
+            await page.evaluate(() => /** @type {any} */ (window).openShared(true));
+            const dialog = page.locator('.shared-dialog');
+            const nav = dialog.getByRole('navigation');
+            assert.equal(await nav.getByRole('button').count(), 7);
+            assert.equal(await dialog.locator('header').getByRole('button', {name:'Actualizar'}).count(), 1);
+            await dialog.getByText('Entrar como propietario o administrador', {exact:true}).click();
+            await dialog.getByLabel('Iglesia (nombre)', {exact:true}).fill('Iglesia sintética');
+            await dialog.getByLabel('Contraseña del administrador', {exact:true}).fill('synthetic password');
+            await dialog.getByRole('button', {name:'Entrar como administrador'}).click();
+            await nav.getByRole('button', {name:'Biblioteca y sincronización'}).and(nav.locator('[aria-current="page"]')).waitFor();
+            assert.deepEqual(activation, {action:'activate', id:userId, band:null});
+            const progress = dialog.locator('progress');
+            await progress.waitFor();
+            assert.equal(await progress.getAttribute('value'), null);
+            phase = 'complete';
+            await progress.waitFor({state:'hidden',timeout:5000});
+            await dialog.getByRole('status').filter({hasText:'11 canciones disponibles'}).waitFor();
+            await nav.getByRole('button', {name:'Seguridad y recuperación'}).click();
+            assert.equal(await dialog.getByRole('button', {name:'Crear iglesia autorizada'}).count(), 0);
+            await dialog.getByText('Recuperar contraseña administrativa', {exact:true}).click();
+            await dialog.getByLabel('Identificador de recuperación').fill(userId);
+            await dialog.getByLabel('Código de recuperación', {exact:true}).fill('a'.repeat(64));
+            await dialog.getByLabel('Nueva contraseña para recuperar la cuenta').fill('contraseña sintética para prueba');
+            await dialog.getByRole('button', {name:'Restablecer con código'}).click();
+            await dialog.getByRole('status').filter({hasText:'Contraseña restablecida'}).waitFor();
+            assert.equal(recovery.userId, userId);
+            assert.equal(recovery.action, 'recoverAdminCode');
+            await dialog.locator('header').getByRole('button', {name:'Cerrar'}).click();
+            await dialog.waitFor({state:'detached'});
           });
         });
       },

@@ -21,6 +21,7 @@ pub(super) struct Target {
     pub id: Option<String>,
     pub name: String,
     pub rotation: u16,
+    pub refresh_hz: Option<f64>,
     pub recoverable: bool,
 }
 
@@ -177,6 +178,9 @@ pub(super) fn targets_by_source() -> BTreeMap<String, Vec<Target>> {
         let entry = result.entry(decode(&name.viewGdiDeviceName)).or_default();
         let target = path.targetInfo;
         let rotation = rotation(target.rotation);
+        let rate = target.refreshRate;
+        let refresh_hz = (rate.Numerator > 0 && rate.Denominator > 0)
+            .then(|| f64::from(rate.Numerator) / f64::from(rate.Denominator));
         let mut info = DISPLAYCONFIG_TARGET_DEVICE_NAME {
             header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
                 r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
@@ -191,6 +195,7 @@ pub(super) fn targets_by_source() -> BTreeMap<String, Vec<Target>> {
         {
             entry.push(Target {
                 rotation,
+                refresh_hz,
                 ..Default::default()
             });
             continue;
@@ -204,6 +209,7 @@ pub(super) fn targets_by_source() -> BTreeMap<String, Vec<Target>> {
             id,
             name: decode(&info.monitorFriendlyDeviceName),
             rotation,
+            refresh_hz,
             recoverable,
         });
     }

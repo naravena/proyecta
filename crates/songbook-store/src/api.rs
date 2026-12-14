@@ -5,7 +5,7 @@ use proyecta_turso_sync::reconciliation::{retry_delay, SyncGate, FOREGROUND_INTE
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 pub(super) const SCHEMA: &str = "
@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS api_drafts(scope TEXT NOT NULL,id TEXT NOT NULL,draft
 CREATE TABLE IF NOT EXISTS api_cache(scope TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,document TEXT NOT NULL,PRIMARY KEY(scope,kind,id));
 CREATE TABLE IF NOT EXISTS api_snapshot(scope TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,document TEXT NOT NULL,PRIMARY KEY(scope,kind,id));
 CREATE TABLE IF NOT EXISTS api_cursors(scope TEXT PRIMARY KEY NOT NULL,cursor TEXT,snapshot INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS api_sync_times(scope TEXT PRIMARY KEY NOT NULL,completed_ms INTEGER NOT NULL);
 ";
 fn error(_: rusqlite::Error) -> String {
     "No se pudo persistir la sincronización; conserva los datos locales".into()
@@ -148,6 +149,40 @@ impl SongbookStore {
         .collect()
     }
 
+    fn api_last_sync(&self, scope: &str) -> Result<Option<u64>, String> {
+        self.connection
+            .query_row(
+                "SELECT completed_ms FROM api_sync_times WHERE scope=?",
+                params![scope],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(error)
+    }
+
+    fn set_api_last_sync(&self, scope: &str, time: u64) -> Result<(), String> {
+        self.connection
+            .execute(
+                "INSERT INTO api_sync_times(scope,completed_ms) VALUES (?,?) ON CONFLICT(scope)
+                 DO UPDATE SET completed_ms=MAX(completed_ms,excluded.completed_ms)",
+                params![scope, time],
+            )
+            .map(|_| ())
+            .map_err(error)
+    }
+
+    pub fn api_song_count(&self, scope: &str) -> Result<u64, String> {
+        self.connection
+            .query_row(
+                "SELECT COUNT(*) FROM api_cache WHERE scope=? AND kind='song'
+                 AND COALESCE(json_extract(document,'$.document.deleted'),0)=0
+                 AND json_type(document,'$.document.song')='object'",
+                params![scope],
+                |row| row.get(0),
+            )
+            .map_err(error)
+    }
+
     /// Explicit manual choice. Original drafts are never erased, including when
     /// selecting the remote version (replacement=None). Rebase uses a new UUID.
     pub fn resolve_api_pending(
@@ -277,9 +312,16 @@ pub enum SyncSignal {
     Foreground(bool),
 }
 
+#[derive(Clone, Debug)]
+pub struct SyncReport {
+    pub phase: &'static str,
+    pub message: String,
+    pub last_sync_ms: Option<u64>,
+}
+
 pub type ApiSyncTask = (
     tokio::sync::mpsc::Sender<SyncSignal>,
-    tokio::sync::watch::Receiver<Result<bool, String>>,
+    tokio::sync::watch::Receiver<SyncReport>,
     tokio::task::JoinHandle<Result<(), String>>,
 );
 
@@ -312,14 +354,18 @@ impl ApiSync {
         foreground: bool,
     ) -> ApiSyncTask {
         let (sender, mut signals) = tokio::sync::mpsc::channel(16);
-        let (status, reports) = tokio::sync::watch::channel(Ok(false));
+        let (status, reports) = tokio::sync::watch::channel(SyncReport {
+            phase: "waiting",
+            message: "Esperando sincronización".into(),
+            last_sync_ms: None,
+        });
         let task = tokio::spawn(async move {
             let mut store = SongbookStore::open(&path)?;
+            let previous_sync = store.api_last_sync(&self.scope())?;
+            status.send_modify(|current| current.last_sync_ms = previous_sync);
             let mut foreground = foreground;
-            let _ = status.send_replace(
-                self.trigger(&mut store, SyncTrigger::Open, foreground)
-                    .await,
-            );
+            self.report_cycle(&mut store, SyncTrigger::Open, foreground, &status)
+                .await;
             let mut timer = tokio::time::interval(FOREGROUND_INTERVAL);
             timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
@@ -333,7 +379,8 @@ impl ApiSync {
                     },
                     _=timer.tick()=>SyncTrigger::ForegroundTick,
                 };
-                let _ = status.send_replace(self.trigger(&mut store, trigger, foreground).await);
+                self.report_cycle(&mut store, trigger, foreground, &status)
+                    .await;
             }
         });
         (sender, reports, task)
@@ -347,17 +394,59 @@ impl ApiSync {
             self.band.map(|v| v.to_string()).unwrap_or_default()
         )
     }
-    pub async fn trigger(
+    async fn report_cycle(
         &self,
         store: &mut SongbookStore,
         trigger: SyncTrigger,
         foreground: bool,
-    ) -> Result<bool, String> {
+        status: &tokio::sync::watch::Sender<SyncReport>,
+    ) {
+        let update = |phase, message: &str| {
+            status.send_modify(|current| {
+                current.phase = phase;
+                current.message = message.to_owned();
+            });
+        };
+        match self.trigger(store, trigger, foreground, &update).await {
+            Ok(None) if !foreground => update(
+                "offline",
+                "Trabajo local sin sincronización en segundo plano",
+            ),
+            Ok(None) => {}
+            Ok(Some(false)) => update("download", "Descargando cancionero y repertorios"),
+            Ok(Some(true)) => {
+                let timestamp = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .ok()
+                    .and_then(|time| u64::try_from(time.as_millis()).ok());
+                if let Some(time) = timestamp {
+                    if let Err(error) = store.set_api_last_sync(&self.scope(), time) {
+                        update("error", &error);
+                        return;
+                    }
+                }
+                status.send_modify(|current| {
+                    current.phase = "complete";
+                    current.message = "Sincronizado".into();
+                    current.last_sync_ms = timestamp;
+                });
+            }
+            Err(error) => update("error", &error),
+        }
+    }
+
+    async fn trigger(
+        &self,
+        store: &mut SongbookStore,
+        trigger: SyncTrigger,
+        foreground: bool,
+        update: &(impl Fn(&'static str, &str) + Sync),
+    ) -> Result<Option<bool>, String> {
         if !foreground {
-            return Ok(false);
+            return Ok(None);
         }
         let Some(_lease) = self.gate.try_start() else {
-            return Ok(false);
+            return Ok(None);
         };
         {
             let schedule = self
@@ -367,10 +456,10 @@ impl ApiSync {
             if Instant::now() < schedule.0
                 && (schedule.1 > 0 || matches!(trigger, SyncTrigger::ForegroundTick))
             {
-                return Ok(false);
+                return Ok(None);
             }
         }
-        let result = self.cycle(store).await;
+        let result = self.cycle(store, update).await;
         let mut schedule = self
             .schedule
             .lock()
@@ -382,13 +471,18 @@ impl ApiSync {
             schedule.1 = attempt.saturating_add(1);
             schedule.0 = Instant::now() + retry_delay(attempt, Uuid::new_v4().as_u128() as u64);
         }
-        result.map(|_| true)
+        result.map(Some)
     }
-    async fn cycle(&self, store: &mut SongbookStore) -> Result<(), String> {
+    async fn cycle(
+        &self,
+        store: &mut SongbookStore,
+        update: &(impl Fn(&'static str, &str) + Sync),
+    ) -> Result<bool, String> {
         let failure = |_: ApiFailure| {
             "Sincronización pendiente; revisa conexión y autorización sin descartar borradores"
                 .to_owned()
         };
+        update("authentication", "Verificando sesión");
         let actor = self.client.profile().await.map_err(failure)?;
         if actor["userId"].as_str() != Some(self.user.to_string().as_str())
             || actor["workspaceId"].as_str() != Some(self.workspace.to_string().as_str())
@@ -400,6 +494,7 @@ impl ApiSync {
         let mut conflict = false;
         let mut rejected: Option<ApiFailure> = None;
         if !operations.is_empty() {
+            update("apply", "Enviando cambios locales");
             match self.client.push(&operations).await {
                 Ok(result) => {
                     let results = result["results"]
@@ -433,16 +528,20 @@ impl ApiSync {
         // A rejected write must not prevent downloading the remote state needed
         // for manual reconciliation. The original operation/draft remain intact.
         // Bounded cycle: persisted pages resume after interruption/reopening.
+        let mut complete = false;
         for _ in 0..2 {
             let (cursor, snapshot) = store.api_position(&scope)?;
+            update("download", "Descargando cancionero y repertorios");
             match self
                 .client
                 .pull(self.band, cursor.as_deref(), snapshot)
                 .await
             {
                 Ok(page) => {
+                    update("apply", "Aplicando página a la biblioteca local");
                     store.accept_api_page(&scope, &page, snapshot)?;
                     if page["complete"] == true {
+                        complete = true;
                         break;
                     }
                 }
@@ -462,7 +561,7 @@ impl ApiSync {
                 _ => "Operación pendiente rechazada por datos inválidos; revisa Pendientes sin perder el borrador".into(),
             });
         }
-        Ok(())
+        Ok(complete)
     }
 }
 
@@ -475,8 +574,12 @@ mod tests {
         let driver =
             std::sync::Arc::new(ApiSync::new(client, Uuid::new_v4(), Uuid::new_v4(), None));
         let (signals, mut reports, task) = driver.spawn(":memory:".into(), false);
-        reports.changed().await.unwrap();
-        assert_eq!(*reports.borrow(), Ok(false));
+        reports
+            .wait_for(|report| report.phase == "offline")
+            .await
+            .unwrap();
+        assert_eq!(reports.borrow().phase, "offline");
+        assert_eq!(reports.borrow().last_sync_ms, None);
         signals.send(SyncSignal::Save).await.unwrap();
         signals.send(SyncSignal::Reconnect).await.unwrap();
         drop(signals);

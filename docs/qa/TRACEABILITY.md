@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (135):** automatizada: 125, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (139):** automatizada: 129, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -15,6 +15,9 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-AUT-005 | [Recuperación con códigos de un solo uso](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: owner recovery codes are single-use, atomic, revoke sessions and require step-up to rotate`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-AUT-006 | [Registro y recuperación por passkey](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: real passkey registration/recovery rejects wrong origin, RP, UV, replay, counter and revoked credential`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-AUT-007 | [Acceso administrativo por nombre de iglesia](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: name-based admin login avoids manual UUIDs and enforces disambiguation`](../../apps/api/tests/runtime.test.mjs) | automatizada |
+| QA-AUT-008 | [Recordar una clave con DPAPI sin sustituir el almacén portátil](features/autenticacion.feature) | P0 | integración | [`windows_remembering_preserves_the_original_portable_vault`](../../apps/desktop/src-tauri/src/windows_vault.rs)<br>[`windows_protection_does_not_store_plaintext_and_rejects_tampering`](../../apps/desktop/src-tauri/src/windows_vault.rs) | automatizada |
+| QA-AUT-009 | [Bloquear un perfil y desbloquearlo con Windows tras reiniciar](features/autenticacion.feature) | P0 | sistema | [`Perfiles: proteger una bóveda con Windows, bloquear y volver a abrir`](../../apps/desktop/tests/e2e.mjs) | automatizada |
+| QA-AUT-010 | [Recuperar contraseña sin mostrar creación de iglesias](features/autenticacion.feature) | P0 | sistema | [`Desktop: secciones, progreso real y recuperación separada de plataforma`](../../apps/desktop/tests/collaboration.mjs) | automatizada |
 | QA-BIB-001 | [Añadir un rango bíblico local al servicio](features/biblia.feature) | P1 | componente | [`offline_bible_module_adds_verse_range_as_separate_slides`](../../crates/core-engine/src/lib.rs) | automatizada |
 | QA-BIB-002 | [Dividir una proyección bíblica larga sin truncar ni cambiar el directo](features/biblia.feature) | P1 | componente | [`bible_projection_splits_without_truncating_or_replacing_live`](../../crates/core-engine/src/bible.rs) | automatizada |
 | QA-BIB-003 | [Importar y buscar una edición bíblica tras reabrir](features/biblia.feature) | P1 | integración | [`bible_import_and_search_survive_reopen`](../../apps/desktop/src-tauri/src/bible_store.rs) | automatizada |
@@ -60,7 +63,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-INT-002 | [Vincular y revocar un dispositivo de la misma identidad](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: members link devices without duplicate identities or PIN, revocation is immediate`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-MON-001 | [Acotar el tamaño de captura y liberar el turno después de un fallo](features/monitorizacion.feature) | P1 | componente | [`capture_limits_resolution_and_releases_global_slot_on_error`](../../apps/desktop/src-tauri/src/capture.rs) | automatizada |
 | QA-MON-002 | [Comprobar radar, captura y coste de recursos en varias topologías](features/monitorizacion.feature) | P0 | aceptación | — | manual |
-| QA-MON-003 | [Abrir el radar integrado y flotante sin capturar el escritorio](features/monitorizacion.feature) | P1 | sistema | [`Pantallas: configuración y radar flotante nativos sin iniciar captura`](../../apps/desktop/tests/e2e.mjs) | automatizada |
+| QA-MON-003 | [Separar controles y abrir el radar integrado y flotante sin capturar el escritorio](features/monitorizacion.feature) | P1 | sistema | [`Pantallas: configuración y radar flotante nativos sin iniciar captura`](../../apps/desktop/tests/e2e.mjs) | automatizada |
 | QA-OFF-001 | [Una edición offline sobrevive a un pull conflictivo](features/offline.feature) | P0 | integración | [`offline_edits_survive_pull_and_require_explicit_conflict_resolution`](../../crates/songbook-store/src/cloud.rs) | automatizada |
 | QA-OFF-002 | [Un ACK tardío no descarta una edición más reciente](features/offline.feature) | P0 | integración | [`late_acknowledgement_never_discards_a_newer_local_edit`](../../crates/songbook-store/src/cloud.rs) | automatizada |
 | QA-OFF-003 | [Un borrado remoto no descarta cambios offline](features/offline.feature) | P0 | integración | [`cloud_delete_does_not_silently_discard_an_offline_edit`](../../crates/songbook-store/src/cloud.rs) | automatizada |
@@ -110,6 +113,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-PRO-014 | [Armar solo salidas públicas habilitadas e inequívocas](features/proyeccion.feature) | P0 | componente | [`automatically_arms_only_public_identifiable_enabled_visible_outputs`](../../apps/desktop/src-tauri/src/displays.rs) | automatizada |
 | QA-PRO-015 | [Abrir y cubrir el monitor público al proyectar una selección](features/proyeccion.feature) | P0 | aceptación | [`Pantallas: abrir una salida asignada, respetar negro y cubrir su viewport`](../../apps/desktop/tests/e2e.mjs) | manual |
 | QA-PRO-016 | [Ignorar eventos anteriores a cambios de transporte multimedia](features/proyeccion.feature) | P0 | componente | [`stopped_and_seeked_transport_ignores_stale_player_reports`](../../apps/desktop/src-tauri/src/media.rs) | automatizada |
+| QA-PRO-017 | [Mantener los mandos visibles en un viewport compacto](features/proyeccion.feature) | P0 | sistema | [`Operador: mantener barras visibles y redimensionar paneles sin scroll global`](../../apps/desktop/tests/e2e.mjs) | automatizada |
 | QA-REP-001 | [Contar interpretaciones por entrada y no por diapositiva](features/repertorios.feature) | P1 | componente | [`history_counts_song_entries_not_individual_slides`](../../crates/core-engine/src/lib.rs) | automatizada |
 | QA-REP-002 | [Convertir una publicación fijada sin cambiar el directo](features/repertorios.feature) | P1 | componente | [`conversion_pins_music_repeats_and_key_without_touching_live`](../../crates/core-engine/src/publication.rs) | automatizada |
 | QA-REP-003 | [Rechazar publicaciones inconsistentes](features/repertorios.feature) | P1 | componente | [`rejects_proposals_inconsistent_identity_order_revision_and_mode`](../../crates/core-engine/src/publication.rs) | automatizada |
