@@ -353,7 +353,7 @@ export function mountDisplays(root, { floating = false, onClose } = {}) {
         : "Sin asignar";
       const stat = telemetry.get(index);
       const fpsLabel = mode === "capture" && stat?.presentedFps ? ` · ${stat.presentedFps.toFixed(0)} FPS` : "";
-      return `<button type="button" class="screen-list-item ${index === selectedIndex ? "active" : ""}" data-select-monitor="${index}">
+      return `<button type="button" class="screen-list-item ${index === selectedIndex ? "active" : ""}" data-select-monitor="${index}" aria-pressed="${index === selectedIndex}">
         <div class="screen-list-item-head"><strong>${index + 1} · ${escape(d.name)}</strong><span class="win-badge">${escape(assignment ? roles[assignment.role] : "Libre")}</span></div>
         <small>${d.width}×${d.height}${d.refreshHz ? ` · ${d.refreshHz} Hz` : ""} · ${stateLabel}${fpsLabel}</small>
       </button>`;
@@ -389,17 +389,17 @@ export function mountDisplays(root, { floating = false, onClose } = {}) {
   }
 
   function highlight() {
-    const display = panel.monitors[selectedIndex];
-    const resolution = root.querySelector('[data-capture="resolution"]');
-    resolution.value = resolutionByMonitor.get(monitorKey(display)) || 320;
-    resolution.disabled = !display;
-    const rate = root.querySelector("[data-capture-display]");
-    rate.textContent = display ? `${display.name} · ${display.refreshHz ? display.refreshHz.toFixed(1) + " Hz de Windows" : "frecuencia no informada"}` : "";
+    syncCaptureControlsForSelected();
     const cursor = panel.cursor;
+    for (const node of root.querySelectorAll("[data-select-monitor]")) {
+      const index = Number(node.dataset.selectMonitor);
+      node.classList.toggle("active", index === selectedIndex);
+      node.setAttribute("aria-pressed", index === selectedIndex);
+    }
     for (const node of map.querySelectorAll("[data-monitor]")) {
       const index = Number(node.dataset.monitor);
       const display = panel.monitors[index];
-      const active = cursor && cursor[0] >= display.x && cursor[0] < display.x + display.width
+      const active = cursor && display && cursor[0] >= display.x && cursor[0] < display.x + display.width
         && cursor[1] >= display.y && cursor[1] < display.y + display.height;
       node.classList.toggle("cursor-monitor", Boolean(active) && mode !== "config");
       node.setAttribute("aria-pressed", index === selectedIndex);

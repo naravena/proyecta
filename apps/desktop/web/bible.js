@@ -1,6 +1,7 @@
 // UI state only; parsing, indexing, references and slides belong to Rust.
 let editions = [], books = [], rows = [], recent = [], compared = [];
-let edition = '', book = '', chapter = '', term = '', other = '', revision = 0;
+let edition = '', book = '', chapter = '', term = '', other = '', revision = 0, compareRevision = 0;
+let chapterLoad = Promise.resolve();
 const selected = new Set();
 let anchor = '', activeVerse = '', reading = null, projected = null;
 const query = (call, action, args = {}) => call('bible_query', {request:{action,...args}});
@@ -40,8 +41,12 @@ async function loadBooks(call) {
 async function loadChapter(call) {
   reset();
   const current = revision;
-  const result = book && chapter ? await query(call,'chapter',{id:edition,book,chapter:Number(chapter)}) : [];
-  if (current === revision) rows = result;
+  const run = (async () => {
+    const result = book && chapter ? await query(call,'chapter',{id:edition,book,chapter:Number(chapter)}) : [];
+    if (current === revision) rows = result;
+  })();
+  chapterLoad = run;
+  await run;
 }
 
 export async function changeBible(call, name, value) {
@@ -60,6 +65,7 @@ export async function changeBible(call, name, value) {
     term = '';
     await loadChapter(call);
   } else if (name === 'verse') {
+    await chapterLoad;
     if (value) await pickVerse(call, value);
   } else if (name === 'compare') {
     other = value;
@@ -68,9 +74,9 @@ export async function changeBible(call, name, value) {
 }
 
 async function compare(call) {
-  const current = ++revision;
+  const current = ++compareRevision;
   const result = other && selected.size ? await query(call,'compare',{id:other,verses:[...selected]}) : [];
-  if (current === revision) compared = result;
+  if (current === compareRevision) compared = result;
 }
 
 export async function pickVerse(call, id, {shiftKey, ctrlKey, metaKey} = {}) {

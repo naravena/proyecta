@@ -414,7 +414,7 @@ await runSuite(suiteName, smokeOnly ? [{
           return content && getComputedStyle(content).fontSize === '120px';
         });
         assert.match(await projector.locator('.projector-content').evaluate(node => getComputedStyle(node).fontFamily), /Consolas/);
-        assert.equal(await operator.locator('.preview-card .v0-canvas').evaluate(node => getComputedStyle(node).fontSize), '30px');
+        assert.equal(await operator.locator('.preview-card .stage-virtual-frame').evaluate(node => getComputedStyle(node).fontSize), '120px');
 
         await operator.locator('[data-action="edit-theme"]').click();
         await operator.locator('#theme-auto').check();
@@ -427,7 +427,7 @@ await runSuite(suiteName, smokeOnly ? [{
         assert.ok(Math.abs(autoSize.actual - autoSize.expected) < 1, JSON.stringify(autoSize));
 
         await operator.locator('.slide-chip', { hasText: 'Diapo dos' }).click();
-        await operator.locator('.preview-card .v0-canvas', { hasText: 'Diapo dos' }).waitFor();
+        await operator.locator('.preview-card .stage-aspect-box', { hasText: 'Diapo dos' }).waitFor();
         await operator.locator('.slide-chip.is-live', { hasText: 'Diapo uno' }).waitFor();
         assert.match(await projector.locator('.projector-content').innerText(), /Diapo uno/);
 
@@ -472,7 +472,7 @@ await runSuite(suiteName, smokeOnly ? [{
         await operator.keyboard.press('Escape');
         await operator.locator('.live-card [data-action="toggle-projector"]', { hasText: 'Abrir' }).waitFor();
         assert.equal(await operator.locator('.service-card').count(), 1);
-        assert.match(await operator.locator('.live-card .v0-canvas').innerText(), /Diapo uno/);
+        assert.match(await operator.locator('.live-card .stage-aspect-box').innerText(), /Diapo uno/);
       }),
   },
 
