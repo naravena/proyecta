@@ -139,6 +139,12 @@ struct Assignment {
     name: String,
     role: Role,
     profile: String,
+    #[serde(default = "default_auto_open")]
+    auto_open: bool,
+}
+
+fn default_auto_open() -> bool {
+    true
 }
 
 impl Assignment {
@@ -274,6 +280,7 @@ struct OutputState {
 struct Runtime {
     active: BTreeMap<Uuid, OutputState>,
     placed: BTreeMap<String, Display>,
+    public_open: bool,
     error: Option<String>,
     hotkey_conflict: bool,
 }
@@ -417,6 +424,10 @@ pub(super) enum DisplayAction {
         id: Option<String>,
         profile: Profile,
     },
+    AutoOpen {
+        id: String,
+        enabled: bool,
+    },
     Output {
         id: Option<String>,
         role: Option<Role>,
@@ -468,11 +479,9 @@ pub(super) async fn change_displays(
                             .assignments
                             .retain(|_, assignment| assignment.role != Role::Operator);
                     }
-                    let slot = prefs
-                        .assignments
-                        .get(&id)
-                        .filter(|old| old.role == role)
-                        .map_or_else(Uuid::new_v4, |old| old.slot);
+                    let previous = prefs.assignments.get(&id).filter(|old| old.role == role);
+                    let slot = previous.map_or_else(Uuid::new_v4, |old| old.slot);
+                    let auto_open = previous.is_none_or(|old| old.auto_open);
                     prefs.assignments.insert(
                         id.clone(),
                         Assignment {
@@ -480,6 +489,7 @@ pub(super) async fn change_displays(
                             name: display.name.clone(),
                             role,
                             profile,
+                            auto_open,
                         },
                     );
                     Ok(())
@@ -493,6 +503,17 @@ pub(super) async fn change_displays(
                     Ok(())
                 })?;
             }
+        }
+        DisplayAction::AutoOpen { id, enabled } => {
+            store.update(|prefs| {
+                let assignment = prefs
+                    .assignments
+                    .get_mut(&id)
+                    .filter(|assignment| assignment.role == Role::Public)
+                    .ok_or("La pantalla no es una salida pública")?;
+                assignment.auto_open = enabled;
+                Ok(())
+            })?;
         }
         DisplayAction::Profile { id, profile } => {
             if !profile.valid() {
@@ -834,6 +855,59 @@ fn desired_outputs<'a>(
         .collect()
 }
 
+fn arm_public_outputs(
+    preferences: &Preferences,
+    active: &mut BTreeMap<Uuid, OutputState>,
+    monitors: &[Display],
+    operator: Option<&Display>,
+) {
+    for (id, assignment) in &preferences.assignments {
+        if assignment.role != Role::Public || !assignment.auto_open {
+            continue;
+        }
+        let Some(display) = unique(monitors, id) else {
+            continue;
+        };
+        if !display.recoverable || operator == Some(display) {
+            continue;
+        }
+        let state = active.entry(assignment.slot).or_default();
+        if !state.hidden {
+            state.enabled = true;
+        }
+    }
+}
+
+pub(super) async fn open_public_for_projection(app: &AppHandle) -> Result<(), String> {
+    let store = app.state::<Displays>();
+    let _guard = store.reconcile.lock().await;
+    {
+        let prefs = store
+            .preferences
+            .lock()
+            .map_err(|_| "Preferencias bloqueadas")?;
+        if !prefs
+            .assignments
+            .values()
+            .any(|assignment| assignment.role == Role::Public && assignment.auto_open)
+        {
+            return Ok(());
+        }
+    }
+    let monitors = topology(app)?;
+    let operator = main_display(app, &monitors);
+    {
+        let prefs = store
+            .preferences
+            .lock()
+            .map_err(|_| "Preferencias bloqueadas")?;
+        let mut runtime = store.runtime.lock().map_err(|_| "Salidas bloqueadas")?;
+        arm_public_outputs(&prefs, &mut runtime.active, &monitors, operator);
+    }
+    reconcile(app, &store, &monitors);
+    Ok(())
+}
+
 fn reconcile(app: &AppHandle, store: &Displays, monitors: &[Display]) {
     let Ok(preferences) = store.preferences.lock().map(|prefs| prefs.clone()) else {
         return;
@@ -926,16 +1000,10 @@ fn reconcile(app: &AppHandle, store: &Displays, monitors: &[Display]) {
             runtime.placed.insert(label, display.clone());
         }
     }
-    let open = runtime
-        .placed
-        .keys()
-        .any(|label| label.starts_with("projector-"));
+    runtime.public_open = projector_is_open(app);
     if let Ok(mut state) = store.runtime.lock() {
-        let changed = state
-            .placed
-            .keys()
-            .any(|label| label.starts_with("projector-"))
-            != open;
+        let changed = state.public_open != runtime.public_open;
+        let open = runtime.public_open;
         runtime.hotkey_conflict = state.hotkey_conflict;
         runtime.active = std::mem::take(&mut state.active);
         for slot in disarmed {
@@ -954,6 +1022,13 @@ fn reconcile(app: &AppHandle, store: &Displays, monitors: &[Display]) {
             let _ = app.emit_to("main", "projector-state", open);
         }
     }
+}
+
+fn projector_is_open(app: &AppHandle) -> bool {
+    app.webview_windows().iter().any(|(label, window)| {
+        (label == "projector" || label.starts_with("projector-"))
+            && window.is_visible().unwrap_or(false)
+    })
 }
 
 pub(super) async fn toggle_type(
@@ -979,11 +1054,7 @@ pub(super) async fn toggle_type(
             return Ok(None);
         }
         let mut runtime = store.runtime.lock().map_err(|_| "Salidas bloqueadas")?;
-        let open = !close
-            && (role == Role::Stage
-                || !slots
-                    .iter()
-                    .any(|slot| runtime.active.get(slot).is_some_and(|s| s.enabled)));
+        let open = !close && (role == Role::Stage || !projector_is_open(app));
         for slot in slots {
             let state = runtime.active.entry(slot).or_default();
             state.enabled = open;
@@ -994,7 +1065,11 @@ pub(super) async fn toggle_type(
         open
     };
     reconcile(app, &store, &monitors);
-    Ok(Some(open))
+    Ok(Some(if role == Role::Public {
+        projector_is_open(app)
+    } else {
+        open
+    }))
 }
 
 #[cfg(windows)]
@@ -1220,6 +1295,7 @@ mod tests {
                             Role::Public
                         },
                         profile: if index % 2 == 0 { "director" } else { "public" }.into(),
+                        auto_open: true,
                     },
                 );
                 active.insert(
@@ -1267,6 +1343,60 @@ mod tests {
     }
 
     #[test]
+    fn automatically_arms_only_public_identifiable_enabled_visible_outputs() {
+        let mut prefs = Preferences::default();
+        let mut monitors: Vec<_> = (0..8).map(display).collect();
+        monitors[2].recoverable = false;
+        monitors[6].duplicated = true;
+        let mut active = BTreeMap::new();
+        let mut slots = Vec::new();
+        for index in 0..8 {
+            let slot = Uuid::new_v4();
+            slots.push(slot);
+            prefs.assignments.insert(
+                index.to_string(),
+                Assignment {
+                    slot,
+                    name: format!("Pantalla {index}"),
+                    role: if index == 3 {
+                        Role::Stage
+                    } else {
+                        Role::Public
+                    },
+                    profile: "public".into(),
+                    auto_open: index != 4,
+                },
+            );
+        }
+        active.insert(
+            slots[1],
+            OutputState {
+                black: true,
+                ..Default::default()
+            },
+        );
+        active.insert(
+            slots[5],
+            OutputState {
+                hidden: true,
+                ..Default::default()
+            },
+        );
+        monitors.pop();
+        arm_public_outputs(&prefs, &mut active, &monitors, Some(&monitors[0]));
+        assert_eq!(
+            active
+                .iter()
+                .filter(|(_, state)| state.enabled)
+                .map(|(slot, _)| *slot)
+                .collect::<Vec<_>>(),
+            [slots[1]],
+        );
+        assert!(active[&slots[1]].black);
+        assert!(active[&slots[5]].hidden);
+    }
+
+    #[test]
     fn assignments_and_independent_profiles_survive_reopen_without_arming() {
         let path = std::env::temp_dir().join(format!("proyecta-displays-{}.json", Uuid::new_v4()));
         let manager = Displays::open(path.clone()).unwrap();
@@ -1284,6 +1414,7 @@ mod tests {
                         name: "Escenario".into(),
                         role: Role::Stage,
                         profile: "custom".into(),
+                        auto_open: false,
                     },
                 );
                 Ok(())

@@ -1134,13 +1134,16 @@ fn project_slide(
 }
 
 #[tauri::command]
-fn go_live(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
-    store
-        .snapshot
-        .lock()
-        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
-        .go_live()?;
-    commit(&app, &store)
+async fn go_live(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
+    {
+        let mut snapshot = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+        let blank = snapshot.blank_mode;
+        snapshot.go_live()?;
+        snapshot.blank_mode = blank;
+    }
+    let snapshot = commit(&app, &store)?;
+    displays::open_public_for_projection(&app).await?;
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1288,17 +1291,15 @@ fn open_service_dialog(
 
 #[tauri::command]
 async fn toggle_projector(app: AppHandle, close: Option<bool>) -> Result<bool, String> {
-    let close = close.unwrap_or_default();
+    let legacy = app.get_webview_window("projector");
+    let close = close.unwrap_or_default() || legacy.is_some();
     let configured = displays::toggle_type(&app, displays::Role::Public, close).await?;
-    if !close {
-        if let Some(open) = configured {
-            return Ok(open);
-        }
-    }
-    if let Some(window) = app.get_webview_window("projector") {
+    if let Some(window) = legacy {
         window.close().map_err(|error| error.to_string())?;
         let _ = app.emit("projector-state", false);
-        return Ok(false);
+    }
+    if let Some(open) = configured {
+        return Ok(open && !close);
     }
     if close {
         return Ok(false);

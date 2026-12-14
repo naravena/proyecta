@@ -105,3 +105,19 @@ Característica: Proyección
     Dado un vídeo local de 64 por 48 píxeles en un servicio aislado
     Cuando se carga en vista previa, se proyecta, se busca a la mitad y se deja terminar
     Entonces la vista previa empieza silenciada, WebView2 decodifica el archivo y se conserva la posición del servicio
+
+  @QA-PRO-014 @P0 @componente @automatizada
+  Escenario: Armar solo salidas públicas habilitadas e inequívocas
+    # Entorno: plan de salida Desktop; topología sintética con origen negativo
+    # Prueba: apps/desktop/src-tauri/src/displays.rs :: automatically_arms_only_public_identifiable_enabled_visible_outputs
+    Dadas asignaciones públicas, ambiguas, ocultas, desconectadas, de escenario y del operador
+    Cuando se proyecta una selección
+    Entonces solo se arma la salida pública habilitada e identificable y se conserva su negro
+
+  @QA-PRO-015 @P0 @aceptación @manual
+  Escenario: Abrir y cubrir el monitor público al proyectar una selección
+    # Entorno: Windows interactivo con dos monitores independientes; ejecutar e2e.mjs --physical-output
+    # Prueba: apps/desktop/tests/e2e.mjs :: Pantallas: abrir una salida asignada, respetar negro y cubrir su viewport
+    Dado un monitor secundario inequívoco asignado como salida pública
+    Cuando se proyecta con apertura automática desactivada y luego activada, mientras el negro está activo
+    Entonces solo se abre cuando la preferencia lo permite, respeta negro, cubre su viewport y Escape cierra la salida

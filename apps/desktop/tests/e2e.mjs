@@ -250,7 +250,10 @@ function seedBible(dataDir) {
 }
 
 const smokeOnly = process.argv.includes('--cdp-smoke');
-await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E Windows', smokeOnly ? [{
+const checkPhysicalOutput = process.argv.includes('--physical-output');
+const suiteName = smokeOnly ? 'Proyecta Desktop CDP smoke'
+  : checkPhysicalOutput ? 'Proyecta Desktop: salida física' : 'Proyecta Desktop E2E Windows';
+await runSuite(suiteName, smokeOnly ? [{
   name: 'Desktop: el operador responde por CDP con WebView2',
   fn: (caseName) => withDesktopCase(caseName, async ({ startApp }) => {
     if (process.env.PROYECTA_CDP_REQUIRE_MEDIUM === '1') {
@@ -259,6 +262,50 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
       console.log('[INFO] Integridad Medium verificada (S-1-16-8192)');
     }
     await startApp();
+  }),
+}] : checkPhysicalOutput ? [{
+  name: 'Pantallas: abrir una salida asignada, respetar negro y cubrir su viewport',
+  fn: (caseName) => withDesktopCase(caseName, async ({ startApp }) => {
+    const { operator, browser } = await startApp();
+    const context = browser.contexts()[0];
+    const panel = await desktopInvoke(operator, 'display_panel');
+    const main = await operator.evaluate(async () => {
+      const tauri = Reflect.get(window, '__TAURI__');
+      return (await tauri.window.currentMonitor()).position;
+    });
+    const target = panel.monitors.find((/** @type {{id: string | null, duplicated: boolean, recoverable: boolean, x: number, y: number}} */ display) =>
+      display.id && !display.duplicated && display.recoverable && (display.x !== main.x || display.y !== main.y));
+    assert.ok(target, 'Se requiere un segundo monitor con identificación inequívoca');
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'assign', id: target.id, role: 'public' } });
+    await desktopInvoke(operator, 'add_custom_text', { draft: { title: 'Prueba física', body: 'Texto sintético' } });
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'autoOpen', id: target.id, enabled: false } });
+    await desktopInvoke(operator, 'go_live');
+    assert.equal(context.pages().length, 1, 'La salida desactivada queda cerrada');
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'autoOpen', id: target.id, enabled: true } });
+    await desktopInvoke(operator, 'set_blank', { blank: true });
+    const opened = context.waitForEvent('page', { timeout: 5000 });
+    await desktopInvoke(operator, 'go_live');
+    const output = await opened;
+    await output.locator('.projector-view.blackout').waitFor();
+    await desktopInvoke(operator, 'set_blank', { blank: false });
+    const canvas = output.locator('.configured-output');
+    await canvas.waitFor();
+    assert.match(await canvas.innerText(), /Texto sintético/);
+    const geometry = await canvas.evaluate(node => ({
+      width: innerWidth * devicePixelRatio,
+      height: innerHeight * devicePixelRatio,
+      left: node.getBoundingClientRect().left,
+      right: node.getBoundingClientRect().right,
+      viewport: innerWidth,
+    }));
+    assert.ok(Math.abs(geometry.width - target.width) <= 1, JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.height - target.height) <= 1, JSON.stringify(geometry));
+    assert.equal(geometry.left, 0);
+    assert.equal(geometry.right, geometry.viewport);
+    const closed = output.waitForEvent('close', { timeout: 5000 });
+    await operator.keyboard.press('Escape');
+    await closed;
+    await operator.locator('.live-card [data-action="toggle-projector"]', { hasText: 'Abrir' }).waitFor();
   }),
 }] : [
   {
@@ -350,6 +397,9 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await operator.locator('[data-action="blank"]').click();
         await projector.locator('.projector-view.blackout').waitFor();
         assert.equal(await projector.locator('.projector-content').count(), 0);
+        await operator.locator('.slide-chip', { hasText: 'Diapo uno' }).click();
+        const blackSnapshot = await desktopInvoke(operator, 'go_live');
+        assert.equal(blackSnapshot.blankMode, 'black');
 
         await operator.locator('[data-action="blank"]').click();
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
