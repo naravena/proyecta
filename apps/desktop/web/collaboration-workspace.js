@@ -1,0 +1,974 @@
+// Desktop-only integrated Fluent 2 workspace for Biblioteca compartida.
+// Uses the same Rust `shared_action` IPC without altering apps/shared-web/collaboration.js.
+const DEFAULT_API_BASE = "https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1";
+const DEFAULT_PWA_ORIGIN = "https://proyecta-ensayo.pages.dev";
+
+const NAV_ITEMS = [
+  { id: "profile", label: "Mi perfil e iglesia", icon: "◎" },
+  { id: "library", label: "Biblioteca y sincronización", icon: "♫" },
+  { id: "groups", label: "Grupos", icon: "◈" },
+  { id: "members", label: "Integrantes", icon: "◉" },
+  { id: "invites", label: "Invitaciones y dispositivos", icon: "⌁" },
+  { id: "security", label: "Seguridad y recuperación", icon: "◈" },
+  { id: "advanced", label: "Configuración avanzada", icon: "⚙" },
+];
+
+const esc = (v = "") => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function extractToken(raw) {
+  const clean = String(raw || "").trim().replace(/^(?:invite|token)=/i, "");
+  return /^[a-f0-9]{64}$/i.test(clean) ? clean.toLowerCase() : "";
+}
+
+function parseInviteInput(invitation, advancedBase, advancedToken) {
+  let server = (advancedBase || "").trim() || DEFAULT_API_BASE;
+  let secret = extractToken(advancedToken);
+  const raw = (invitation || "").trim();
+  if (raw) {
+    const bare = extractToken(raw);
+    if (bare) secret = bare;
+    else {
+      let address;
+      try { address = new URL(raw); }
+      catch { throw new Error("Pega el enlace completo o el código de invitación de 64 caracteres."); }
+      secret = extractToken(address.hash.slice(1)) || extractToken(address.searchParams.get("invite"));
+      const apiParam = address.searchParams.get("api");
+      if (apiParam) server = apiParam.trim();
+      else if (address.pathname === "/v1" || address.pathname === "/functions/v1/proyecta/v1") {
+        address.hash = "";
+        address.search = "";
+        server = address.href;
+      }
+    }
+  }
+  if (!secret) throw new Error("El código de invitación no es válido.");
+  return { server, secret };
+}
+
+export function mountSharedWorkspace(root, { invoke, openPublication, onClose, onStateChange } = {}) {
+  let activeSection = localStorage.getItem("proyecta-shared-section") || "profile";
+  if (!NAV_ITEMS.some((n) => n.id === activeSection)) activeSection = "profile";
+  let state = null;
+  let songs = [], publications = [], setlists = [], proposals = [], events = [], decisions = [], performances = [], perfVoids = [], drafts = [];
+  let rosterCache = null;
+  let devicesCache = null;
+  let selectedProfileId = "";
+  let selectedBandId = "";
+  let busy = 0;
+  let stopped = false;
+  let syncNotice = "";
+  let activeEditor = null; // { kind: 'song'|'setlist'|'event'|'performance'|'reader', data: ... }
+  let hasUnsaved = false;
+  let saveCurrentAction = null;
+  const bandOperations = new Map();
+
+  const send = (request) => invoke("shared_action", { request });
+
+  root.innerHTML = `<div class="shared-workspace" aria-label="Biblioteca compartida">
+    <header class="win-workspace-header shared-header">
+      <div class="win-header-title">
+        <h2>Biblioteca compartida</h2>
+        <span class="shared-subtitle" data-shared="subtitle">Cargando estado…</span>
+      </div>
+      <div class="win-header-actions">
+        <span class="win-status-pill" data-shared="connection">Comprobando</span>
+        <button type="button" class="btn" data-shared="refresh">Actualizar</button>
+        <button type="button" class="btn primary" data-shared="save" hidden>Guardar</button>
+        <button type="button" class="btn" data-shared="close" aria-label="Cerrar biblioteca compartida">Cerrar ✕</button>
+      </div>
+    </header>
+    <p class="shared-error" role="alert" tabindex="-1" hidden></p>
+    <p class="shared-status-banner" role="status" hidden></p>
+    <div class="shared-workspace-body">
+      <nav class="shared-sidenav" aria-label="Secciones de biblioteca compartida">
+        ${NAV_ITEMS.map((item) => `<button type="button" class="shared-nav-item" data-shared-nav="${item.id}"><span>${item.icon}</span><span>${item.label}</span></button>`).join("")}
+      </nav>
+      <section class="shared-content-area" data-shared="content"></section>
+    </div>
+  </div>`;
+
+  const subtitleEl = root.querySelector('[data-shared="subtitle"]');
+  const connEl = root.querySelector('[data-shared="connection"]');
+  const errorEl = root.querySelector(".shared-error");
+  const statusEl = root.querySelector(".shared-status-banner");
+  const contentEl = root.querySelector('[data-shared="content"]');
+  const saveBtn = root.querySelector('[data-shared="save"]');
+
+  const setError = (err = "") => {
+    const msg = err instanceof Error ? err.message : String(err || "");
+    errorEl.textContent = msg;
+    errorEl.hidden = !msg;
+    if (msg) errorEl.focus();
+  };
+
+  const setStatus = (msg = "") => {
+    syncNotice = msg;
+    statusEl.textContent = msg;
+    statusEl.hidden = !msg;
+  };
+
+  const setSaveAvailability = (enabled, fn = null, label = "Guardar") => {
+    hasUnsaved = Boolean(enabled);
+    saveCurrentAction = fn;
+    saveBtn.hidden = !hasUnsaved;
+    saveBtn.textContent = label;
+  };
+
+  const setBusy = (delta) => {
+    busy = Math.max(0, busy + delta);
+    for (const btn of root.querySelectorAll("button")) {
+      if (btn.dataset.shared !== "close") btn.disabled = busy > 0;
+    }
+  };
+
+  const runSafe = (fn) => async () => {
+    setError("");
+    setBusy(1);
+    try { await fn(); }
+    catch (err) { setError(err); }
+    finally { setBusy(-1); }
+  };
+
+  async function loadAllKind(kind) {
+    const rows = [];
+    let after = 0;
+    for (;;) {
+      const page = await send({ action: "documents", kind, after });
+      rows.push(...page);
+      if (page.length < 100) return rows;
+      after = page[page.length - 1].revision;
+    }
+  }
+
+  async function loadAllDrafts() {
+    const rows = [];
+    let after = "";
+    for (;;) {
+      const page = await send({ action: "drafts", after });
+      rows.push(...page);
+      if (page.length < 100) return rows;
+      after = page[page.length - 1].id;
+    }
+  }
+
+  async function queueOp(action, entityId, baseVersion, document, scope = state?.active?.scope) {
+    await send({ action: "queue", scope, id: crypto.randomUUID(), entityId, actionName: action, baseVersion, document });
+    setStatus("Operación en cola local; sincronizando cuando haya conexión.");
+    await refresh();
+  }
+
+  async function refresh() {
+    if (stopped) return;
+    const report = await send({ action: "status" });
+    if (stopped) return;
+    state = report;
+    if (!selectedProfileId || !state.profiles?.some((p) => p.id === selectedProfileId)) {
+      selectedProfileId = state.active?.id || state.profiles?.[0]?.id || "";
+    }
+    const profileObj = state.profiles?.find((p) => p.id === selectedProfileId);
+    if (state.active?.id === selectedProfileId) selectedBandId = state.active.bandId || "";
+    else if (profileObj && !profileObj.bands?.some((b) => b.id === selectedBandId)) selectedBandId = "";
+
+    if (state.unlocked && state.active) {
+      const [s, p, sl, pr, ev, dec, perf, pvoid, dr] = await Promise.all([
+        loadAllKind("song"),
+        loadAllKind("setlist_publication"),
+        loadAllKind("setlist"),
+        loadAllKind("proposal"),
+        loadAllKind("event"),
+        loadAllKind("proposal_decision"),
+        loadAllKind("performance"),
+        loadAllKind("performance_void"),
+        loadAllDrafts(),
+      ]);
+      if (stopped) return;
+      songs = s; publications = p; setlists = sl; proposals = pr; events = ev;
+      decisions = dec; performances = perf; perfVoids = pvoid; drafts = dr;
+    } else {
+      songs = publications = setlists = proposals = events = decisions = performances = perfVoids = drafts = [];
+    }
+    onStateChange?.();
+    renderWorkspace();
+  }
+
+  function updateHeader() {
+    for (const nav of root.querySelectorAll("[data-shared-nav]")) {
+      nav.classList.toggle("active", nav.dataset.sharedNav === activeSection);
+      nav.setAttribute("aria-current", nav.dataset.sharedNav === activeSection ? "page" : "false");
+    }
+    if (!state) return;
+    if (!state.unlocked) {
+      subtitleEl.textContent = "Bóveda local bloqueada";
+      connEl.textContent = "Bloqueada";
+      connEl.className = "win-status-pill is-warn";
+      return;
+    }
+    const active = state.active;
+    const prof = state.profiles?.find((p) => p.id === active?.id);
+    const band = prof?.bands?.find((b) => b.id === active?.bandId);
+    subtitleEl.textContent = prof
+      ? `${prof.displayName} · ${prof.workspaceName || prof.workspaceId}${band ? ` · ${band.name}` : " · Biblioteca de la iglesia"}`
+      : "Sin perfil activo";
+    if (!active) {
+      connEl.textContent = state.profiles?.length ? "Sin sesión activa" : "Sin vínculos";
+      connEl.className = "win-status-pill";
+    } else {
+      const pending = active.pending?.length || 0;
+      connEl.textContent = pending ? `${active.connection} · ${pending} pendiente(s)` : active.connection;
+      connEl.className = `win-status-pill ${active.connection?.toLowerCase().includes("conect") || !pending ? "is-ok" : "is-warn"}`;
+    }
+  }
+
+  function renderLockedView() {
+    setSaveAvailability(false);
+    contentEl.innerHTML = `<div class="win-card shared-narrow-card">
+      <h3>Desbloquear bóveda local</h3>
+      <p class="subheading">Clave exclusivamente local (mínimo 12 caracteres). No se envía al servidor. Consérvala para reabrir tus sesiones cifradas.</p>
+      <form class="win-form-stack" id="shared-unlock-form">
+        <label>Clave local <input class="field" type="password" id="shared-vault-phrase" autocomplete="off" minlength="12" required /></label>
+        <div class="win-actions-row"><button type="submit" class="btn primary">Desbloquear / crear almacén</button></div>
+      </form>
+    </div>`;
+    contentEl.querySelector("#shared-unlock-form").onsubmit = (e) => {
+      e.preventDefault();
+      runSafe(async () => {
+        const input = contentEl.querySelector("#shared-vault-phrase");
+        const phrase = input.value;
+        input.value = "";
+        await send({ action: "unlock", phrase });
+        setStatus("Almacén desbloqueado localmente.");
+        await refresh();
+      })();
+    };
+  }
+
+  function renderProfileSection() {
+    setSaveAvailability(false);
+    const profiles = state.profiles || [];
+    const hasProfiles = profiles.length > 0;
+    const hasActive = Boolean(state.active);
+    const selectedProfile = profiles.find((p) => p.id === selectedProfileId);
+    const bands = selectedProfile?.bands || [];
+
+    const activePanel = hasProfiles ? `<div class="win-card">
+      <div class="win-card-head"><h3>Perfil e iglesia activos</h3><span class="win-badge">${hasActive ? "Sesión activa" : "En espera"}</span></div>
+      <div class="win-form-grid">
+        <label>Perfil vinculado
+          <select class="field" id="shared-profile-select">
+            ${profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === selectedProfileId ? "selected" : ""}>${esc(p.displayName)} · ${esc(p.workspaceName || p.workspaceId)}</option>`).join("")}
+          </select>
+        </label>
+        <label>Ámbito / banda
+          <select class="field" id="shared-band-select">
+            <option value="" ${!selectedBandId ? "selected" : ""}>Biblioteca de la iglesia</option>
+            ${bands.map((b) => `<option value="${esc(b.id)}" ${b.id === selectedBandId ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+          </select>
+        </label>
+      </div>
+      <div class="win-actions-row">
+        <button type="button" class="btn primary" id="shared-activate-btn">Abrir perfil y banda</button>
+        <button type="button" class="btn" id="shared-refresh-bands-btn">Actualizar bandas</button>
+        ${hasActive ? `<button type="button" class="btn" id="shared-reconnect-btn">Sincronizar ahora</button>` : ""}
+      </div>
+    </div>` : `<div class="win-empty"><strong>No hay iglesias vinculadas</strong>Usa una invitación de tu iglesia o accede en Configuración avanzada.</div>`;
+
+    const inviteCard = `<div class="win-card">
+      <div class="win-card-head"><h3>Unirme con código o invitación</h3><span class="win-badge">Habitual</span></div>
+      ${hasActive ? `<details><summary class="btn">Vincular otro código o iglesia</summary><div id="shared-link-host" class="win-form-stack"></div></details>` : `<div id="shared-link-host" class="win-form-stack"></div>`}
+    </div>`;
+
+    contentEl.innerHTML = `<div class="shared-columns">${activePanel}${inviteCard}</div>`;
+
+    if (hasProfiles) {
+      contentEl.querySelector("#shared-profile-select").onchange = (e) => {
+        selectedProfileId = e.target.value;
+        rosterCache = null;
+        renderWorkspace();
+      };
+      contentEl.querySelector("#shared-band-select").onchange = (e) => {
+        selectedBandId = e.target.value;
+      };
+      contentEl.querySelector("#shared-activate-btn").onclick = runSafe(async () => {
+        if (!selectedProfileId) throw new Error("Selecciona un perfil válido.");
+        await send({ action: "activate", id: selectedProfileId, band: selectedBandId || null });
+        setStatus("Perfil y banda activados.");
+        await refresh();
+      });
+      contentEl.querySelector("#shared-refresh-bands-btn").onclick = runSafe(async () => {
+        if (!selectedProfileId) throw new Error("Selecciona un perfil válido.");
+        await send({ action: "bands", id: selectedProfileId });
+        setStatus("Lista de bandas actualizada.");
+        await refresh();
+      });
+      const recon = contentEl.querySelector("#shared-reconnect-btn");
+      if (recon) recon.onclick = runSafe(async () => {
+        await send({ action: "reconnect" });
+        setStatus("Sincronización solicitada al servidor.");
+        await refresh();
+      });
+    }
+
+    const linkHost = contentEl.querySelector("#shared-link-host");
+    linkHost.innerHTML = `
+      <label>Código o enlace de invitación <input class="field" id="shared-link-code" type="password" autocomplete="off" /></label>
+      ${hasProfiles ? `<label>Identidad al unirte <select class="field" id="shared-link-existing"><option value="">Nueva identidad en este dispositivo</option>${profiles.map((p) => `<option value="${esc(p.id)}">Unir a ${esc(p.displayName)} (${esc(p.workspaceName || p.workspaceId)})</option>`).join("")}</select></label>` : ""}
+      <div class="win-form-grid">
+        <label>Nombre visible <input class="field" id="shared-link-name" /></label>
+        <label>Nombre de este dispositivo <input class="field" id="shared-link-label" value="Proyecta" /></label>
+      </div>
+      <div class="win-actions-row"><button type="button" class="btn primary" id="shared-link-submit">Vincular dispositivo</button></div>`;
+    linkHost.querySelector("#shared-link-submit").onclick = runSafe(async () => {
+      const codeInput = linkHost.querySelector("#shared-link-code");
+      const raw = codeInput.value;
+      codeInput.value = "";
+      const { server, secret } = parseInviteInput(raw, "", "");
+      const existingProfileId = linkHost.querySelector("#shared-link-existing")?.value || "";
+      await send({
+        action: "link",
+        base: server,
+        token: secret,
+        name: linkHost.querySelector("#shared-link-name").value,
+        label: linkHost.querySelector("#shared-link-label").value,
+        ...(existingProfileId ? { existingProfileId } : {}),
+      });
+      setStatus("Dispositivo vinculado correctamente.");
+      await refresh();
+    });
+  }
+
+  function renderLibrarySection() {
+    if (!state.active) {
+      setSaveAvailability(false);
+      contentEl.innerHTML = `<div class="win-empty"><strong>Selecciona e inicia una sesión</strong>Activa un perfil en «Mi perfil e iglesia» para ver el cancionero oficial, propuestas y repertorios publicados.</div>`;
+      return;
+    }
+
+    if (activeEditor?.kind === "song") {
+      const source = activeEditor.source;
+      const recovered = activeEditor.recovered?.draft;
+      const draftId = activeEditor.recovered?.id || activeEditor.draftId || crypto.randomUUID();
+      activeEditor.draftId = draftId;
+      contentEl.innerHTML = `<div class="win-card">
+        <div class="win-card-head"><h3>Propuesta de canción</h3><button type="button" class="small-btn" id="shared-editor-back">← Volver</button></div>
+        <div class="win-form-grid">
+          <label>Título <input class="field" id="sh-song-title" value="${esc(recovered?.title || source?.song.title || "")}" /></label>
+          <label>Tonalidad <input class="field" id="sh-song-key" value="${esc(recovered?.key || source?.song.key || "")}" /></label>
+        </div>
+        <label>Letra y acordes ChordPro <textarea class="field" id="sh-song-chart" rows="12">${esc(recovered?.chart || source?.song.chords || source?.song.slides.map((s) => s.chordsBody || s.body).join("\n\n") || "")}</textarea></label>
+        <div class="win-actions-row">
+          <button type="button" class="btn" id="sh-song-draft">Guardar borrador local</button>
+          <button type="button" class="btn primary" id="sh-song-propose">Enviar propuesta</button>
+        </div>
+      </div>`;
+      const getDraft = () => ({
+        editor: "song",
+        title: contentEl.querySelector("#sh-song-title").value,
+        key: contentEl.querySelector("#sh-song-key").value,
+        chart: contentEl.querySelector("#sh-song-chart").value,
+        source: source || recovered?.source || null,
+      });
+      const saveLocal = runSafe(async () => {
+        await send({ action: "saveDraft", scope: state.active.scope, id: draftId, draft: getDraft() });
+        setStatus("Borrador guardado localmente.");
+        setSaveAvailability(false);
+      });
+      setSaveAvailability(true, saveLocal, "Guardar borrador");
+      for (const id of ["#sh-song-title", "#sh-song-key", "#sh-song-chart"]) {
+        contentEl.querySelector(id).oninput = () => setSaveAvailability(true, saveLocal, "Guardar borrador");
+      }
+      contentEl.querySelector("#shared-editor-back").onclick = () => { activeEditor = null; renderWorkspace(); };
+      contentEl.querySelector("#sh-song-draft").onclick = saveLocal;
+      contentEl.querySelector("#sh-song-propose").onclick = runSafe(async () => {
+        const d = getDraft();
+        await send({ action: "saveDraft", scope: state.active.scope, id: draftId, draft: d });
+        const song = await send({
+          action: "prepareSong", title: d.title, key: d.key, chart: d.chart,
+          id: source?.id || null, original: source?.song || null,
+        });
+        activeEditor = null;
+        await queueOp("song.propose", crypto.randomUUID(), source?.version || 0, { song, baseRevision: source?.revision || null });
+      });
+      return;
+    }
+
+    if (activeEditor?.kind === "reader") {
+      setSaveAvailability(false);
+      const { song, targetKey } = activeEditor;
+      contentEl.innerHTML = `<div class="win-card">
+        <div class="win-card-head"><h3>Lectura personal · ${esc(song.title)}</h3><button type="button" class="small-btn" id="shared-editor-back">← Volver</button></div>
+        <div class="win-form-grid">
+          <label>Tono personal (semitonos, no modifica el global)
+            <select class="field" id="sh-reader-offset">${Array.from({ length: 25 }, (_, i) => `<option value="${i - 12}" ${i - 12 === 0 ? "selected" : ""}>${i - 12} semitonos</option>`).join("")}</select>
+          </label>
+          <div class="win-actions-row" style="align-self:end"><button type="button" class="btn primary" id="sh-reader-save">Guardar mi tono</button></div>
+        </div>
+        <pre class="shared-reader-pre" id="sh-reader-chart">Cargando…</pre>
+      </div>`;
+      contentEl.querySelector("#shared-editor-back").onclick = () => { activeEditor = null; renderWorkspace(); };
+      const offsetEl = contentEl.querySelector("#sh-reader-offset");
+      const chartEl = contentEl.querySelector("#sh-reader-chart");
+      const pref = drafts.find((r) => r.draft.editor === "personalTone" && r.draft.songId === song.id);
+      if (pref) offsetEl.value = String(pref.draft.semitones || 0);
+      const draw = runSafe(async () => {
+        const v = await send({ action: "personalView", song, targetKey, semitones: Number(offsetEl.value) });
+        chartEl.textContent = `${v.key}\n\n${v.chords || v.slides.map((s) => s.chordsBody || s.body).join("\n\n")}`;
+      });
+      offsetEl.onchange = draw;
+      contentEl.querySelector("#sh-reader-save").onclick = runSafe(async () => {
+        await send({ action: "saveDraft", scope: state.active.scope, id: song.id, draft: { editor: "personalTone", songId: song.id, semitones: Number(offsetEl.value) } });
+        setStatus("Tonalidad personal guardada localmente.");
+      });
+      draw();
+      return;
+    }
+
+    setSaveAvailability(false);
+    const pending = state.active.pending || [];
+    const syncBanner = `<div class="win-card shared-sync-banner">
+      <div>
+        <strong>Estado de sincronización</strong>
+        <p class="subheading">${esc(state.active.connection)} · ${songs.length} canciones oficiales · ${publications.length} repertorios publicados · ${pending.length} pendiente(s)</p>
+      </div>
+      <div class="win-actions-row">
+        <button type="button" class="btn primary" id="sh-sync-now">Sincronizar</button>
+        <button type="button" class="btn" id="sh-new-song">+ Nueva propuesta</button>
+      </div>
+    </div>`;
+
+    const pendingCard = pending.length ? `<div class="win-card">
+      <div class="win-card-head"><h3>Pendientes y conflictos (${pending.length})</h3><span class="win-badge is-warn">Requiere atención</span></div>
+      ${pending.map((op, i) => `<div class="win-list-row">
+        <div><strong>${esc(op.action)}</strong><small>${esc(op.entityId)}</small></div>
+        <div class="win-actions-row">
+          <button type="button" class="small-btn" data-sh-drop="${i}">Conservar remoto</button>
+          <button type="button" class="small-btn primary" data-sh-rebase="${i}">Reenviar</button>
+        </div>
+      </div>`).join("")}
+    </div>` : "";
+
+    const songsCard = `<div class="win-card">
+      <div class="win-card-head"><h3>Cancionero oficial (${songs.length})</h3></div>
+      <div class="win-list-scroll">
+        ${songs.length ? songs.map((entry, i) => `<div class="win-list-row">
+          <div><strong>${esc(entry.song?.title || entry.id)}</strong><small>r${entry.revision}${entry.deleted ? " · Papelera" : ""}</small></div>
+          <div class="win-actions-row">
+            <button type="button" class="small-btn" data-sh-read="${i}">Leer</button>
+            <button type="button" class="small-btn" data-sh-edit="${i}">Proponer</button>
+            <button type="button" class="small-btn" data-sh-trash="${i}">${entry.deleted ? "Restaurar" : "Papelera"}</button>
+          </div>
+        </div>`).join("") : `<div class="win-empty">Sin canciones sincronizadas todavía.</div>`}
+      </div>
+    </div>`;
+
+    const pubsCard = `<div class="win-card">
+      <div class="win-card-head"><h3>Repertorios publicados (${publications.length})</h3></div>
+      <p class="subheading">Las publicaciones no reemplazan el servicio activo en directo.</p>
+      <div class="win-list-scroll">
+        ${publications.length ? publications.map((p, i) => `<div class="win-list-row">
+          <div><strong>${esc(p.name)}</strong><small>Revisión ${p.revision} · ${p.entries?.length || 0} cantos</small></div>
+          <div class="win-actions-row">
+            ${openPublication ? `<button type="button" class="small-btn primary" data-sh-open-pub="${i}">Abrir como servicio</button>` : ""}
+          </div>
+        </div>`).join("") : `<div class="win-empty">Sin repertorios publicados.</div>`}
+      </div>
+    </div>`;
+
+    const proposalsCard = `<div class="win-card">
+      <div class="win-card-head"><h3>Propuestas (${proposals.length})</h3><span class="win-badge">Revisión</span></div>
+      <div class="win-list-scroll">
+        ${proposals.length ? proposals.map((p, i) => {
+          const dec = decisions.find((d) => d.id === p.id)?.decision;
+          return `<div class="win-list-row is-column">
+            <div class="win-list-row-top"><strong>${esc(p.song.title)}</strong><span class="win-badge">${esc(dec || "Pendiente")}</span></div>
+            <pre class="shared-mini-pre">${esc(p.song.slides.map((s) => s.chordsBody || s.body).join("\n\n").slice(0, 300))}</pre>
+            ${!dec ? `<div class="win-actions-row">
+              <button type="button" class="small-btn primary" data-sh-dec="approve" data-sh-p="${i}">Aprobar</button>
+              <button type="button" class="small-btn" data-sh-dec="return" data-sh-p="${i}">Devolver</button>
+              <button type="button" class="small-btn danger" data-sh-dec="reject" data-sh-p="${i}">Rechazar</button>
+            </div>` : ""}
+          </div>`;
+        }).join("") : `<div class="win-empty">No hay propuestas pendientes.</div>`}
+      </div>
+    </div>`;
+
+    const draftsCard = drafts.length ? `<div class="win-card">
+      <div class="win-card-head"><h3>Borradores recuperables (${drafts.length})</h3></div>
+      <div class="win-list-scroll">
+        ${drafts.map((rec, i) => `<div class="win-list-row">
+          <div><strong>${esc(rec.draft.title || rec.draft.name || rec.draft.song?.title || "Borrador guardado")}</strong><small>${esc(rec.draft.editor || rec.draft.queuedOperation?.action || "local")}</small></div>
+          ${(rec.draft.editor === "song" || rec.draft.song) ? `<button type="button" class="small-btn" data-sh-rec="${i}">Recuperar</button>` : ""}
+        </div>`).join("")}
+      </div>
+    </div>` : "";
+
+    const setlistsCard = state.active.bandId ? `<div class="win-card">
+      <div class="win-card-head"><h3>Repertorios borrador (${setlists.length})</h3></div>
+      <div class="win-list-scroll">
+        ${setlists.map((s, i) => `<div class="win-list-row">
+          <div><strong>${esc(s.name)}</strong><small>v${s.version} · ${s.entries?.length || 0} cantos</small></div>
+          <div class="win-actions-row">
+            <button type="button" class="small-btn primary" data-sh-pub="${i}">Publicar</button>
+          </div>
+        </div>`).join("") || '<p class="subheading">Sin repertorios borrador en esta banda.</p>'}
+      </div>
+    </div>` : "";
+
+    const eventsCard = state.active.bandId ? `<div class="win-card">
+      <div class="win-card-head"><h3>Eventos e historial (${events.length} / ${performances.length})</h3></div>
+      <div class="win-list-scroll">
+        ${events.map((ev) => `<div class="win-list-row"><div><strong>${esc(ev.name)}</strong><small>${esc(ev.startsAt)}</small></div></div>`).join("")}
+        ${performances.map((item, i) => {
+          const voided = perfVoids.some((v) => v.id === item.id);
+          return `<div class="win-list-row">
+            <div><strong>${esc(songs.find((s) => s.id === item.songId)?.song.title || item.songId)}</strong><small>${esc(item.eventName)} · r${item.revision}${voided ? " · Anulada" : ""}</small></div>
+            ${!voided ? `<button type="button" class="small-btn danger" data-sh-void="${i}">Anular</button>` : ""}
+          </div>`;
+        }).join("") || (!events.length ? '<p class="subheading">Sin eventos registrados.</p>' : "")}
+      </div>
+    </div>` : "";
+
+    contentEl.innerHTML = `${syncBanner}${pendingCard}<div class="shared-columns">${songsCard}${pubsCard}${proposalsCard}${draftsCard}${setlistsCard}${eventsCard}</div>`;
+
+    contentEl.querySelectorAll("[data-sh-rec]").forEach((btn) => {
+      const rec = drafts[Number(btn.dataset.shRec)];
+      btn.onclick = () => {
+        if (rec.draft.editor === "song") activeEditor = { kind: "song", source: null, recovered: rec };
+        else if (rec.draft.song) activeEditor = {
+          kind: "song",
+          source: songs.find((s) => s.id === rec.draft.song.id) || null,
+          recovered: { id: crypto.randomUUID(), draft: { editor: "song", title: rec.draft.song.title, key: rec.draft.song.key, chart: rec.draft.song.slides.map((s) => s.chordsBody || s.body).join("\n\n") } },
+        };
+        renderWorkspace();
+      };
+    });
+    contentEl.querySelectorAll("[data-sh-pub]").forEach((btn) => {
+      const s = setlists[Number(btn.dataset.shPub)];
+      btn.onclick = runSafe(async () => {
+        if (!s.entries?.length) throw new Error("Añade al menos una canción antes de publicar.");
+        if (s.entries.some((e) => e.proposalId)) throw new Error("Aprueba las propuestas pendientes antes de publicar.");
+        await queueOp("setlist.publish", s.id, s.version, { bandId: state.active.bandId });
+      });
+    });
+    contentEl.querySelectorAll("[data-sh-void]").forEach((btn) => {
+      const item = performances[Number(btn.dataset.shVoid)];
+      btn.onclick = runSafe(async () => {
+        const reason = prompt("Motivo de anulación o corrección:");
+        if (reason === null) return;
+        await queueOp("performance.void", item.id, 1, { bandId: state.active.bandId, eventId: item.eventId, reason });
+      });
+    });
+
+    contentEl.querySelector("#sh-sync-now").onclick = runSafe(async () => {
+      await send({ action: "reconnect" });
+      setStatus("Sincronización solicitada.");
+      await refresh();
+    });
+    contentEl.querySelector("#sh-new-song").onclick = () => { activeEditor = { kind: "song", source: null }; renderWorkspace(); };
+    contentEl.querySelectorAll("[data-sh-read]").forEach((btn) => {
+      btn.onclick = () => { activeEditor = { kind: "reader", song: songs[Number(btn.dataset.shRead)].song, targetKey: null }; renderWorkspace(); };
+    });
+    contentEl.querySelectorAll("[data-sh-edit]").forEach((btn) => {
+      btn.onclick = () => { activeEditor = { kind: "song", source: songs[Number(btn.dataset.shEdit)] }; renderWorkspace(); };
+    });
+    contentEl.querySelectorAll("[data-sh-trash]").forEach((btn) => {
+      const entry = songs[Number(btn.dataset.shTrash)];
+      btn.onclick = runSafe(() => queueOp(entry.deleted ? "song.restore" : "song.trash", entry.id, entry.version, {}));
+    });
+    contentEl.querySelectorAll("[data-sh-open-pub]").forEach((btn) => {
+      const pub = publications[Number(btn.dataset.shOpenPub)];
+      btn.onclick = runSafe(async () => {
+        if (!confirm("Abrir esta revisión como servicio local. No se permite mientras hay directo activo.")) return;
+        await openPublication(pub.id);
+        onClose?.();
+      });
+    });
+    contentEl.querySelectorAll("[data-sh-dec]").forEach((btn) => {
+      const p = proposals[Number(btn.dataset.shP)];
+      const decision = btn.dataset.shDec;
+      btn.onclick = runSafe(async () => {
+        const autoApprove = decision === "approve" && confirm("¿Confirmar autoaprobación explícita si esta propuesta es tuya? Requiere autorización administrativa.");
+        await queueOp("proposal.decide", p.id, 1, { decision, autoApprove });
+      });
+    });
+    contentEl.querySelectorAll("[data-sh-drop]").forEach((btn) => {
+      const op = pending[Number(btn.dataset.shDrop)];
+      btn.onclick = runSafe(async () => {
+        if (!confirm("Se retira el envío pendiente. El borrador original se conserva.")) return;
+        await send({ action: "resolve", scope: state.active.scope, id: op.id, replacement: null, draft: {} });
+        await refresh();
+      });
+    });
+    contentEl.querySelectorAll("[data-sh-rebase]").forEach((btn) => {
+      const op = pending[Number(btn.dataset.shRebase)];
+      btn.onclick = runSafe(async () => {
+        const remote = (op.action.startsWith("setlist.") ? setlists : op.action.startsWith("event.") ? events : songs)
+          .find((s) => s.id === op.entityId || s.id === op.document?.song?.id);
+        if (!remote) throw new Error("No hay revisión remota para rebasar.");
+        if (!confirm("Reenviar tu borrador sobre la revisión remota descargada.")) return;
+        const replacement = { ...op, id: crypto.randomUUID(), baseVersion: remote.version };
+        if (op.action === "song.propose") {
+          replacement.entityId = crypto.randomUUID();
+          replacement.document = { ...op.document, baseRevision: remote.revision };
+        }
+        await send({ action: "resolve", scope: state.active.scope, id: op.id, replacement, draft: replacement.document });
+        await refresh();
+      });
+    });
+  }
+
+  function renderGroupsOrMembers(onlyMembers) {
+    setSaveAvailability(false);
+    const prof = state.profiles?.find((p) => p.id === selectedProfileId);
+    if (!prof) {
+      contentEl.innerHTML = `<div class="win-empty"><strong>Sin perfil vinculado</strong>Vincula un perfil en «Mi perfil e iglesia» primero.</div>`;
+      return;
+    }
+    const bands = prof.bands || [];
+    const currentBand = bands.find((b) => b.id === selectedBandId) || bands[0];
+    if (!selectedBandId && currentBand) selectedBandId = currentBand.id;
+
+    if (onlyMembers) {
+      contentEl.innerHTML = `<div class="win-card">
+        <div class="win-card-head"><h3>Integrantes de la iglesia · ${esc(prof.workspaceName || prof.workspaceId)}</h3><button type="button" class="btn primary" id="sh-load-roster">Cargar integrantes</button></div>
+        <div id="sh-church-roster">${rosterCache ? "" : '<p class="subheading">Pulsa «Cargar integrantes» para consultar roles y membresías autorizadas.</p>'}</div>
+      </div>`;
+      const drawRoster = () => {
+        const host = contentEl.querySelector("#sh-church-roster");
+        if (!rosterCache?.members?.length) { host.innerHTML = '<p class="subheading">Sin integrantes cargados.</p>'; return; }
+        host.innerHTML = rosterCache.members.map((person, idx) => `<div class="win-list-row">
+          <div><strong>${esc(person.displayName)}</strong><small>${esc(person.role)}${person.isOwner ? " · Propietario" : ""}</small></div>
+          ${!person.isOwner ? `<div class="win-actions-row">
+            <select class="field" data-sh-role="${idx}">
+              <option value="viewer" ${person.role === "viewer" ? "selected" : ""}>Lector / miembro</option>
+              <option value="editor" ${person.role === "editor" ? "selected" : ""}>Editor</option>
+              <option value="admin" ${person.role === "admin" ? "selected" : ""}>Administrador</option>
+            </select>
+            <button type="button" class="small-btn" data-sh-save-role="${idx}">Guardar rol (admin)</button>
+          </div>` : ""}
+        </div>`).join("");
+        host.querySelectorAll("[data-sh-save-role]").forEach((btn) => {
+          const idx = Number(btn.dataset.shSaveRole);
+          const person = rosterCache.members[idx];
+          btn.onclick = runSafe(async () => {
+            const role = host.querySelector(`[data-sh-role="${idx}"]`).value;
+            await send({ action: "account", id: prof.id, operation: { kind: "setMemberRole", user: person.userId, role, expectedVersion: person.version } });
+            rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
+            drawRoster();
+          });
+        });
+      };
+      if (rosterCache) drawRoster();
+      contentEl.querySelector("#sh-load-roster").onclick = runSafe(async () => {
+        rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
+        drawRoster();
+      });
+      return;
+    }
+
+    // Groups workspace
+    const bandRoles = rosterCache?.bandMembers?.filter((m) => m.bandId === currentBand?.id) || [];
+    const available = (rosterCache?.members || []).filter((m) => !(currentBand?.members || []).some((bm) => bm.userId === m.userId));
+    contentEl.innerHTML = `<div class="shared-columns">
+      <div class="win-card">
+        <div class="win-card-head"><h3>Grupos de alabanza (${bands.length})</h3><button type="button" class="small-btn" id="sh-band-sync">Actualizar</button></div>
+        ${bands.length ? `<label>Grupo seleccionado <select class="field" id="sh-group-select">${bands.map((b) => `<option value="${esc(b.id)}" ${b.id === currentBand?.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>` : `<p class="subheading">No hay grupos creados.</p>`}
+        ${currentBand ? `<div class="win-list-scroll" style="margin-top:10px">
+          ${(currentBand.members || []).map((m, idx) => {
+            const roleInfo = bandRoles.find((r) => r.userId === m.userId);
+            const isProt = roleInfo ? (roleInfo.protected || roleInfo.role === "director") : false;
+            return `<div class="win-list-row">
+              <div><strong>${esc(m.displayName)}</strong><small>${roleInfo ? esc(roleInfo.role) : "Integrante"}</small></div>
+              <div class="win-actions-row">
+                ${roleInfo && !roleInfo.protected ? `<button type="button" class="small-btn" data-sh-dir="${idx}">Hacer director</button>` : roleInfo?.role === "director" ? `<button type="button" class="small-btn" data-sh-undir="${idx}">Quitar dirección</button>` : ""}
+                ${!isProt ? `<button type="button" class="small-btn danger" data-sh-rm="${idx}">Retirar</button>` : ""}
+              </div>
+            </div>`;
+          }).join("") || '<p class="subheading">Sin integrantes en este grupo.</p>'}
+        </div>` : ""}
+        ${currentBand && available.length ? `<div class="win-actions-row" style="margin-top:10px">
+          <select class="field" id="sh-add-member-select">${available.map((m) => `<option value="${esc(m.userId)}">${esc(m.displayName)} (${esc(m.role)})</option>`).join("")}</select>
+          <button type="button" class="btn" id="sh-add-member-btn">Añadir</button>
+        </div>` : ""}
+        <div class="win-actions-row" style="margin-top:10px"><button type="button" class="small-btn" id="sh-load-group-roster">Cargar permisos de roles</button></div>
+      </div>
+      <div class="win-card">
+        <div class="win-card-head"><h3>Crear nuevo grupo</h3><span class="win-badge">Administración</span></div>
+        <label>Nombre del grupo <input class="field" id="sh-new-group-name" maxlength="100" /></label>
+        <div class="win-actions-row"><button type="button" class="btn primary" id="sh-create-group-btn">Crear grupo</button></div>
+      </div>
+    </div>`;
+
+    const groupSelect = contentEl.querySelector("#sh-group-select");
+    if (groupSelect) groupSelect.onchange = (e) => { selectedBandId = e.target.value; renderWorkspace(); };
+    contentEl.querySelector("#sh-band-sync").onclick = runSafe(async () => { await send({ action: "bands", id: prof.id }); await refresh(); });
+    contentEl.querySelector("#sh-load-group-roster").onclick = runSafe(async () => {
+      rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
+      renderWorkspace();
+    });
+    const addBtn = contentEl.querySelector("#sh-add-member-btn");
+    if (addBtn && currentBand) addBtn.onclick = runSafe(async () => {
+      await send({ action: "account", id: prof.id, operation: { kind: "addBandMember", band: currentBand.id, user: contentEl.querySelector("#sh-add-member-select").value } });
+      await send({ action: "bands", id: prof.id });
+      rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
+      await refresh();
+    });
+    contentEl.querySelector("#sh-create-group-btn").onclick = runSafe(async () => {
+      const name = contentEl.querySelector("#sh-new-group-name").value.trim();
+      if (!name || name.length > 100) throw new Error("Introduce un nombre de grupo válido.");
+      const key = JSON.stringify([prof.id, name]);
+      if (!bandOperations.has(key)) bandOperations.set(key, crypto.randomUUID());
+      await send({ action: "account", id: prof.id, operation: { kind: "createBand", name, operation: bandOperations.get(key) } });
+      bandOperations.delete(key);
+      await send({ action: "bands", id: prof.id });
+      await refresh();
+    });
+    contentEl.querySelectorAll("[data-sh-dir]").forEach((btn) => {
+      const m = currentBand.members[Number(btn.dataset.shDir)];
+      const info = bandRoles.find((r) => r.userId === m.userId);
+      btn.onclick = runSafe(async () => {
+        await send({ action: "account", id: prof.id, operation: { kind: "setBandMemberRole", band: currentBand.id, user: m.userId, role: "director", expectedVersion: info.version } });
+        rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
+        await refresh();
+      });
+    });
+    contentEl.querySelectorAll("[data-sh-undir]").forEach((btn) => {
+      const m = currentBand.members[Number(btn.dataset.shUndir)];
+      const info = bandRoles.find((r) => r.userId === m.userId);
+      btn.onclick = runSafe(async () => {
+        await send({ action: "account", id: prof.id, operation: { kind: "setBandMemberRole", band: currentBand.id, user: m.userId, role: "member", expectedVersion: info.version } });
+        rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
+        await refresh();
+      });
+    });
+    contentEl.querySelectorAll("[data-sh-rm]").forEach((btn) => {
+      const m = currentBand.members[Number(btn.dataset.shRm)];
+      btn.onclick = runSafe(async () => {
+        if (!confirm("¿Retirar este integrante del grupo?")) return;
+        await send({ action: "account", id: prof.id, operation: { kind: "removeBandMember", band: currentBand.id, user: m.userId } });
+        await send({ action: "bands", id: prof.id });
+        await refresh();
+      });
+    });
+  }
+
+  function renderInvitesSection() {
+    setSaveAvailability(false);
+    const prof = state.profiles?.find((p) => p.id === selectedProfileId);
+    if (!prof) {
+      contentEl.innerHTML = `<div class="win-empty"><strong>Sin perfil vinculado</strong>Activa un perfil para emitir invitaciones o revisar dispositivos.</div>`;
+      return;
+    }
+    const bands = prof.bands || [];
+    contentEl.innerHTML = `<div class="shared-columns">
+      <div class="win-card">
+        <div class="win-card-head"><h3>Invitaciones temporales (24 h)</h3><span class="win-badge">Habitual</span></div>
+        <label>Banda de destino <select class="field" id="sh-inv-band"><option value="">Iglesia general</option>${bands.map((b) => `<option value="${esc(b.id)}" ${b.id === selectedBandId ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
+        <div class="win-actions-row">
+          <button type="button" class="btn primary" id="sh-gen-invite">Invitar a la banda</button>
+          <button type="button" class="btn" id="sh-gen-device">Vincular mi otro dispositivo</button>
+        </div>
+        <div id="sh-invite-result"></div>
+      </div>
+      <div class="win-card">
+        <div class="win-card-head"><h3>Dispositivos vinculados</h3><button type="button" class="small-btn" id="sh-load-devices">Ver dispositivos</button></div>
+        <div id="sh-devices-list">${devicesCache ? "" : '<p class="subheading">Consulta y revoca dispositivos autorizados de tu cuenta.</p>'}</div>
+      </div>
+    </div>`;
+
+    const issue = (kind) => runSafe(async () => {
+      const band = contentEl.querySelector("#sh-inv-band").value || null;
+      const op = kind === "deviceLink" ? { kind: "deviceLink" } : { kind: "invitation", band };
+      const res = await send({ action: "account", id: prof.id, operation: op });
+      const code = new URL(prof.base === DEFAULT_API_BASE ? DEFAULT_PWA_ORIGIN : prof.base);
+      code.hash = res.token;
+      const box = contentEl.querySelector("#sh-invite-result");
+      let qrImg = "";
+      try {
+        const qr = await send({ action: "qr", text: code.href });
+        if (qr?.svg) qrImg = `<img class="lan-qr" src="data:image/svg+xml;base64,${btoa(qr.svg)}" alt="Código QR temporal" style="width:150px;height:150px;margin-top:8px" />`;
+      } catch { /* optional */ }
+      box.innerHTML = `<div class="win-form-stack" style="margin-top:10px">
+        <label>Vínculo de un uso (privado) <input class="field" id="sh-inv-url" type="password" readonly value="${esc(code.href)}" /></label>
+        <div class="win-actions-row">
+          <button type="button" class="small-btn" id="sh-toggle-url">Mostrar / ocultar</button>
+          <button type="button" class="small-btn primary" id="sh-copy-url">Copiar código</button>
+        </div>
+        <small>Caduca: ${esc(new Date(res.expiresAt).toLocaleString())}</small>
+        ${qrImg}
+      </div>`;
+      box.querySelector("#sh-toggle-url").onclick = () => {
+        const inp = box.querySelector("#sh-inv-url");
+        inp.type = inp.type === "password" ? "text" : "password";
+      };
+      box.querySelector("#sh-copy-url").onclick = async () => {
+        await navigator.clipboard?.writeText(code.href);
+        setStatus("Código de vinculación copiado.");
+      };
+    });
+
+    contentEl.querySelector("#sh-gen-invite").onclick = issue("invitation");
+    contentEl.querySelector("#sh-gen-device").onclick = issue("deviceLink");
+
+    const drawDevices = () => {
+      const host = contentEl.querySelector("#sh-devices-list");
+      if (!devicesCache?.length) { host.innerHTML = '<p class="subheading">No hay dispositivos.</p>'; return; }
+      host.innerHTML = devicesCache.map((d, idx) => `<div class="win-list-row">
+        <div><strong>${esc(d.label)}</strong><small>${d.revoked_at ? "Revocado" : "Activo"}</small></div>
+        ${!d.revoked_at ? `<button type="button" class="small-btn danger" data-sh-revoke-dev="${idx}">Revocar</button>` : ""}
+      </div>`).join("");
+      host.querySelectorAll("[data-sh-revoke-dev]").forEach((btn) => {
+        const d = devicesCache[Number(btn.dataset.shRevokeDev)];
+        btn.onclick = runSafe(async () => {
+          if (!confirm("¿Revocar todas las sesiones de este dispositivo?")) return;
+          await send({ action: "account", id: prof.id, operation: { kind: "revoke", device: d.id } });
+          devicesCache = (await send({ action: "account", id: prof.id, operation: { kind: "sessions" } })).devices;
+          await refresh();
+        });
+      });
+    };
+    if (devicesCache) drawDevices();
+    contentEl.querySelector("#sh-load-devices").onclick = runSafe(async () => {
+      const res = await send({ action: "account", id: prof.id, operation: { kind: "sessions" } });
+      devicesCache = res.devices || [];
+      drawDevices();
+    });
+  }
+
+  function renderSecuritySection() {
+    setSaveAvailability(false);
+    const prof = state.profiles?.find((p) => p.id === selectedProfileId);
+    contentEl.innerHTML = `<div class="shared-columns">
+      <div class="win-card">
+        <div class="win-card-head"><h3>Bóveda local</h3><span class="win-badge">Cifrada en este PC</span></div>
+        <p class="subheading">Cierra la bóveda al finalizar o cambiar de operador para proteger las credenciales guardadas.</p>
+        <div class="win-actions-row"><button type="button" class="btn" id="sh-lock-vault">Bloquear perfiles ahora</button></div>
+      </div>
+      ${prof ? `<div class="win-card">
+        <div class="win-card-head"><h3>Sesión y refuerzo administrativo</h3><span class="win-badge">Administración</span></div>
+        <label>Contraseña administrativa (refuerzo de 5 min) <input class="field" id="sh-stepup-pw" type="password" autocomplete="off" /></label>
+        <div class="win-actions-row">
+          <button type="button" class="btn primary" id="sh-reinforce-btn">Reforzar sesión</button>
+          <button type="button" class="btn danger" id="sh-revoke-self-btn">Revocar sesión actual</button>
+        </div>
+      </div>` : ""}
+    </div>`;
+    contentEl.querySelector("#sh-lock-vault").onclick = runSafe(async () => {
+      await send({ action: "lock" });
+      setStatus("Perfiles bloqueados.");
+      await refresh();
+    });
+    if (prof) {
+      contentEl.querySelector("#sh-reinforce-btn").onclick = runSafe(async () => {
+        const inp = contentEl.querySelector("#sh-stepup-pw");
+        const pw = inp.value;
+        inp.value = "";
+        await send({ action: "account", id: prof.id, operation: { kind: "reinforce", password: pw } });
+        setStatus("Sesión reforzada temporalmente (5 minutos).");
+      });
+      contentEl.querySelector("#sh-revoke-self-btn").onclick = runSafe(async () => {
+        if (!confirm("¿Revocar esta sesión en el servidor? Los borradores locales se conservan.")) return;
+        await send({ action: "account", id: prof.id, operation: { kind: "revoke", device: null } });
+        await send({ action: "lock" });
+        await refresh();
+      });
+    }
+  }
+
+  function renderAdvancedSection() {
+    setSaveAvailability(false);
+    contentEl.innerHTML = `<div class="shared-columns">
+      <div class="win-card">
+        <div class="win-card-head"><h3>Acceso como propietario o administrador</h3><span class="win-badge">Avanzado</span></div>
+        <div class="win-form-stack">
+          <label>Iglesia (nombre) <input class="field" id="sh-adm-church" value="Atelier" /></label>
+          <label>Nombre visible (opcional si único admin) <input class="field" id="sh-adm-name" /></label>
+          <label>Contraseña del administrador <input class="field" id="sh-adm-pw" type="password" autocomplete="off" /></label>
+          <label>Nombre del dispositivo <input class="field" id="sh-adm-label" value="Proyecta" /></label>
+          <label>Servidor API HTTPS <input class="field" id="sh-adm-base" value="${esc(DEFAULT_API_BASE)}" /></label>
+          <div class="win-actions-row"><button type="button" class="btn primary" id="sh-adm-submit">Entrar como administrador</button></div>
+        </div>
+      </div>
+      <div class="win-card">
+        <div class="win-card-head"><h3>Crear iglesia adicional</h3><span class="win-badge">Plataforma</span></div>
+        <div class="win-form-stack">
+          <label>Servidor API <input class="field" id="sh-cw-base" value="${esc(DEFAULT_API_BASE)}" /></label>
+          <label>Token de plataforma <input class="field" id="sh-cw-token" type="password" autocomplete="off" /></label>
+          <label>Nombre de la iglesia <input class="field" id="sh-cw-church" /></label>
+          <label>Nombre visible del propietario <input class="field" id="sh-cw-owner" /></label>
+          <label>Contraseña administrativa (mín. 15 caracteres) <input class="field" id="sh-cw-pw" type="password" autocomplete="off" /></label>
+          <div class="win-actions-row"><button type="button" class="btn" id="sh-cw-submit">Crear iglesia autorizada</button></div>
+        </div>
+      </div>
+    </div>`;
+
+    contentEl.querySelector("#sh-adm-submit").onclick = runSafe(async () => {
+      const pwEl = contentEl.querySelector("#sh-adm-pw");
+      const pw = pwEl.value;
+      pwEl.value = "";
+      await send({
+        action: "adminLogin",
+        base: contentEl.querySelector("#sh-adm-base").value.trim() || DEFAULT_API_BASE,
+        workspaceName: contentEl.querySelector("#sh-adm-church").value.trim(),
+        displayName: contentEl.querySelector("#sh-adm-name").value.trim(),
+        password: pw,
+        label: contentEl.querySelector("#sh-adm-label").value.trim() || "Proyecta",
+      });
+      setStatus("Sesión administrativa iniciada.");
+      activeSection = "profile";
+      await refresh();
+    });
+
+    contentEl.querySelector("#sh-cw-submit").onclick = runSafe(async () => {
+      const tokEl = contentEl.querySelector("#sh-cw-token");
+      const pwEl = contentEl.querySelector("#sh-cw-pw");
+      const token = tokEl.value.trim();
+      const pw = pwEl.value;
+      tokEl.value = "";
+      pwEl.value = "";
+      await send({
+        action: "createWorkspace",
+        base: contentEl.querySelector("#sh-cw-base").value.trim() || DEFAULT_API_BASE,
+        token,
+        workspaceName: contentEl.querySelector("#sh-cw-church").value,
+        name: contentEl.querySelector("#sh-cw-owner").value,
+        password: pw,
+      });
+      setStatus("Iglesia adicional creada.");
+      activeSection = "profile";
+      await refresh();
+    });
+  }
+
+  function renderWorkspace() {
+    updateHeader();
+    if (!state) return;
+    if (!state.unlocked) { renderLockedView(); return; }
+    switch (activeSection) {
+      case "profile": renderProfileSection(); break;
+      case "library": renderLibrarySection(); break;
+      case "groups": renderGroupsOrMembers(false); break;
+      case "members": renderGroupsOrMembers(true); break;
+      case "invites": renderInvitesSection(); break;
+      case "security": renderSecuritySection(); break;
+      case "advanced": renderAdvancedSection(); break;
+    }
+  }
+
+  root.addEventListener("click", (e) => {
+    const nav = e.target.closest("[data-shared-nav]");
+    if (nav) {
+      activeSection = nav.dataset.sharedNav;
+      activeEditor = null;
+      localStorage.setItem("proyecta-shared-section", activeSection);
+      renderWorkspace();
+      return;
+    }
+    const act = e.target.closest("[data-shared]")?.dataset.shared;
+    if (act === "close") { onClose?.(); return; }
+    if (act === "refresh") { runSafe(refresh)(); return; }
+    if (act === "save" && saveCurrentAction) { saveCurrentAction(); return; }
+  });
+
+  runSafe(refresh)();
+  return () => { stopped = true; };
+}

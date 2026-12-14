@@ -202,48 +202,47 @@ export function renderBiblePane(esc, legacy, live, liveId) {
   const chapters = books.find(b=>b.id===book)?.chapters || [];
   const missing = t.integrity.missingChapters;
   const gaps = t.integrity.verseGaps;
-  return heading + `
+  return heading + `<div class="bible-workspace-shell">
     <div class="bible-search">
-      <label for="bible-edition">Traducción</label>
-      <select class="field" id="bible-edition" data-bible-change="edition">${editions.map(e=>option(e.id,e.title,edition)).join('')}</select>
-      <div class="bible-pickers">
-        <label>Libro
-          <select class="field" id="bible-book" data-bible-change="book">${books.map(b=>option(b.id,b.name,book)).join('')}</select>
-        </label>
-        <label>Capítulo
-          <select class="field" id="bible-chapter" data-bible-change="chapter">${chapters.map(n=>option(n,n,chapter)).join('')}</select>
-        </label>
-        <label>Versículo
-          <select class="field" id="bible-verse" data-bible-change="verse" ${rows.length ? '' : 'disabled'}>
-            <option value="">Seleccionar</option>
-            ${rows.map(v=>option(v.id, term ? caption(v) : v.number, selected.size === 1 ? [...selected][0] : '')).join('')}
-          </select>
-        </label>
-      </div>
-      <label for="bible-text">Referencia o texto · Ctrl+F</label>
-      <div class="bible-reference-row"><input class="field" id="bible-text" value="${esc(term)}" placeholder="Jn 3:16-18" maxlength="200"><button class="btn" data-action="bible-search">Buscar</button></div>
-      <details><summary>Integridad y procedencia</summary>
-        <p>${esc(t.work)} · ${esc(t.language || 'Idioma no indicado')} · ${esc(t.version || 'Versión no indicada')}</p>
-        <p>${esc(t.source)} ${esc(t.rights)}</p>
-        <p>${t.integrity.books} libros · ${t.integrity.chapters} capítulos · ${t.integrity.verses} versículos</p>
-        ${missing.length || gaps.length ? `<p role="status">Traducción incompleta: ${missing.length} capítulos ausentes y ${gaps.length} capítulos con huecos de versículos.</p>
-        <p>${esc(missing.slice(0,12).join(', '))}${missing.length>12?'…':''}</p>` : ''}
-        <button class="btn danger" data-action="bible-delete">Eliminar traducción</button>
+      <div class="bible-control-group"><label for="bible-edition">Traducción</label><select class="field" id="bible-edition" data-bible-change="edition">${editions.map(e=>option(e.id,e.title,edition)).join('')}</select></div>
+      <div class="bible-control-group"><label for="bible-book">Libro</label><select class="field" id="bible-book" data-bible-change="book">${books.map(b=>option(b.id,b.name,book)).join('')}</select></div>
+      <div class="bible-control-group"><label for="bible-chapter">Capítulo</label><select class="field" id="bible-chapter" data-bible-change="chapter">${chapters.map(n=>option(n,n,chapter)).join('')}</select></div>
+      <div class="bible-control-group"><label for="bible-verse">Versículo</label><select class="field" id="bible-verse" data-bible-change="verse" ${rows.length ? '' : 'disabled'}><option value="">Seleccionar</option>${rows.map(v=>option(v.id, term ? caption(v) : v.number, selected.size === 1 ? [...selected][0] : '')).join('')}</select></div>
+      <div class="bible-control-group bible-search-grow"><label for="bible-text">Referencia o texto · Ctrl+F</label><div class="bible-reference-row"><input class="field" id="bible-text" value="${esc(term)}" placeholder="Jn 3:16-18" maxlength="200"><button class="btn" data-action="bible-search">Buscar</button></div></div>
+      <details class="bible-integrity-details"><summary class="small-btn">Integridad y procedencia</summary>
+        <div class="bible-integrity-body">
+          <p>${esc(t.work)} · ${esc(t.language || 'Idioma no indicado')} · ${esc(t.version || 'Versión no indicada')}</p>
+          <p>${esc(t.source)} ${esc(t.rights)}</p>
+          <p>${t.integrity.books} libros · ${t.integrity.chapters} capítulos · ${t.integrity.verses} versículos</p>
+          ${missing.length || gaps.length ? `<p role="status">Traducción incompleta: ${missing.length} capítulos ausentes y ${gaps.length} capítulos con huecos de versículos.</p>
+          <p>${esc(missing.slice(0,12).join(', '))}${missing.length>12?'…':''}</p>` : ''}
+          <button class="btn danger" data-action="bible-delete">Eliminar traducción</button>
+        </div>
       </details>
     </div>
-    <div class="service-detail bible-navigation">
-      <strong role="status">${live ? 'En directo: ' + esc(live) : 'Sin pasaje en directo'}</strong>
-      <button class="btn" data-action="bible-prev">← Versículo anterior</button>
-      <button class="btn" data-action="bible-next">Versículo siguiente →</button>
-      ${reading && reading.entry === liveId ? '<button class="btn is-selected" data-action="bible-stop">Terminar modo lectura</button>' : '<span>Las flechas navegan la vista previa</span>'}
-      ${live ? '<button class="btn" data-action="prev-live">Fragmento anterior</button><button class="btn" data-action="next-live">Fragmento siguiente</button>' : ''}
+    <div class="bible-workspace-grid">
+      <section class="bible-verses-pane" aria-label="Versículos y navegación">
+        <div class="service-detail bible-navigation">
+          <strong role="status">${live ? 'En directo: ' + esc(live) : 'Sin pasaje en directo'}</strong>
+          <div class="bible-nav-buttons">
+            <button class="btn" data-action="bible-prev">← Versículo anterior</button>
+            <button class="btn" data-action="bible-next">Versículo siguiente →</button>
+            ${reading && reading.entry === liveId ? '<button class="btn is-selected" data-action="bible-stop">Terminar modo lectura</button>' : '<span class="subheading">Las flechas navegan la vista previa</span>'}
+            ${live ? '<button class="btn" data-action="prev-live">Fragmento anterior</button><button class="btn" data-action="next-live">Fragmento siguiente</button>' : ''}
+          </div>
+        </div>
+        <div class="bible-verses-scroll">
+          ${rows.length ? rows.map(v=>`
+            <button type="button" class="bible-verse ${projectedEdition(liveId) === edition && live === caption(v)+' · '+t.work?'is-projected':''}" data-verse="${esc(v.id)}"
+              data-reference="${esc(caption(v)+' · '+t.work)}" data-edition="${esc(edition)}" aria-pressed="${selected.has(v.id)}">
+            <strong>${esc(caption(v))}</strong><span>${esc(v.text)}</span></button>`).join(''):'<div class="empty">No hay resultados.</div>'}
+        </div>
+      </section>
+      <aside class="bible-preview-pane" aria-label="Vista previa y pasajes recientes">
+        ${renderBiblePreview(esc)}
+        ${recent.length?`<div class="service-detail bible-recent-card"><h3>Pasajes recientes</h3><div class="bible-recent-list">${recent.map((item,i)=>`<button class="small-btn" data-action="bible-history" data-id="${i}">${esc(item.label)}</button>`).join('')}</div></div>`:''}
+        ${legacy}
+      </aside>
     </div>
-    <div class="service-detail"><h3>Versículos</h3>${rows.length ? rows.map(v=>`
-      <button type="button" class="bible-verse ${projectedEdition(liveId) === edition && live === caption(v)+' · '+t.work?'is-projected':''}" data-verse="${esc(v.id)}"
-        data-reference="${esc(caption(v)+' · '+t.work)}" data-edition="${esc(edition)}" aria-pressed="${selected.has(v.id)}">
-      <strong>${esc(caption(v))}</strong><span>${esc(v.text)}</span></button>`).join(''):'<p>No hay resultados.</p>'}</div>
-    ${renderBiblePreview(esc)}
-    ${recent.length?`<div class="service-detail"><h3>Pasajes recientes</h3>${recent.map((item,i)=>`<button class="btn" data-action="bible-history" data-id="${i}">${esc(item.label)}</button>`).join('')}</div>`:''}
-    ${legacy}
-  `;
+  </div>`;
 }
