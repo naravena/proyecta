@@ -19,6 +19,12 @@ Desde la raíz, usa Bun 1.4.5, Python 3, Rust 1.100.1 y `bun install --frozen-lo
 | Sistema Desktop, Tauri y WebView2 real | `bun run test:desktop` | Windows interactivo con WebView2; `cargo build -p proyecta-desktop --locked` (debug, sin instalador). Usa CDP y rutas temporales de datos y perfil. Si se indica `PROYECTA_DESKTOP_BIN`, debe ser el binario debug actual; no se ejecutan binarios sin soporte de aislamiento. CI ejecuta primero el smoke CDP; la aceptación interactiva sigue siendo obligatoria antes de distribuir. |
 | Aceptación e integración de sistemas físicos | [STAGING](STAGING.md) y [MINIMUM-TESTS](MINIMUM-TESTS.md) | Medir en dispositivos y entorno de aceptación autorizados, no en producción. |
 
+### Espacio de compilación local
+
+Desde la raíz, ejecuta `bun run disk:target` para ver el tamaño lógico de los archivos de `target` y de sus subcarpetas directas. No sigue enlaces simbólicos ni junctions. Si supera 20 GiB, avisa: no impone una cuota ni limpia nada. El tamaño lógico puede diferir del espacio físico ocupado en disco.
+
+Los perfiles de desarrollo y pruebas usan `debug = "line-tables-only"`: conservan nombres de archivo y líneas para los backtraces, pero no la información completa de variables y tipos del depurador. La compilación incremental sigue habilitada y el perfil release no cambia. Los artefactos antiguos **no se eliminan** al cambiar de perfil. Para liberar espacio deliberadamente, ejecuta `cargo clean` desde la raíz cuando no haya compilaciones en curso: elimina los artefactos de Cargo y la siguiente compilación tendrá que regenerarlos.
+
 ## CI y resultados
 
 Los workflows de validación se inician en push a main y PR, también para documentación. Usan el diff Git completo (push: antes vs HEAD; PR: merge base vs head), sin el límite de rutas de los filtros de GitHub. Las suites no aplicables quedan omitidas. Contratos y configuración compartida activan regresión; el núcleo activa sus consumidores y la API activa pruebas de clientes además de sus propios controles. Las rutas desconocidas o un diff incompleto activan todas las pruebas, no el empaquetado. `[full-ci]` en el mensaje del commit de un push o la ejecución manual fuerzan regresión en los workflows iniciados.
