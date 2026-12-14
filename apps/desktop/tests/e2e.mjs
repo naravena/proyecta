@@ -729,10 +729,24 @@ await runSuite(suiteName, smokeOnly ? [{
         await list.hover();
         await operator.mouse.wheel(0, 320);
         await operator.waitForFunction(() => (document.querySelector('.service-list')?.scrollTop ?? 0) > 0);
-        const before = await list.evaluate(node => node.scrollTop);
         assert.equal(await operator.evaluate(() => scrollY), 0);
-        await operator.locator('.service-card', {hasText:'Elemento sintético 13'}).click();
-        assert.ok(await operator.locator('.service-list').evaluate(list => list.scrollTop) >= before);
+        const row = await list.evaluate(node => {
+          node.scrollTop = 320;
+          const listRect = node.getBoundingClientRect();
+          const pane = node.closest('.v0-main')?.getBoundingClientRect();
+          const top = Math.max(listRect.top, pane?.top ?? 0);
+          const bottom = Math.min(listRect.bottom, pane?.bottom ?? innerHeight);
+          const title = [...node.querySelectorAll('.service-title')].find(item => {
+            const rect = item.getBoundingClientRect();
+            return rect.top >= top + 8 && rect.bottom <= bottom - 8;
+          });
+          return {id:title?.closest('.service-card')?.getAttribute('data-id'), scrollTop:node.scrollTop};
+        });
+        assert.ok(row.id && row.scrollTop > 0, JSON.stringify(row));
+        const card = operator.locator(`.service-card[data-id="${row.id}"]`);
+        await card.locator('.service-title').click();
+        await card.and(operator.locator('.selected')).waitFor();
+        assert.equal(await list.evaluate(node => node.scrollTop), row.scrollTop);
         await operator.setViewportSize({width:640, height:600});
         assert.equal(await operator.evaluate(() => document.documentElement.scrollWidth), 640);
         assert.equal(await operator.evaluate(() => document.documentElement.scrollHeight), 600);
