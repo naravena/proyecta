@@ -59,6 +59,8 @@ export async function changeBible(call, name, value) {
     chapter = value;
     term = '';
     await loadChapter(call);
+  } else if (name === 'verse') {
+    if (value) await pickVerse(call, value);
   } else if (name === 'compare') {
     other = value;
     await compare(call);
@@ -92,7 +94,7 @@ export async function pickVerse(call, id, {shiftKey, ctrlKey, metaKey} = {}) {
 
 export async function navigateBible(call, delta, liveId) {
   if (reading && reading.entry === liveId) {
-    const follow = edition === reading.translation && !term && activeVerse === reading.verse && selected.size === 1;
+    const follow = edition === reading.translation && activeVerse === reading.verse && selected.size === 1;
     reading = await call('bible_reading', {delta});
     projected = reading;
     if (reading?.translation !== edition) return null;
@@ -102,6 +104,7 @@ export async function navigateBible(call, delta, liveId) {
       if (current !== revision) return null;
       book = verse.bookId;
       chapter = verse.chapter;
+      term = '';
       await loadChapter(call);
     }
     if (follow) await pickVerse(call, reading.verse);
@@ -132,6 +135,8 @@ function projectedEdition(liveId) {
 export function paintBibleSelection(esc, live, liveId) {
   const preview = document.querySelector('.bible-preview');
   if (preview) preview.outerHTML = renderBiblePreview(esc);
+  const picker = document.querySelector('#bible-verse');
+  if (picker) picker.value = selected.size === 1 ? [...selected][0] : '';
   for (const button of document.querySelectorAll('[data-verse]')) {
     button.setAttribute('aria-pressed', selected.has(button.dataset.verse));
     button.classList.toggle('is-projected', button.dataset.reference === live && button.dataset.edition === projectedEdition(liveId));
@@ -201,10 +206,20 @@ export function renderBiblePane(esc, legacy, live, liveId) {
     <div class="bible-search">
       <label for="bible-edition">Traducción</label>
       <select class="field" id="bible-edition" data-bible-change="edition">${editions.map(e=>option(e.id,e.title,edition)).join('')}</select>
-      <label for="bible-book">Libro</label>
-      <select class="field" id="bible-book" data-bible-change="book">${books.map(b=>option(b.id,b.name,book)).join('')}</select>
-      <label for="bible-chapter">Capítulo</label>
-      <select class="field" id="bible-chapter" data-bible-change="chapter">${chapters.map(n=>option(n,n,chapter)).join('')}</select>
+      <div class="bible-pickers">
+        <label>Libro
+          <select class="field" id="bible-book" data-bible-change="book">${books.map(b=>option(b.id,b.name,book)).join('')}</select>
+        </label>
+        <label>Capítulo
+          <select class="field" id="bible-chapter" data-bible-change="chapter">${chapters.map(n=>option(n,n,chapter)).join('')}</select>
+        </label>
+        <label>Versículo
+          <select class="field" id="bible-verse" data-bible-change="verse" ${rows.length ? '' : 'disabled'}>
+            <option value="">Seleccionar</option>
+            ${rows.map(v=>option(v.id, term ? caption(v) : v.number, selected.size === 1 ? [...selected][0] : '')).join('')}
+          </select>
+        </label>
+      </div>
       <label for="bible-text">Referencia o texto · Ctrl+F</label>
       <div class="bible-reference-row"><input class="field" id="bible-text" value="${esc(term)}" placeholder="Jn 3:16-18" maxlength="200"><button class="btn" data-action="bible-search">Buscar</button></div>
       <details><summary>Integridad y procedencia</summary>

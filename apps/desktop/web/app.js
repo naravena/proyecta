@@ -631,9 +631,17 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", async (event) => {
   const bibleField = event.target.dataset.bibleChange;
   if (bibleField) {
-    try { await changeBible(call, bibleField, bibleField === "verse" ? event.target : event.target.value); }
+    const value = event.target.value;
+    try { await changeBible(call, bibleField, value); }
     catch { /* call already reports the error */ }
-    finally { render(); }
+    finally {
+      render();
+      if (bibleField === "verse" && value) {
+        const verse = document.querySelector(`[data-verse="${CSS.escape(value)}"]`);
+        verse?.scrollIntoView({block:"nearest"});
+        document.querySelector("#bible-verse")?.focus({preventScroll:true});
+      }
+    }
     return;
   }
   if (event.target.id === "search-scope") { searchScope = event.target.value; render(); }
@@ -817,7 +825,7 @@ window.addEventListener("keydown", async (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       event.preventDefault(); document.querySelector("#bible-text")?.focus(); return;
     }
-    const project = event.key === "Enter" && (!event.target.closest('button, summary, a') || event.target.closest('[data-verse]') || event.ctrlKey || event.metaKey);
+    const project = !find && event.key === "Enter" && (!event.target.closest('button, summary, a') || event.target.closest('[data-verse]') || event.ctrlKey || event.metaKey);
     if (project || find) {
       event.preventDefault();
       document.querySelector(project ? '[data-action="bible-project"]' : '[data-action="bible-search"]')?.click();

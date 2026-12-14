@@ -575,8 +575,11 @@ video.projector-media { max-height: 85vh; object-fit: contain; background: #000;
 .shared-dialog textarea { min-height: 140px; }
 .shared-dialog button { margin: 4px; }
 .shared-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.bible-verse { display: grid; grid-template-columns: auto max-content 1fr; align-items: start; gap: .6rem; padding: .5rem 0; cursor: pointer; }
-.bible-verse span, .bible-preview p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bible-verse { display: grid; grid-template-columns: fit-content(9rem) minmax(0, 1fr); align-items: start; gap: .6rem; padding: .5rem 0; cursor: pointer; }
+.bible-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .6rem; }
+.bible-pickers label { min-width: 0; }
+.bible-pickers select { display: block; width: 100%; }
+.bible-verse strong, .bible-verse span, .bible-preview p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .projector-content.bible-projection { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-projection-auto] .projector-content { font-size: min(var(--projection-size, 64px), 5vw, 8vh); }
 [data-projection-auto] .projector-content.bible-projection { font-size: min(var(--projection-size, 64px), 4vw, 6vh); }

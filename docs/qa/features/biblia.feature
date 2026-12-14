@@ -65,3 +65,4 @@ Característica: Biblia
     Cuando se selecciona con clic y modificadores, se proyecta con doble clic o Enter y se navega con flechas y botones
     Entonces se distinguen selección, fragmentos y versículos, y el texto en edición o la otra traducción no alteran el directo
     Y la lectura avanza de Génesis 1:1 a 1:17 y retrocede sin volver a proyectar
+    Y la búsqueda Gn 1:1-17 muestra el rango, el selector cambia la vista previa y los versículos largos se ajustan a su fila

@@ -355,7 +355,12 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
 
         await projector.bringToFront();
-        await projector.keyboard.press('Escape');
+        try {
+          await projector.keyboard.press('Escape');
+        } catch (error) {
+          // The keydown can close the projector before CDP sends keyup.
+          if (!projector.isClosed()) throw error;
+        }
         await operator
           .locator('.live-card [data-action="toggle-projector"]')
           .filter({ hasText: 'Abrir' })
@@ -461,6 +466,9 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         const first = verse('John.3.1');
         const second = verse('John.3.3');
         const last = verse('John.3.7');
+        await second.waitFor();
+        const verseOverflows = await second.evaluate(node => node.scrollWidth > node.clientWidth + 1);
+        assert.equal(verseOverflows, false, 'Long verses must wrap within their row');
         const live = operator.locator('.bible-navigation [role="status"]');
         const snapshot = () => desktopInvoke(operator, 'get_snapshot');
         await first.click();
@@ -506,7 +514,15 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         assert.equal((await snapshot()).service.length, 0);
 
         await operator.locator('#bible-edition').selectOption('synthetic');
+        await second.waitFor();
+        await operator.locator('#bible-text').fill('Gn 1:1-17');
+        await operator.locator('#bible-text').press('Enter');
+        await verse('Gen.1.17').waitFor({ timeout: 5000 });
+        assert.equal(await operator.locator('[data-verse]').count(), 17);
         await operator.locator('#bible-book').selectOption('Gen');
+        await operator.locator('#bible-verse').selectOption('Gen.1.17');
+        await verse('Gen.1.17').and(operator.locator('[aria-pressed="true"]')).waitFor();
+        assert.match((await live.textContent()) || '', /Juan 3:1 · Alterna/);
         await verse('Gen.1.1').dblclick();
         await verse('Gen.1.1').and(operator.locator('.is-projected')).waitFor();
         for (let number = 2; number <= 17; number++) {
