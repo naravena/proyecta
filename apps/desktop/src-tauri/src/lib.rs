@@ -16,7 +16,7 @@ mod persistence;
 mod windows_vault;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use capture::capture_display;
+use capture::{capture_display, capture_stop};
 use displays::{
     change_displays, close_output, display_panel, open_radar, radar_jump, radar_rescue,
 };
@@ -1108,6 +1108,24 @@ fn update_service_notes(
 }
 
 #[tauri::command]
+fn edit_service_slide(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    id: EntityId,
+    slide_index: usize,
+    label: String,
+    body: String,
+    update_library_song: bool,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
+        .edit_service_slide(id, slide_index, label, body, update_library_song)?;
+    commit(&app, &store)
+}
+
+#[tauri::command]
 fn select_preview(
     app: AppHandle,
     store: State<'_, AppStore>,
@@ -1550,6 +1568,7 @@ pub fn run() {
                 change_displays,
                 open_radar,
                 capture_display,
+                capture_stop,
                 radar_jump,
                 radar_rescue,
                 close_output,
@@ -1582,6 +1601,7 @@ pub fn run() {
                 move_service_entry,
                 remove_service_entry,
                 update_service_notes,
+                edit_service_slide,
                 select_preview,
                 project_slide,
                 go_live,
@@ -1612,7 +1632,11 @@ pub fn run() {
                     || (label == "radar"
                         && matches!(
                             command,
-                            "display_panel" | "capture_display" | "radar_jump" | "radar_rescue"
+                            "display_panel"
+                                | "capture_display"
+                                | "capture_stop"
+                                | "radar_jump"
+                                | "radar_rescue"
                         ));
                 if allowed {
                     handler(invoke)
@@ -1634,6 +1658,7 @@ pub fn run() {
                 }
                 let _ = lan::stop(&store);
             }
+            capture::shutdown();
         }
     });
 }

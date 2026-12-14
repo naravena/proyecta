@@ -11,7 +11,8 @@ use windows_sys::Win32::{
     },
     Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, POINT},
     Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONULL,
+        EnumDisplaySettingsW, GetMonitorInfoW, MonitorFromPoint, DEVMODEW, ENUM_CURRENT_SETTINGS,
+        MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONULL,
     },
 };
 use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
@@ -48,6 +49,21 @@ pub(super) fn source_at(x: i32, y: i32) -> Option<String> {
         }
     }
     Some(decode(&info.szDevice))
+}
+
+pub(super) fn refresh_hz(source: &str) -> Option<u32> {
+    if source.is_empty() {
+        return None;
+    }
+    let wide: Vec<u16> = source.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut mode = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    if unsafe { EnumDisplaySettingsW(wide.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) } == 0 {
+        return None;
+    }
+    (mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
 }
 
 fn active_paths() -> Vec<DISPLAYCONFIG_PATH_INFO> {

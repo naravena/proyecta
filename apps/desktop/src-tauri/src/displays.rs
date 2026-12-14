@@ -26,7 +26,7 @@ pub(super) struct Display {
     scale: f64,
     duplicated: bool,
     rotation: Option<u16>,
-    refresh_hz: Option<f64>,
+    pub(super) refresh_hz: Option<f64>,
     recoverable: bool,
 }
 
@@ -62,6 +62,10 @@ pub(super) fn topology(app: &AppHandle) -> Result<Vec<Display>, String> {
                     x.saturating_add((width / 2) as i32),
                     y.saturating_add((height / 2) as i32),
                 );
+                let fallback_hz = source
+                    .as_deref()
+                    .and_then(native::refresh_hz)
+                    .map(f64::from);
                 match source
                     .as_ref()
                     .and_then(|source| targets.get(source))
@@ -72,13 +76,13 @@ pub(super) fn topology(app: &AppHandle) -> Result<Vec<Display>, String> {
                         target.name.clone(),
                         false,
                         Some(target.rotation),
-                        target.refresh_hz,
+                        target.refresh_hz.or(fallback_hz),
                         target.recoverable,
                     ),
                     Some(targets) if targets.len() > 1 => {
-                        (None, String::new(), true, None, None, false)
+                        (None, String::new(), true, None, fallback_hz, false)
                     }
-                    _ => (None, String::new(), false, None, None, false),
+                    _ => (None, String::new(), false, None, fallback_hz, false),
                 }
             };
             #[cfg(not(windows))]
@@ -807,15 +811,19 @@ fn open_output(
         .visible(false)
         .focused(false)
         .decorations(false)
+        .shadow(false)
         .resizable(false)
         .skip_taskbar(true)
         .always_on_top(label != "projector")
         .build()
         .map_err(|error| error.to_string())?;
     let position = PhysicalPosition::new(display.x, display.y);
+    let size = PhysicalSize::new(display.width, display.height);
     let result = window
         .set_position(position)
-        .and_then(|()| window.set_size(PhysicalSize::new(display.width, display.height)));
+        .and_then(|()| window.set_size(size))
+        .and_then(|()| window.set_position(position))
+        .and_then(|()| window.set_size(size));
     if let Err(error) = result {
         let _ = window.destroy();
         return Err(error.to_string());
