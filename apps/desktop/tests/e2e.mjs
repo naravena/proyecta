@@ -228,19 +228,22 @@ function seedBible(dataDir) {
     db.transaction(() => {
       db.run('INSERT INTO translations VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
         'synthetic', 'Ficticia', 'Edición sintética', 'es', '', '', '',
-        JSON.stringify({books:2, chapters:3, verses:5, missingChapters:['John.4'], verseGaps:[]}),
+        JSON.stringify({books:3, chapters:4, verses:22, missingChapters:['John.4'], verseGaps:[]}),
       ]);
       db.run('INSERT INTO translations VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
         'alternate', 'Alterna', 'Edición alterna', 'es', '', '', '',
         JSON.stringify({books:1, chapters:1, verses:1, missingChapters:[], verseGaps:[]}),
       ]);
-      db.run("INSERT INTO books VALUES ('synthetic','John','Juan',0), ('synthetic','Acts','Hechos',1), ('alternate','John','Juan',0)");
+      db.run("INSERT INTO books VALUES ('synthetic','John','Juan',0), ('synthetic','Acts','Hechos',1), ('synthetic','Gen','Genesis',2), ('alternate','John','Juan',0)");
       const insert = db.prepare('INSERT INTO verses VALUES (?,?,?,?,?,?)');
       insert.run('synthetic','John',3,1,'John.3.1','Primero');
       insert.run('synthetic','John',3,3,'John.3.3','Palabra de prueba '.repeat(60));
       insert.run('synthetic','John',3,7,'John.3.7','Tercero');
       insert.run('synthetic','John',5,4,'John.5.4','Capítulo posterior');
       insert.run('synthetic','Acts',2,9,'Acts.2.9','Libro posterior');
+      for (let number = 1; number <= 17; number++) {
+        insert.run('synthetic','Gen',1,number,`Gen.1.${number}`,`Versículo sintético ${number}`);
+      }
       insert.run('alternate','John',3,1,'John.3.1','Vista previa distinta');
     })();
   } finally { db.close(); }
@@ -306,6 +309,11 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
 
         await operator.bringToFront();
+        await operator.locator('.slide-chip', { hasText: 'Diapo dos' }).click();
+        await operator.locator('.preview-card .v0-canvas', { hasText: 'Diapo dos' }).waitFor();
+        await operator.locator('.slide-chip.is-live', { hasText: 'Diapo uno' }).waitFor();
+        assert.match(await projector.locator('.projector-content').innerText(), /Diapo uno/);
+
         await operator.keyboard.press('ArrowRight');
         await projector.locator('.projector-content').filter({ hasText: 'Diapo dos' }).waitFor();
 
@@ -453,6 +461,22 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         assert.match((await live.textContent()) || '', /Hechos 2:9/);
         await operator.keyboard.press('Enter');
         await live.filter({hasText:'Juan 3:1 · Alterna'}).waitFor();
+        assert.equal((await snapshot()).service.length, 0);
+
+        await operator.locator('#bible-edition').selectOption('synthetic');
+        await operator.locator('#bible-book').selectOption('Gen');
+        await verse('Gen.1.1').dblclick();
+        await verse('Gen.1.1').and(operator.locator('.is-projected')).waitFor();
+        for (let number = 2; number <= 17; number++) {
+          if (number % 2 === 0) await operator.keyboard.press('ArrowRight');
+          else await operator.locator('[data-action="bible-next"]').click();
+          const current = verse(`Gen.1.${number}`);
+          await current.and(operator.locator('.is-projected[aria-pressed="true"]')).waitFor();
+        }
+        await operator.keyboard.press('ArrowLeft');
+        await verse('Gen.1.16').and(operator.locator('.is-projected[aria-pressed="true"]')).waitFor();
+        await operator.locator('[data-action="bible-prev"]').click();
+        await verse('Gen.1.15').and(operator.locator('.is-projected[aria-pressed="true"]')).waitFor();
         assert.equal((await snapshot()).service.length, 0);
       }),
   },

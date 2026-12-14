@@ -165,17 +165,11 @@ export async function actBible(call, action, id) {
   } else if (['bible-add', 'bible-project', 'bible-read'].includes(action)) {
     const verses = rows.filter(v=>selected.has(v.id)).map(v=>v.id);
     if (!verses.length) return;
-    if (action === 'bible-read') {
+    if (action === 'bible-add') {
+      await call('add_bible_selection', {translation:edition, verses, project:false});
+    } else {
       reading = await call('bible_reading', {translation:edition, verses});
       projected = reading;
-    }
-    else {
-      const translation = edition;
-      const snapshot = await call('add_bible_selection',{translation,verses,project:action==='bible-project'});
-      if (action === 'bible-project') {
-        reading = null;
-        projected = {translation, entry:snapshot.live?.entryId};
-      }
     }
     recent = await query(call,'history');
   }

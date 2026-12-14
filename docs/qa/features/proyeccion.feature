@@ -54,8 +54,9 @@ Característica: Proyección
     # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP, local o CI con integridad Medium
     # Prueba: apps/desktop/tests/e2e.mjs :: Proyectar al directo, navegar con teclado y apagar/restaurar pantalla negra sin perder posición
     Dada una canción de dos diapositivas en un servicio aislado
-    Cuando se proyecta, se avanza y retrocede con el teclado, se alterna negro y se pulsa Escape
-    Entonces WebView2 muestra las diapositivas correctas, recupera la posición tras negro y cierra Proyección
+    Cuando se proyecta, se selecciona otra diapositiva, se navega con el teclado, se alterna negro y se pulsa Escape
+    Entonces la nueva selección cambia solo la vista previa hasta que el operador actúa sobre el directo
+    Y WebView2 muestra las diapositivas correctas, recupera la posición tras negro y cierra Proyección
 
   @QA-PRO-008 @P0 @aceptación @manual
   Escenario: Segundo monitor y regreso tras desconexión

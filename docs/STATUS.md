@@ -3,6 +3,11 @@
 Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
 
 
+## Estabilización Desktop (fase 1, parcial)
+
+- Proyección: seleccionar una diapositiva del servicio solo cambia la vista previa. Biblia: proyectar con doble clic o Enter inicia la lectura en directo; flechas y botones cambian el versículo sin avanzar sus fragmentos.
+- Regresión en WebView2 con datos sintéticos: selección frente a directo y recorrido Génesis 1:1–17 (QA-PRO-007, QA-BIB-008). Quedan pendientes los otros puntos de fase 1, las fases 2–4 y la aceptación física. Sin candidato ni despliegue.
+
 ## Website oficial
 
 - Landing responsive y portal Pages independiente en [apps/website](../apps/website/README.md). Fuentes de GitHub fijadas por commit para documentación; JUnit original e historial de snapshots sin repetir suites.

@@ -890,6 +890,14 @@ fn bible_reading(
     let (version, selected) = db.selection(&translation, std::slice::from_ref(&verse))?;
     let item = &selected[0];
     let reference = format!("{} {}:{} · {version}", item.book, item.chapter, item.number);
+    if delta.is_none() {
+        let selection = if range.is_empty() {
+            std::slice::from_ref(&verse)
+        } else {
+            &range
+        };
+        db.remember(&translation, &reference, selection)?;
+    }
     snapshot.project_bible(
         reference.clone(),
         lumenstage_core::bible::verse_slides(&reference, &item.text),
