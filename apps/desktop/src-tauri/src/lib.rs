@@ -25,12 +25,6 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use uuid::Uuid;
 
-#[cfg(windows)]
-use winreg::{
-    enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
-    RegKey,
-};
-
 struct AppStore {
     snapshot: Mutex<AppSnapshot>,
     persistence: Mutex<persistence::DesktopPersistence>,
@@ -434,53 +428,60 @@ fn get_output_frame(
 
 #[tauri::command]
 fn get_installed_fonts() -> Vec<String> {
-    let mut fonts = std::collections::BTreeMap::<String, String>::new();
-    for font in [
-        "Segoe UI",
-        "Arial",
-        "Aptos",
-        "Verdana",
-        "Tahoma",
-        "Trebuchet MS",
-        "Georgia",
-    ] {
-        fonts.insert(font.to_lowercase(), font.to_owned());
-    }
-
     #[cfg(windows)]
     {
-        const FONT_KEYS: [&str; 2] = [
-            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
-            "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
-        ];
-        for root in [
-            RegKey::predef(HKEY_LOCAL_MACHINE),
-            RegKey::predef(HKEY_CURRENT_USER),
-        ] {
-            for path in FONT_KEYS {
-                if let Ok(key) = root.open_subkey(path) {
-                    for (registry_name, _) in key.enum_values().flatten() {
-                        let mut name = registry_name.trim();
-                        for suffix in [" (TrueType)", " (OpenType)", " (Type 1)", " (All res)"] {
-                            if let Some(stripped) = name.strip_suffix(suffix) {
-                                name = stripped.trim();
-                                break;
-                            }
-                        }
-                        if !name.is_empty() {
-                            fonts
-                                .entry(name.to_lowercase())
-                                .or_insert_with(|| name.to_owned());
-                        }
-                    }
-                }
+        use std::{collections::BTreeMap, ptr::null_mut};
+        use windows_sys::Win32::{
+            Foundation::LPARAM,
+            Graphics::Gdi::{
+                EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW,
+            },
+        };
+
+        unsafe extern "system" fn collect(
+            font: *const LOGFONTW,
+            _: *const TEXTMETRICW,
+            _: u32,
+            data: LPARAM,
+        ) -> i32 {
+            // GDI calls back synchronously while both the font and map are valid.
+            let name = unsafe { &(*font).lfFaceName };
+            let length = name
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(name.len());
+            let name = String::from_utf16_lossy(&name[..length]);
+            if !name.is_empty() && !name.starts_with('@') {
+                let fonts = unsafe { &mut *(data as *mut BTreeMap<String, String>) };
+                fonts.entry(name.to_lowercase()).or_insert(name);
             }
+            1
+        }
+
+        let mut fonts = BTreeMap::<String, String>::new();
+        let screen = unsafe { GetDC(null_mut()) };
+        if !screen.is_null() {
+            let query = LOGFONTW {
+                lfCharSet: DEFAULT_CHARSET,
+                ..Default::default()
+            };
+            unsafe {
+                EnumFontFamiliesExW(
+                    screen,
+                    &query,
+                    Some(collect),
+                    &mut fonts as *mut _ as LPARAM,
+                    0,
+                );
+                ReleaseDC(null_mut(), screen);
+            }
+        }
+        if !fonts.is_empty() {
+            return fonts.into_values().collect();
         }
     }
 
-    let mut fonts: Vec<_> = fonts.into_values().collect();
-    fonts.sort_by_key(|font| font.to_lowercase());
-    fonts
+    vec!["Arial".into(), "Segoe UI".into()]
 }
 
 #[tauri::command]

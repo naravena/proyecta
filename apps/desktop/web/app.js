@@ -68,7 +68,8 @@ function applyPresentationTheme() {
   const root = document.documentElement.style;
   root.setProperty("--projection-background", theme.backgroundColor || "#050609");
   root.setProperty("--projection-color", theme.textColor || "#ffffff");
-  root.setProperty("--projection-font", theme.fontFamily || "Segoe UI");
+  root.setProperty("--projection-font", JSON.stringify(theme.fontFamily || "Segoe UI"));
+  document.documentElement.toggleAttribute("data-projection-auto", theme.autoFontSize === true);
   root.setProperty("--projection-size", `${Math.max(24, Math.min(120, Number(theme.fontSizePx) || 64))}px`);
   root.setProperty("--projection-align", ["left", "center", "right"].includes(theme.alignment) ? theme.alignment : "center");
 }
@@ -448,10 +449,25 @@ function showServiceMetadataEditor() {
 async function showThemeEditor() {
   const fonts = await loadInstalledFonts();
   const theme = state.theme || { backgroundColor: "#050609", textColor: "#ffffff", fontFamily: "Segoe UI", fontSizePx: 64, alignment: "center" };
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
-  overlay.querySelector("#theme-size").addEventListener("input", (event) => { overlay.querySelector("#theme-size-label").textContent = `${event.target.value}px`; });
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><label><input id="theme-auto" type="checkbox" ${theme.autoFontSize ? "checked" : ""} /> Reducir el tamaño en pantallas pequeñas</label><p id="theme-font-sample">Así se verá el texto</p><p id="theme-font-status" role="status"></p><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
+  const font = overlay.querySelector("#theme-font");
+  const size = overlay.querySelector("#theme-size");
+  const sample = overlay.querySelector("#theme-font-sample");
+  const fontStatus = overlay.querySelector("#theme-font-status");
+  const updateSample = () => {
+    const family = font.value.trim().toLowerCase();
+    sample.style.fontFamily = `${JSON.stringify(font.value.trim())}, "Segoe UI", sans-serif`;
+    sample.style.fontSize = `${Number(size.value) / 4}px`;
+    fontStatus.textContent = family && !fonts.some(item => item.toLowerCase() === family)
+      ? "Fuente no detectada en este equipo. Se usará una alternativa."
+      : "";
+    overlay.querySelector("#theme-size-label").textContent = `${size.value}px`;
+  };
+  font.addEventListener("input", updateSample);
+  size.addEventListener("input", updateSample);
+  updateSample();
   overlay.querySelector("#save-theme").addEventListener("click", async () => {
-    await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: overlay.querySelector("#theme-font").value, fontSizePx: Number(overlay.querySelector("#theme-size").value), alignment: overlay.querySelector("#theme-align").value } });
+    await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: font.value.trim(), fontSizePx: Number(size.value), autoFontSize: overlay.querySelector("#theme-auto").checked, alignment: overlay.querySelector("#theme-align").value } });
     overlay.innerHTML = "";
   });
 }

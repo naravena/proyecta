@@ -309,6 +309,33 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
 
         await operator.bringToFront();
+        await operator.locator('[data-action="edit-theme"]').click();
+        const fontOption = operator.locator('#theme-font-list option').evaluateAll(options =>
+          options.map(option => option.getAttribute('value')).find(value => value && value === 'Consolas'),
+        );
+        assert.equal(await fontOption, 'Consolas');
+        await operator.locator('#theme-font').fill('Consolas');
+        assert.match(await operator.locator('#theme-font-sample').evaluate(node => getComputedStyle(node).fontFamily), /Consolas/);
+        await operator.locator('#theme-size').fill('120');
+        await operator.locator('#save-theme').click();
+        await operator.locator('#save-theme').waitFor({ state: 'detached' });
+        await projector.waitForFunction(() => {
+          const content = document.querySelector('.projector-content');
+          return content && getComputedStyle(content).fontSize === '120px';
+        });
+        assert.match(await projector.locator('.projector-content').evaluate(node => getComputedStyle(node).fontFamily), /Consolas/);
+        assert.equal(await operator.locator('.preview-card .v0-canvas').evaluate(node => getComputedStyle(node).fontSize), '30px');
+
+        await operator.locator('[data-action="edit-theme"]').click();
+        await operator.locator('#theme-auto').check();
+        await operator.locator('#save-theme').click();
+        await projector.locator('html[data-projection-auto]').waitFor();
+        const autoSize = await projector.locator('.projector-content').evaluate(node => ({
+          actual: parseFloat(getComputedStyle(node).fontSize),
+          expected: Math.min(120, innerWidth * .05, innerHeight * .08),
+        }));
+        assert.ok(Math.abs(autoSize.actual - autoSize.expected) < 1, JSON.stringify(autoSize));
+
         await operator.locator('.slide-chip', { hasText: 'Diapo dos' }).click();
         await operator.locator('.preview-card .v0-canvas', { hasText: 'Diapo dos' }).waitFor();
         await operator.locator('.slide-chip.is-live', { hasText: 'Diapo uno' }).waitFor();

@@ -7,6 +7,7 @@ Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión autom
 
 - Proyección: seleccionar una diapositiva del servicio solo cambia la vista previa. Biblia: proyectar con doble clic o Enter inicia la lectura en directo; flechas y botones cambian el versículo sin avanzar sus fragmentos.
 - Escape respeta el diálogo activo del operador; un segundo Escape cierra las salidas públicas sin cambiar escena ni posición. Comportamiento validado con una salida; variadas topologías físicas pendientes.
+- Tipografía: Windows enumera familias con GDI, el selector muestra la familia elegida y el tema distingue tamaño manual de reducción por viewport. Las fuentes ausentes conservan la preferencia y usan alternativa local.
 - Regresión en WebView2 con datos sintéticos: selección frente a directo y recorrido Génesis 1:1–17 (QA-PRO-007, QA-BIB-008). Quedan pendientes los otros puntos de fase 1, las fases 2–4 y la aceptación física. Sin candidato ni despliegue.
 
 ## Website oficial

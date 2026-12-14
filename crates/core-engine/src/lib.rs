@@ -176,6 +176,8 @@ pub struct PresentationTheme {
     pub text_color: String,
     pub font_family: String,
     pub font_size_px: u16,
+    #[serde(default)]
+    pub auto_font_size: bool,
     pub alignment: TextAlignment,
 }
 
@@ -186,6 +188,7 @@ impl Default for PresentationTheme {
             text_color: "#ffffff".into(),
             font_family: "Segoe UI".into(),
             font_size_px: 64,
+            auto_font_size: false,
             alignment: TextAlignment::Center,
         }
     }
@@ -201,10 +204,11 @@ impl PresentationTheme {
         if !is_hex_color(&self.background_color) || !is_hex_color(&self.text_color) {
             return Err("Los colores del tema deben tener formato #RRGGBB".into());
         }
-        if !["Segoe UI", "Arial", "Georgia", "Verdana", "Tahoma"]
-            .contains(&self.font_family.as_str())
+        if self.font_family.trim().is_empty()
+            || self.font_family.chars().count() > 120
+            || self.font_family.chars().any(char::is_control)
         {
-            return Err("La fuente seleccionada no está disponible".into());
+            return Err("El nombre de la fuente no es válido".into());
         }
         if !(24..=120).contains(&self.font_size_px) {
             return Err("El tamaño del texto debe estar entre 24 y 120 px".into());
@@ -1386,6 +1390,13 @@ mod tests {
             ..PresentationTheme::default()
         };
         assert!(snapshot.set_theme(theme).is_err());
+
+        let mut legacy = serde_json::to_value(PresentationTheme::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("autoFontSize");
+        let mut theme: PresentationTheme = serde_json::from_value(legacy).unwrap();
+        assert!(!theme.auto_font_size);
+        theme.font_family = "Consolas".into();
+        assert!(snapshot.set_theme(theme).is_ok());
     }
 
     #[test]
