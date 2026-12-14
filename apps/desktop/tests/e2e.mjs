@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -228,26 +228,52 @@ function seedBible(dataDir) {
     db.transaction(() => {
       db.run('INSERT INTO translations VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
         'synthetic', 'Ficticia', 'Edición sintética', 'es', '', '', '',
-        JSON.stringify({books:2, chapters:3, verses:5, missingChapters:['John.4'], verseGaps:[]}),
+        JSON.stringify({books:3, chapters:4, verses:22, missingChapters:['John.4'], verseGaps:[]}),
       ]);
       db.run('INSERT INTO translations VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
         'alternate', 'Alterna', 'Edición alterna', 'es', '', '', '',
         JSON.stringify({books:1, chapters:1, verses:1, missingChapters:[], verseGaps:[]}),
       ]);
-      db.run("INSERT INTO books VALUES ('synthetic','John','Juan',0), ('synthetic','Acts','Hechos',1), ('alternate','John','Juan',0)");
+      db.run("INSERT INTO books VALUES ('synthetic','John','Juan',0), ('synthetic','Acts','Hechos',1), ('synthetic','Gen','Genesis',2), ('alternate','John','Juan',0)");
       const insert = db.prepare('INSERT INTO verses VALUES (?,?,?,?,?,?)');
       insert.run('synthetic','John',3,1,'John.3.1','Primero');
       insert.run('synthetic','John',3,3,'John.3.3','Palabra de prueba '.repeat(60));
       insert.run('synthetic','John',3,7,'John.3.7','Tercero');
       insert.run('synthetic','John',5,4,'John.5.4','Capítulo posterior');
       insert.run('synthetic','Acts',2,9,'Acts.2.9','Libro posterior');
+      for (let number = 1; number <= 17; number++) {
+        insert.run('synthetic','Gen',1,number,`Gen.1.${number}`,`Versículo sintético ${number}`);
+      }
       insert.run('alternate','John',3,1,'John.3.1','Vista previa distinta');
     })();
   } finally { db.close(); }
 }
 
+const clipId = 'a4d3bab7-42cb-4e15-88f9-3c9860dcab81';
+
+/** @param {string} dataDir */
+async function seedMedia(dataDir, withFailures = false) {
+  const mediaDir = join(dataDir, 'media');
+  const mediaPath = join(mediaDir, 'blue-tone.mp4');
+  await mkdir(mediaDir, { recursive: true });
+  await copyFile(join(testsDir, 'fixtures', 'blue-tone.mp4'), mediaPath);
+  const entry = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ path) =>
+    ({ id, kind: 'video', title, mediaPath: path, slides: [{ id, body: title }] });
+  const service = [entry(clipId, 'Clip sintético', mediaPath)];
+  if (withFailures) {
+    const unreadable = join(mediaDir, 'unreadable.mp4');
+    await writeFile(unreadable, 'Not a video');
+    service.push(entry('215c9afd-abd0-41bd-a176-f44d4ed88b06', 'Clip incompatible', unreadable));
+    service.push(entry('27fc0a68-f8bd-4616-b123-40ef2f508110', 'Clip ausente', join(mediaDir, 'missing.mp4')));
+  }
+  await writeFile(join(dataDir, 'library.json'), JSON.stringify({ service, preview: { entryId: clipId, slideIndex: 0 } }));
+}
+
 const smokeOnly = process.argv.includes('--cdp-smoke');
-await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E Windows', smokeOnly ? [{
+const checkPhysicalOutput = process.argv.includes('--physical-output');
+const suiteName = smokeOnly ? 'Proyecta Desktop CDP smoke'
+  : checkPhysicalOutput ? 'Proyecta Desktop: salida física' : 'Proyecta Desktop E2E Windows';
+await runSuite(suiteName, smokeOnly ? [{
   name: 'Desktop: el operador responde por CDP con WebView2',
   fn: (caseName) => withDesktopCase(caseName, async ({ startApp }) => {
     if (process.env.PROYECTA_CDP_REQUIRE_MEDIUM === '1') {
@@ -256,6 +282,73 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
       console.log('[INFO] Integridad Medium verificada (S-1-16-8192)');
     }
     await startApp();
+  }),
+}] : checkPhysicalOutput ? [{
+  name: 'Pantallas: abrir una salida asignada, respetar negro y cubrir su viewport',
+  fn: (caseName) => withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+    await seedMedia(dataDir);
+    const { operator, browser } = await startApp();
+    const context = browser.contexts()[0];
+    const panel = await desktopInvoke(operator, 'display_panel');
+    const main = await operator.evaluate(async () => {
+      const tauri = Reflect.get(window, '__TAURI__');
+      return (await tauri.window.currentMonitor()).position;
+    });
+    const target = panel.monitors.find((/** @type {{id: string | null, duplicated: boolean, recoverable: boolean, x: number, y: number}} */ display) =>
+      display.id && !display.duplicated && display.recoverable && (display.x !== main.x || display.y !== main.y));
+    assert.ok(target, 'Se requiere un segundo monitor con identificación inequívoca');
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'assign', id: target.id, role: 'public' } });
+    await desktopInvoke(operator, 'add_custom_text', { draft: { title: 'Prueba física', body: 'Texto sintético' } });
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'autoOpen', id: target.id, enabled: false } });
+    await desktopInvoke(operator, 'go_live');
+    assert.equal(context.pages().length, 1, 'La salida desactivada queda cerrada');
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'autoOpen', id: target.id, enabled: true } });
+    await desktopInvoke(operator, 'set_blank', { blank: true });
+    const opened = context.waitForEvent('page', { timeout: 5000 });
+    await desktopInvoke(operator, 'go_live');
+    const output = await opened;
+    await output.locator('.projector-view.blackout').waitFor();
+    await desktopInvoke(operator, 'set_blank', { blank: false });
+    const canvas = output.locator('.configured-output');
+    await canvas.waitFor();
+    assert.match(await canvas.innerText(), /Texto sintético/);
+    const geometry = await canvas.evaluate(node => ({
+      width: innerWidth * devicePixelRatio,
+      height: innerHeight * devicePixelRatio,
+      left: node.getBoundingClientRect().left,
+      right: node.getBoundingClientRect().right,
+      viewport: innerWidth,
+    }));
+    assert.ok(Math.abs(geometry.width - target.width) <= 1, JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.height - target.height) <= 1, JSON.stringify(geometry));
+    assert.equal(geometry.left, 0);
+    assert.equal(geometry.right, geometry.viewport);
+    const closed = output.waitForEvent('close', { timeout: 5000 });
+    await operator.keyboard.press('Escape');
+    await closed;
+    await operator.locator('.live-card [data-action="toggle-projector"]', { hasText: 'Abrir' }).waitFor();
+
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'assign', id: target.id, role: null } });
+    await desktopInvoke(operator, 'toggle_projector');
+    const legacy = await waitForView(browser, 'projector');
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'assign', id: target.id, role: 'public' } });
+    await desktopInvoke(operator, 'select_preview', { id: clipId, slideIndex: 0 });
+    const openedAgain = context.waitForEvent('page', { timeout: 5000 });
+    await desktopInvoke(operator, 'go_live');
+    const configured = await openedAgain;
+    const controls = operator.locator('[data-media-controls]');
+    await controls.locator('[data-media-command="pause"]').click();
+    await controls.locator('[data-media-control="volume"]').fill('0');
+    await controls.locator('[data-media-command="play"]').click();
+    await controls.locator('[data-media-control="seek"]').fill('0.8');
+    await controls.locator('[data-media-command="pause"]').click();
+    for (const [page, muted] of /** @type {const} */ ([[legacy, false], [configured, true]])) {
+      await page.waitForFunction(expectedMuted => {
+        const video = document.querySelector('video');
+        return video && video.muted === expectedMuted && video.paused
+          && video.currentTime >= 0.65 && video.currentTime < 1.6;
+      }, muted, { timeout: 5000 });
+    }
   }),
 }] : [
   {
@@ -306,6 +399,38 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
 
         await operator.bringToFront();
+        await operator.locator('[data-action="edit-theme"]').click();
+        const fontOption = operator.locator('#theme-font-list option').evaluateAll(options =>
+          options.map(option => option.getAttribute('value')).find(value => value && value === 'Consolas'),
+        );
+        assert.equal(await fontOption, 'Consolas');
+        await operator.locator('#theme-font').fill('Consolas');
+        assert.match(await operator.locator('#theme-font-sample').evaluate(node => getComputedStyle(node).fontFamily), /Consolas/);
+        await operator.locator('#theme-size').fill('120');
+        await operator.locator('#save-theme').click();
+        await operator.locator('#save-theme').waitFor({ state: 'detached' });
+        await projector.waitForFunction(() => {
+          const content = document.querySelector('.projector-content');
+          return content && getComputedStyle(content).fontSize === '120px';
+        });
+        assert.match(await projector.locator('.projector-content').evaluate(node => getComputedStyle(node).fontFamily), /Consolas/);
+        assert.equal(await operator.locator('.preview-card .v0-canvas').evaluate(node => getComputedStyle(node).fontSize), '30px');
+
+        await operator.locator('[data-action="edit-theme"]').click();
+        await operator.locator('#theme-auto').check();
+        await operator.locator('#save-theme').click();
+        await projector.locator('html[data-projection-auto]').waitFor();
+        const autoSize = await projector.locator('.projector-content').evaluate(node => ({
+          actual: parseFloat(getComputedStyle(node).fontSize),
+          expected: Math.min(120, innerWidth * .05, innerHeight * .08),
+        }));
+        assert.ok(Math.abs(autoSize.actual - autoSize.expected) < 1, JSON.stringify(autoSize));
+
+        await operator.locator('.slide-chip', { hasText: 'Diapo dos' }).click();
+        await operator.locator('.preview-card .v0-canvas', { hasText: 'Diapo dos' }).waitFor();
+        await operator.locator('.slide-chip.is-live', { hasText: 'Diapo uno' }).waitFor();
+        assert.match(await projector.locator('.projector-content').innerText(), /Diapo uno/);
+
         await operator.keyboard.press('ArrowRight');
         await projector.locator('.projector-content').filter({ hasText: 'Diapo dos' }).waitFor();
 
@@ -315,16 +440,39 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await operator.locator('[data-action="blank"]').click();
         await projector.locator('.projector-view.blackout').waitFor();
         assert.equal(await projector.locator('.projector-content').count(), 0);
+        await operator.locator('.slide-chip', { hasText: 'Diapo uno' }).click();
+        const blackSnapshot = await desktopInvoke(operator, 'go_live');
+        assert.equal(blackSnapshot.blankMode, 'black');
 
         await operator.locator('[data-action="blank"]').click();
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
 
         await projector.bringToFront();
-        await projector.keyboard.press('Escape');
+        try {
+          await projector.keyboard.press('Escape');
+        } catch (error) {
+          // The keydown can close the projector before CDP sends keyup.
+          if (!projector.isClosed()) throw error;
+        }
         await operator
           .locator('.live-card [data-action="toggle-projector"]')
           .filter({ hasText: 'Abrir' })
           .waitFor();
+
+        await operator.locator('.live-card [data-action="toggle-projector"]').click();
+        const reopened = await waitForView(browser, 'projector');
+        await reopened.locator('.projector-content', { hasText: 'Diapo uno' }).waitFor();
+        await operator.bringToFront();
+        await operator.locator('[data-action="edit-service-metadata"]').click();
+        await operator.locator('#service-name').focus();
+        await operator.keyboard.press('Escape');
+        await operator.locator('#service-name').waitFor({ state: 'detached', timeout: 5000 });
+        assert.match(await reopened.locator('.projector-content').innerText(), /Diapo uno/);
+
+        await operator.keyboard.press('Escape');
+        await operator.locator('.live-card [data-action="toggle-projector"]', { hasText: 'Abrir' }).waitFor();
+        assert.equal(await operator.locator('.service-card').count(), 1);
+        assert.match(await operator.locator('.live-card .v0-canvas').innerText(), /Diapo uno/);
       }),
   },
 
@@ -411,6 +559,9 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         const first = verse('John.3.1');
         const second = verse('John.3.3');
         const last = verse('John.3.7');
+        await second.waitFor();
+        const verseOverflows = await second.evaluate(node => node.scrollWidth > node.clientWidth + 1);
+        assert.equal(verseOverflows, false, 'Long verses must wrap within their row');
         const live = operator.locator('.bible-navigation [role="status"]');
         const snapshot = () => desktopInvoke(operator, 'get_snapshot');
         await first.click();
@@ -454,6 +605,79 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await operator.keyboard.press('Enter');
         await live.filter({hasText:'Juan 3:1 · Alterna'}).waitFor();
         assert.equal((await snapshot()).service.length, 0);
+
+        await operator.locator('#bible-edition').selectOption('synthetic');
+        await second.waitFor();
+        await operator.locator('#bible-text').fill('Gn 1:1-17');
+        await operator.locator('#bible-text').press('Enter');
+        await verse('Gen.1.17').waitFor({ timeout: 5000 });
+        assert.equal(await operator.locator('[data-verse]').count(), 17);
+        await operator.locator('#bible-book').selectOption('Gen');
+        await operator.locator('#bible-verse').selectOption('Gen.1.17');
+        await verse('Gen.1.17').and(operator.locator('[aria-pressed="true"]')).waitFor();
+        assert.match((await live.textContent()) || '', /Juan 3:1 · Alterna/);
+        await verse('Gen.1.1').dblclick();
+        await verse('Gen.1.1').and(operator.locator('.is-projected')).waitFor();
+        for (let number = 2; number <= 17; number++) {
+          if (number % 2 === 0) await operator.keyboard.press('ArrowRight');
+          else await operator.locator('[data-action="bible-next"]').click();
+          const current = verse(`Gen.1.${number}`);
+          await current.and(operator.locator('.is-projected[aria-pressed="true"]')).waitFor();
+        }
+        await operator.keyboard.press('ArrowLeft');
+        await verse('Gen.1.16').and(operator.locator('.is-projected[aria-pressed="true"]')).waitFor();
+        await operator.locator('[data-action="bible-prev"]').click();
+        await verse('Gen.1.15').and(operator.locator('.is-projected[aria-pressed="true"]')).waitFor();
+        assert.equal((await snapshot()).service.length, 0);
+      }),
+  },
+  {
+    name: 'Multimedia: cargar un MP4 sintético en WebView2 sin sustituir el servicio',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        await seedMedia(dataDir, true);
+        const { operator, browser } = await startApp();
+        await operator.waitForFunction(() => {
+          const preview = document.querySelector('.preview-card video');
+          return preview instanceof HTMLVideoElement && preview.videoWidth === 64 && preview.muted && preview.paused;
+        });
+        await operator.locator('.live-card [data-action="toggle-projector"]').click();
+        const projector = await waitForView(browser, 'projector');
+        await operator.locator('.preview-card [data-action="go-live"]').click();
+        await projector.waitForFunction(() => {
+          const video = document.querySelector('video');
+          return video && (video.readyState >= HTMLMediaElement.HAVE_METADATA || video.error);
+        }, null, { timeout: 5000 });
+        const video = projector.locator('video');
+        const playback = await video.evaluate(node => {
+          if (!(node instanceof HTMLVideoElement)) throw new Error('Expected local video');
+          return { error: node.error?.message, width: node.videoWidth, height: node.videoHeight };
+        });
+        assert.deepEqual(playback, { error: undefined, width: 64, height: 48 });
+        await assert.rejects(() => desktopInvoke(projector, 'control_media', {entry:clipId, action:{action:'stop'}}));
+        const controls = operator.locator('[data-media-controls]');
+        await controls.locator('[data-media-command="pause"]').click();
+        await projector.waitForFunction(() => document.querySelector('video')?.paused);
+        await controls.locator('[data-media-command="stop"]').click();
+        await projector.waitForFunction(() => (document.querySelector('video')?.currentTime ?? 1) < .1);
+        await controls.locator('[data-media-control="volume"]').fill('0');
+        await controls.locator('[data-media-control="fit"]').selectOption('cover');
+        await controls.locator('[data-media-command="play"]').click();
+        await projector.waitForFunction(() => {
+          const video = document.querySelector('video');
+          return video && !video.paused && video.volume === 0 && getComputedStyle(video).objectFit === 'cover';
+        });
+        await controls.locator('[data-media-control="seek"]').fill('1');
+        await projector.waitForFunction(() => document.querySelector('video')?.ended);
+        await controls.locator('[data-media-status]', {hasText: 'Finalizado'}).waitFor();
+        const snapshot = await desktopInvoke(operator, 'get_snapshot');
+        assert.equal(snapshot.service[0].id, clipId);
+        assert.equal(snapshot.live.entryId, clipId);
+        await operator.locator('.service-card', {hasText: 'Clip incompatible'}).click();
+        await operator.locator('.preview-card .media-error', {hasText: 'No se pudo reproducir'}).waitFor();
+        await operator.locator('.service-card', {hasText: 'Clip ausente'}).click();
+        await operator.locator('.preview-card [role="status"]', {hasText: 'No se encuentra el archivo'}).waitFor();
+        assert.equal((await desktopInvoke(operator, 'get_snapshot')).live.entryId, clipId);
       }),
   },
   {

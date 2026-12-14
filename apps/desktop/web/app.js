@@ -1,6 +1,7 @@
 import {actBible, changeBible, loadBible, navigateBible, paintBibleSelection, pickVerse, renderBiblePane} from './bible.js';
 import { openCollaboration } from './collaboration.js';
 import { mountDisplays } from './displays.js';
+import { mediaControlsMarkup, mountMediaTransport } from './media.js';
 const tauri = window.__TAURI__;
 const invoke = tauri?.core?.invoke;
 const convertFileSrc = tauri?.core?.convertFileSrc;
@@ -9,6 +10,7 @@ const windowLabel = tauri?.window?.getCurrentWindow?.().label;
 const view = windowLabel?.startsWith("projector") ? "projector" : windowLabel?.startsWith("stage") ? "stage" : (document.body.dataset.view || "operator");
 let outputProfile = null;
 let outputBlack = false;
+let refreshMedia;
 let state = null;
 let workspace = "service";
 let search = "";
@@ -68,7 +70,8 @@ function applyPresentationTheme() {
   const root = document.documentElement.style;
   root.setProperty("--projection-background", theme.backgroundColor || "#050609");
   root.setProperty("--projection-color", theme.textColor || "#ffffff");
-  root.setProperty("--projection-font", theme.fontFamily || "Segoe UI");
+  root.setProperty("--projection-font", JSON.stringify(theme.fontFamily || "Segoe UI"));
+  document.documentElement.toggleAttribute("data-projection-auto", theme.autoFontSize === true);
   root.setProperty("--projection-size", `${Math.max(24, Math.min(120, Number(theme.fontSizePx) || 64))}px`);
   root.setProperty("--projection-align", ["left", "center", "right"].includes(theme.alignment) ? theme.alignment : "center");
 }
@@ -170,13 +173,13 @@ function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
   const next = nextContent(state.live);
   const status = projectionStatus(liveEntry, liveSlide);
   const blocks = {
-    preview: panelBlock("preview", '<section class="v0-card preview-card"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA PREVIA</span><strong>' + (previewEntry ? esc(previewEntry.title) : "Sin selección") + '</strong></div><span class="v0-state">NO ESTÁ EN DIRECTO</span></div><div class="v0-canvas">' + (previewSlide ? imageMarkup(previewSlide.imagePath, "rail-image") + esc(previewSlide.body) : "Selecciona una diapositiva") + '</div><div class="v0-card-foot"><span>' + (previewSlide ? esc(previewSlide.label || ("Diapositiva " + (state.preview.slideIndex + 1))) : "") + '</span>' + (previewSlide ? '<button class="small-btn" data-action="go-live">Proyectar</button>' : "") + '</div>' + (previewEntry ? '<div class="v0-card-tools"><button class="small-btn" data-action="' + (previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background") + '" data-id="' + previewEntry.id + '" data-index="' + state.preview.slideIndex + '">' + (previewSlide?.imagePath ? "Quitar fondo" : "Fondo") + '</button><button class="small-btn" data-action="stage-cue">Indicación privada</button></div>' : "") + '</section>'),
+    preview: panelBlock("preview", '<section class="v0-card preview-card"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA PREVIA</span><strong>' + (previewEntry ? esc(previewEntry.title) : "Sin selección") + '</strong></div><span class="v0-state">NO ESTÁ EN DIRECTO</span></div><div class="v0-canvas">' + (previewSlide ? mediaMarkup(previewEntry, "preview-media", true) || imageMarkup(previewSlide.imagePath, "rail-image") + esc(previewSlide.body) : "Selecciona una diapositiva") + '</div><div class="v0-card-foot"><span>' + (previewSlide ? esc(previewSlide.label || ("Diapositiva " + (state.preview.slideIndex + 1))) : "") + '</span>' + (previewSlide ? '<button class="small-btn" data-action="go-live">Proyectar</button>' : "") + '</div>' + (previewEntry ? '<div class="v0-card-tools"><button class="small-btn" data-action="' + (previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background") + '" data-id="' + previewEntry.id + '" data-index="' + state.preview.slideIndex + '">' + (previewSlide?.imagePath ? "Quitar fondo" : "Fondo") + '</button><button class="small-btn" data-action="stage-cue">Indicación privada</button></div>' : "") + '</section>'),
     alerts: panelBlock("alerts", '<section class="v0-card alerts-card"><div class="v0-card-head"><div><span class="v0-eyebrow">AVISOS</span><strong>' + (state.alert ? "Aviso activo" : "Sin avisos") + '</strong></div><button class="small-btn" data-action="send-alert">+ Nuevo</button></div>' + (state.alert ? '<div class="v0-alert-line"><span>' + esc(state.alert.text) + '</span><button class="small-btn alert-dismiss" data-action="clear-alert" aria-label="Quitar aviso activo">Quitar</button></div><small>Destino: ' + esc(state.alert.destination) + '</small>' : '<small>Los avisos aparecerán aquí y en el destino elegido.</small>') + '</section>')
   };
   const order = (layoutEditing ? panelOrderDraft : panelOrder).filter((id) => (layoutEditing ? panelVisibilityDraft : panelVisibility)[id]);
   const liveBody = state.blankMode === "black" ? "Pantalla negra" : liveSlide ? imageMarkup(liveSlide.imagePath, "rail-image") + esc(liveSlide.body) : "La salida está en espera";
   return '<aside class="right-rail v0-live-rail" aria-label="Estado y vistas de proyección">' +
-    '<section class="v0-card live-card"><div class="v0-card-head"><div><span class="v0-eyebrow"><i class="v0-live-dot ' + status.state + '"></i> ' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Proyección en espera") + '</strong></div><button class="small-btn" data-action="toggle-projector" aria-label="' + (projectorOpen ? "Cerrar" : "Abrir") + ' proyección">' + (projectorOpen ? "Cerrar" : "Abrir") + '</button></div><div class="v0-canvas is-live-canvas ' + (state.blankMode === "black" ? "is-black" : "") + '">' + liveBody + '</div><div class="v0-card-foot"><span>' + (liveEntry ? esc(liveEntry.title) : "Sin diapositiva en directo") + '</span><button class="text-button" data-action="open-stage">Vista de escenario</button></div></section>' +
+    '<section class="v0-card live-card"><div class="v0-card-head"><div><span class="v0-eyebrow"><i class="v0-live-dot ' + status.state + '"></i> ' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Proyección en espera") + '</strong></div><button class="small-btn" data-action="toggle-projector" aria-label="' + (projectorOpen ? "Cerrar" : "Abrir") + ' proyección">' + (projectorOpen ? "Cerrar" : "Abrir") + '</button></div><div class="v0-canvas is-live-canvas ' + (state.blankMode === "black" ? "is-black" : "") + '">' + liveBody + '</div>' + (['audio', 'video'].includes(liveEntry?.kind) && !liveEntry.mediaMissing ? mediaControlsMarkup : '') + '<div class="v0-card-foot"><span>' + (liveEntry ? esc(liveEntry.title) : "Sin diapositiva en directo") + '</span><button class="text-button" data-action="open-stage">Vista de escenario</button></div></section>' +
     order.map((id) => blocks[id]).join("") +
     '<section class="v0-card stage-peek"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA DE ESCENARIO</span><strong>' + (liveEntry ? "AHORA · " + esc(liveEntry.title) : "Esperando proyección") + '</strong></div><button class="text-button" data-action="open-stage">Abrir</button></div><div class="v0-stage-next"><span>SIGUIENTE</span><strong>' + (next ? esc(next.title) : "Fin del servicio") + '</strong><small>' + (next ? esc(next.body) : "") + '</small></div></section>' +
     '<div class="v0-panel-tools">' + panelEditTools() + '</div></aside>';
@@ -236,6 +239,15 @@ async function navigateVerse(delta) {
   } finally { navigationPending = false; }
 }
 
+function mediaMarkup(entry, className, preview = false) {
+  const format = entry?.kind;
+  if (format !== "audio" && format !== "video") return "";
+  const source = entry.mediaMissing ? "" : safeImageUrl(entry.mediaPath);
+  if (!source) return '<span role="status">No se encuentra el archivo de audio o vídeo.</span>';
+  return `<${format} class="${className}" data-local-media="${esc(entry.id)}" src="${esc(source)}" aria-label="${esc(entry.title)}" preload="metadata" playsinline muted ${preview ? "controls" : ""}></${format}>
+    <span class="media-error" role="status" hidden></span>`;
+}
+
 async function call(name, args = {}) {
   try {
     const result = await invoke(name, args);
@@ -269,10 +281,25 @@ function render() {
   if (!state) return;
   applyPresentationTheme();
   applyUiTheme();
+  const previousMedia = app.querySelector("[data-local-media]");
   if (view !== "operator" && (outputProfile || outputBlack)) renderConfiguredOutput();
   else if (view === "projector") renderProjector();
   else if (view === "stage") renderStage();
   else renderOperator();
+
+  void refreshMedia?.();
+  const nextMedia = app.querySelector("[data-local-media]");
+  if (!nextMedia) return;
+  const error = nextMedia.nextElementSibling;
+  const media = previousMedia?.src === nextMedia.src
+    && previousMedia.dataset.localMedia === nextMedia.dataset.localMedia ? previousMedia : nextMedia;
+  if (media === previousMedia) nextMedia.replaceWith(media);
+  const showError = () => {
+    error.hidden = false;
+    error.textContent = "No se pudo reproducir el archivo. Comprueba que esté disponible y que Windows admita su formato.";
+  };
+  media.onerror = showError;
+  if (media.error) showError();
 }
 
 function renderConfiguredOutput() {
@@ -285,15 +312,12 @@ function renderConfiguredOutput() {
   const entry = currentEntry(state.live);
   const slide = currentSlide(state.live);
   const next = nextContent(state.live);
-  const media = entry?.mediaMissing ? "" : safeImageUrl(entry?.mediaPath);
   const alert = view === "projector" ? publicAlert() : privateAlert();
   const backgroundImage = safeImageUrl(entry?.backgroundImage || (entry?.kind === "image" ? "" : slide?.imagePath));
   const content = {
-    current: entry?.kind === "video" && media ? `<video class="output-medium" src="${esc(media)}" autoplay controls playsinline></video>`
-      : entry?.kind === "audio" && media ? `<audio src="${esc(media)}" autoplay controls></audio>`
-      : entry?.mediaMissing ? esc("No se encuentra el archivo de medio: " + entry.title)
-      : slide ? (entry?.kind === "image" ? imageMarkup(slide.imagePath, "output-medium") : "") + esc(slide.body)
-      : "Esperando proyección",
+    current: (view === "projector" ? mediaMarkup(entry, "output-medium") : "")
+      || (slide ? (entry?.kind === "image" ? imageMarkup(slide.imagePath, "output-medium") : "") + esc(slide.body)
+        : "Esperando proyección"),
     next: next ? `<strong>${esc(next.title)}</strong><br>${esc(next.body)}` : "",
     reference: entry?.kind === "bible" ? esc(slide?.label || entry.title) : "",
     clock: '<time data-output-clock></time>',
@@ -333,13 +357,10 @@ function renderProjector() {
   const blank = state.blankMode === "black";
   const alert = publicAlert();
   const background = safeImageUrl(entry?.backgroundImage || (entry?.kind === "image" ? "" : slide?.imagePath));
-  const mediaSrc = entry?.mediaMissing ? "" : safeImageUrl(entry?.mediaPath);
   app.innerHTML = `<main class="projector-view ${blank ? "blackout" : ""}">
     ${!blank && background ? `<div class="projector-image-background" style="background-image:url('${esc(background)}')"></div>` : ""}
     ${!blank && entry?.kind === "image" && slide?.imagePath ? imageMarkup(slide.imagePath, "projector-image") : ""}
-    ${!blank && entry?.kind === "video" && mediaSrc ? `<video class="projector-video" src="${esc(mediaSrc)}" controls autoplay playsinline></video>` : ""}
-    ${!blank && entry?.kind === "audio" && mediaSrc ? `<div class="projector-audio"><strong>${esc(entry.title)}</strong><audio src="${esc(mediaSrc)}" controls autoplay></audio></div>` : ""}
-    ${!blank && entry?.mediaMissing ? `<div class="projector-content media-missing">No se encuentra el archivo de medio: ${esc(entry.title)}</div>` : ""}
+    ${!blank ? mediaMarkup(entry, "projector-media") : ""}
     ${!blank && slide?.body && !["audio", "video"].includes(entry?.kind) ? `<div class="projector-content${entry?.kind === "bible" ? " bible-projection" : ""}">${esc(slide.body)}</div>` : ""}
     ${!blank && entry ? `<div class="projector-footer">${esc(entry.title)}</div>` : ""}
     ${!blank && alert ? `<div class="alert-banner">${esc(alert.text)}</div>` : ""}
@@ -428,7 +449,7 @@ function renderService() {
     </article>`;
   }).join("");
   const selected = currentEntry(state.preview);
-  const slideStrip = selected ? `<div class="service-detail"><h3>Diapositivas · ${esc(selected.title)} <span class="subheading">(clic para proyectar)</span></h3><div class="service-toolbar">${selected.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${selected.id}">Quitar fondo del elemento</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${selected.id}">Asignar fondo al elemento</button>`}</div><div class="slide-strip">${selected.slides.map((slide, i) => `<button class="slide-chip ${state.preview?.slideIndex === i ? "active" : ""} ${state.live?.entryId === selected.id && state.live?.slideIndex === i ? "is-live" : ""}" data-action="select-slide" data-id="${selected.id}" data-index="${i}"><span class="slide-chip-index">${String(i + 1).padStart(2, "0")}</span>${slide.label ? `<strong>${esc(slide.label)}</strong>` : ""}<span>${esc(slide.body.slice(0, 150))}</span></button>`).join("")}</div></div>` : `<div class="empty"><strong>Selecciona un elemento</strong>Elige una canción de la lista para ver sus diapositivas.</div>`;
+  const slideStrip = selected ? `<div class="service-detail"><h3>Diapositivas · ${esc(selected.title)} <span class="subheading">(clic para previsualizar)</span></h3><div class="service-toolbar">${selected.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${selected.id}">Quitar fondo del elemento</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${selected.id}">Asignar fondo al elemento</button>`}</div><div class="slide-strip">${selected.slides.map((slide, i) => `<button class="slide-chip ${state.preview?.slideIndex === i ? "active" : ""} ${state.live?.entryId === selected.id && state.live?.slideIndex === i ? "is-live" : ""}" data-action="select-slide" data-id="${selected.id}" data-index="${i}"><span class="slide-chip-index">${String(i + 1).padStart(2, "0")}</span>${slide.label ? `<strong>${esc(slide.label)}</strong>` : ""}<span>${esc(slide.body.slice(0, 150))}</span></button>`).join("")}</div></div>` : `<div class="empty"><strong>Selecciona un elemento</strong>Elige una canción de la lista para ver sus diapositivas.</div>`;
   return `<div class="heading-row"><div><h1>${esc(state.serviceName || "Servicio")}</h1><div class="subheading">Ordena los elementos y prepara el próximo pase.</div></div><button class="btn" data-action="edit-service-metadata">Datos del servicio</button><button class="btn" data-action="create-service">Nuevo servicio</button></div>
     <div class="service-toolbar"><button class="btn" data-action="new-custom">＋ Diapositiva de texto</button><button class="btn" data-action="add-media">+ Audio/vídeo</button><button class="btn" data-action="add-image">+ Añadir imagen</button><button class="btn" data-action="tab-library">＋ Añadir canción</button></div>
     <div class="service-workbench">
@@ -448,10 +469,25 @@ function showServiceMetadataEditor() {
 async function showThemeEditor() {
   const fonts = await loadInstalledFonts();
   const theme = state.theme || { backgroundColor: "#050609", textColor: "#ffffff", fontFamily: "Segoe UI", fontSizePx: 64, alignment: "center" };
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
-  overlay.querySelector("#theme-size").addEventListener("input", (event) => { overlay.querySelector("#theme-size-label").textContent = `${event.target.value}px`; });
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><label><input id="theme-auto" type="checkbox" ${theme.autoFontSize ? "checked" : ""} /> Reducir el tamaño en pantallas pequeñas</label><p id="theme-font-sample">Así se verá el texto</p><p id="theme-font-status" role="status"></p><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
+  const font = overlay.querySelector("#theme-font");
+  const size = overlay.querySelector("#theme-size");
+  const sample = overlay.querySelector("#theme-font-sample");
+  const fontStatus = overlay.querySelector("#theme-font-status");
+  const updateSample = () => {
+    const family = font.value.trim().toLowerCase();
+    sample.style.fontFamily = `${JSON.stringify(font.value.trim())}, "Segoe UI", sans-serif`;
+    sample.style.fontSize = `${Number(size.value) / 4}px`;
+    fontStatus.textContent = family && !fonts.some(item => item.toLowerCase() === family)
+      ? "Fuente no detectada en este equipo. Se usará una alternativa."
+      : "";
+    overlay.querySelector("#theme-size-label").textContent = `${size.value}px`;
+  };
+  font.addEventListener("input", updateSample);
+  size.addEventListener("input", updateSample);
+  updateSample();
   overlay.querySelector("#save-theme").addEventListener("click", async () => {
-    await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: overlay.querySelector("#theme-font").value, fontSizePx: Number(overlay.querySelector("#theme-size").value), alignment: overlay.querySelector("#theme-align").value } });
+    await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: font.value.trim(), fontSizePx: Number(size.value), autoFontSize: overlay.querySelector("#theme-auto").checked, alignment: overlay.querySelector("#theme-align").value } });
     overlay.innerHTML = "";
   });
 }
@@ -599,9 +635,17 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", async (event) => {
   const bibleField = event.target.dataset.bibleChange;
   if (bibleField) {
-    try { await changeBible(call, bibleField, bibleField === "verse" ? event.target : event.target.value); }
+    const value = event.target.value;
+    try { await changeBible(call, bibleField, value); }
     catch { /* call already reports the error */ }
-    finally { render(); }
+    finally {
+      render();
+      if (bibleField === "verse" && value) {
+        const verse = document.querySelector(`[data-verse="${CSS.escape(value)}"]`);
+        verse?.scrollIntoView({block:"nearest"});
+        document.querySelector("#bible-verse")?.focus({preventScroll:true});
+      }
+    }
     return;
   }
   if (event.target.id === "search-scope") { searchScope = event.target.value; render(); }
@@ -732,7 +776,7 @@ document.addEventListener("click", async (event) => {
       case "move-entry": await call("move_service_entry", { id, delta: Number(button.dataset.delta) }); break;
       case "remove-entry": await call("remove_service_entry", { id }); break;
       case "select-entry": await call("select_preview", { id, slideIndex: 0 }); break;
-      case "select-slide": await call("project_slide", { id, slideIndex: Number(button.dataset.index) }); break;
+      case "select-slide": await call("select_preview", { id, slideIndex: Number(button.dataset.index) }); break;
       case "edit-notes": showNotesEditor(entryById(id)); break;
       case "go-live": await call("go_live"); break;
       case "next-live": await call("step_live", { delta: 1 }); break;
@@ -763,6 +807,20 @@ document.addEventListener("click", async (event) => {
 
 window.addEventListener("keydown", async (event) => {
   if (!["operator", "projector"].includes(view) || event.altKey) return;
+  if (event.key === "Escape" && !event.ctrlKey && !event.metaKey) {
+    if (event.defaultPrevented || event.isComposing || event.repeat) return;
+    if (view === "operator" && document.querySelector("dialog:modal")) return;
+    event.preventDefault();
+    if (view === "operator" && overlay.firstElementChild) {
+      overlay.querySelector("[data-modal-cancel], [data-screen=close]")?.click();
+      return;
+    }
+    try {
+      if (view === "projector") await call("close_output");
+      else await call("toggle_projector", {close: true});
+    } catch { /* IPC reports errors. */ }
+    return;
+  }
   if (view === "operator" && workspace === "bible" && !overlay.firstElementChild) {
     if (event.isComposing || event.defaultPrevented) return;
     const editing = event.target.closest('input, textarea, select, [contenteditable], [role="textbox"], [role="slider"], [role="tablist"], [role="listbox"], audio, video');
@@ -771,7 +829,7 @@ window.addEventListener("keydown", async (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       event.preventDefault(); document.querySelector("#bible-text")?.focus(); return;
     }
-    const project = event.key === "Enter" && (!event.target.closest('button, summary, a') || event.target.closest('[data-verse]') || event.ctrlKey || event.metaKey);
+    const project = !find && event.key === "Enter" && (!event.target.closest('button, summary, a') || event.target.closest('[data-verse]') || event.ctrlKey || event.metaKey);
     if (project || find) {
       event.preventDefault();
       document.querySelector(project ? '[data-action="bible-project"]' : '[data-action="bible-search"]')?.click();
@@ -791,10 +849,9 @@ window.addEventListener("keydown", async (event) => {
     document.querySelector("#song-search")?.focus();
     return;
   }
-  if (event.ctrlKey || event.metaKey) return;
+  if (event.ctrlKey || event.metaKey || event.target.closest("audio, video, [data-media-controls]")) return;
   if (view === "operator" && layoutEditing) return;
   if (view === "operator" && (overlay.firstElementChild || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName))) return;
-  if (view === "projector" && event.key === "Escape") { event.preventDefault(); await call("close_output"); return; }
   if (["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: 1 }); }
   if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: -1 }); }
 });
@@ -820,6 +877,9 @@ async function start() {
     if (view === "operator") {
       try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
       await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); render(); });
+    }
+    if (view === "operator" || view === "projector") {
+      refreshMedia = mountMediaTransport({app, invoke, listen, operator:view === "operator", reportError:console.error});
     }
     await refreshSnapshot();
     render();

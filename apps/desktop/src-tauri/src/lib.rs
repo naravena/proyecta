@@ -10,6 +10,7 @@ mod capture;
 mod display_identity;
 mod displays;
 mod lan;
+mod media;
 mod persistence;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
@@ -25,18 +26,13 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use uuid::Uuid;
 
-#[cfg(windows)]
-use winreg::{
-    enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
-    RegKey,
-};
-
 struct AppStore {
     snapshot: Mutex<AppSnapshot>,
     persistence: Mutex<persistence::DesktopPersistence>,
     assets_dir: PathBuf,
     bible_path: PathBuf,
     reading: Mutex<Option<BibleReading>>,
+    media: Mutex<media::Transport>,
     lan_server: Mutex<Option<lan::LanServer>>,
     collaboration: Mutex<proyecta_songbook_store::collaboration::Collaboration>,
     last_shared_songs: Mutex<Vec<lumenstage_core::Song>>,
@@ -434,53 +430,60 @@ fn get_output_frame(
 
 #[tauri::command]
 fn get_installed_fonts() -> Vec<String> {
-    let mut fonts = std::collections::BTreeMap::<String, String>::new();
-    for font in [
-        "Segoe UI",
-        "Arial",
-        "Aptos",
-        "Verdana",
-        "Tahoma",
-        "Trebuchet MS",
-        "Georgia",
-    ] {
-        fonts.insert(font.to_lowercase(), font.to_owned());
-    }
-
     #[cfg(windows)]
     {
-        const FONT_KEYS: [&str; 2] = [
-            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
-            "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
-        ];
-        for root in [
-            RegKey::predef(HKEY_LOCAL_MACHINE),
-            RegKey::predef(HKEY_CURRENT_USER),
-        ] {
-            for path in FONT_KEYS {
-                if let Ok(key) = root.open_subkey(path) {
-                    for (registry_name, _) in key.enum_values().flatten() {
-                        let mut name = registry_name.trim();
-                        for suffix in [" (TrueType)", " (OpenType)", " (Type 1)", " (All res)"] {
-                            if let Some(stripped) = name.strip_suffix(suffix) {
-                                name = stripped.trim();
-                                break;
-                            }
-                        }
-                        if !name.is_empty() {
-                            fonts
-                                .entry(name.to_lowercase())
-                                .or_insert_with(|| name.to_owned());
-                        }
-                    }
-                }
+        use std::{collections::BTreeMap, ptr::null_mut};
+        use windows_sys::Win32::{
+            Foundation::LPARAM,
+            Graphics::Gdi::{
+                EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW,
+            },
+        };
+
+        unsafe extern "system" fn collect(
+            font: *const LOGFONTW,
+            _: *const TEXTMETRICW,
+            _: u32,
+            data: LPARAM,
+        ) -> i32 {
+            // GDI calls back synchronously while both the font and map are valid.
+            let name = unsafe { &(*font).lfFaceName };
+            let length = name
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(name.len());
+            let name = String::from_utf16_lossy(&name[..length]);
+            if !name.is_empty() && !name.starts_with('@') {
+                let fonts = unsafe { &mut *(data as *mut BTreeMap<String, String>) };
+                fonts.entry(name.to_lowercase()).or_insert(name);
             }
+            1
+        }
+
+        let mut fonts = BTreeMap::<String, String>::new();
+        let screen = unsafe { GetDC(null_mut()) };
+        if !screen.is_null() {
+            let query = LOGFONTW {
+                lfCharSet: DEFAULT_CHARSET,
+                ..Default::default()
+            };
+            unsafe {
+                EnumFontFamiliesExW(
+                    screen,
+                    &query,
+                    Some(collect),
+                    &mut fonts as *mut _ as LPARAM,
+                    0,
+                );
+                ReleaseDC(null_mut(), screen);
+            }
+        }
+        if !fonts.is_empty() {
+            return fonts.into_values().collect();
         }
     }
 
-    let mut fonts: Vec<_> = fonts.into_values().collect();
-    fonts.sort_by_key(|font| font.to_lowercase());
-    fonts
+    vec!["Arial".into(), "Segoe UI".into()]
 }
 
 #[tauri::command]
@@ -890,6 +893,14 @@ fn bible_reading(
     let (version, selected) = db.selection(&translation, std::slice::from_ref(&verse))?;
     let item = &selected[0];
     let reference = format!("{} {}:{} · {version}", item.book, item.chapter, item.number);
+    if delta.is_none() {
+        let selection = if range.is_empty() {
+            std::slice::from_ref(&verse)
+        } else {
+            &range
+        };
+        db.remember(&translation, &reference, selection)?;
+    }
     snapshot.project_bible(
         reference.clone(),
         lumenstage_core::bible::verse_slides(&reference, &item.text),
@@ -1125,13 +1136,16 @@ fn project_slide(
 }
 
 #[tauri::command]
-fn go_live(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
-    store
-        .snapshot
-        .lock()
-        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
-        .go_live()?;
-    commit(&app, &store)
+async fn go_live(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
+    {
+        let mut snapshot = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+        let blank = snapshot.blank_mode;
+        snapshot.go_live()?;
+        snapshot.blank_mode = blank;
+    }
+    let snapshot = commit(&app, &store)?;
+    displays::open_public_for_projection(&app).await?;
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1278,13 +1292,18 @@ fn open_service_dialog(
 }
 
 #[tauri::command]
-async fn toggle_projector(app: AppHandle) -> Result<bool, String> {
-    if let Some(open) = displays::toggle_type(&app, displays::Role::Public).await? {
-        return Ok(open);
-    }
-    if let Some(window) = app.get_webview_window("projector") {
+async fn toggle_projector(app: AppHandle, close: Option<bool>) -> Result<bool, String> {
+    let legacy = app.get_webview_window("projector");
+    let close = close.unwrap_or_default() || legacy.is_some();
+    let configured = displays::toggle_type(&app, displays::Role::Public, close).await?;
+    if let Some(window) = legacy {
         window.close().map_err(|error| error.to_string())?;
         let _ = app.emit("projector-state", false);
+    }
+    if let Some(open) = configured {
+        return Ok(open && !close);
+    }
+    if close {
         return Ok(false);
     }
     displays::legacy_projector(&app)?;
@@ -1294,7 +1313,7 @@ async fn toggle_projector(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 async fn open_stage_window(app: AppHandle) -> Result<(), String> {
-    if displays::toggle_type(&app, displays::Role::Stage)
+    if displays::toggle_type(&app, displays::Role::Stage, false)
         .await?
         .is_some()
     {
@@ -1478,6 +1497,8 @@ pub fn run() {
             fs::create_dir_all(&data_dir)?;
             let assets_dir = data_dir.join("media");
             fs::create_dir_all(&assets_dir)?;
+            app.asset_protocol_scope()
+                .allow_directory(&assets_dir, true)?;
             let data_file = data_dir.join("library.json");
             let (persistence, mut snapshot) =
                 persistence::DesktopPersistence::open(&data_file).map_err(std::io::Error::other)?;
@@ -1497,6 +1518,7 @@ pub fn run() {
                 assets_dir,
                 bible_path: data_dir.join("bible.sqlite3"),
                 reading: Mutex::new(None),
+                media: Mutex::default(),
                 lan_server: Mutex::new(None),
                 collaboration: Mutex::new(
                     proyecta_songbook_store::collaboration::Collaboration::new(data_dir.clone()),
@@ -1528,6 +1550,9 @@ pub fn run() {
                 radar_rescue,
                 close_output,
                 get_output_frame,
+                media::media_status,
+                media::control_media,
+                media::report_media,
                 get_installed_fonts,
                 split_lyrics,
                 save_song,
@@ -1579,7 +1604,7 @@ pub fn run() {
                             command,
                             "get_snapshot" | "get_output_frame" | "close_output"
                         ))
-                    || (public && command == "step_live")
+                    || (public && matches!(command, "step_live" | "media_status" | "report_media"))
                     || (label == "radar"
                         && matches!(
                             command,

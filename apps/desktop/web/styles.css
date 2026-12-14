@@ -211,11 +211,12 @@ html[data-ui-density="compact"] .service-list, html[data-ui-density="compact"] .
 .projector-view { position: relative; overflow: hidden; background: var(--projection-background, #050609); color: var(--projection-color, #fff); }
 .projector-image-background { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: .46; }
 .projector-image { position: relative; z-index: 1; width: min(90vw, 1500px); height: min(82vh, 950px); object-fit: contain; }
-.projector-video { position: relative; z-index: 2; width: 100vw; height: 100vh; object-fit: contain; background: #000; }
-.projector-audio { position: relative; z-index: 2; width: min(720px, 85vw); display: grid; gap: 20px; text-align: center; color: var(--projection-color, #fff); font: 28px var(--projection-font, "Segoe UI"), sans-serif; }
-.projector-audio audio { width: 100%; }
-.media-missing { padding: 20px; color: #ffcf83; }
-.projector-content { position: relative; z-index: 2; color: var(--projection-color, #fff); font-family: var(--projection-font, "Segoe UI"), sans-serif; font-size: clamp(30px, 5vw, var(--projection-size, 64px)); text-align: var(--projection-align, center); text-shadow: 0 2px 8px #000b; }
+.projector-media { z-index: 2; width: min(100%, 90vw); }
+video.projector-media { height: 85vh; object-fit: contain; background: #000; }
+.preview-media { width: 100%; max-height: 160px; }
+.media-error { z-index: 2; font-size: 1rem; }
+
+.projector-content { position: relative; z-index: 2; color: var(--projection-color, #fff); font-family: var(--projection-font, "Segoe UI"), "Segoe UI", sans-serif; font-size: var(--projection-size, 64px); text-align: var(--projection-align, center); text-shadow: 0 2px 8px #000b; }
 .projector-footer { z-index: 3; }
 .live-canvas { background-color: var(--projection-background, #14151a); color: var(--projection-color, #fff); font-family: var(--projection-font, "Segoe UI"), sans-serif; text-align: var(--projection-align, center); }
 .service-card .small-btn { flex: 0 0 auto; }
@@ -574,9 +575,18 @@ html[data-ui-density="compact"] .service-list, html[data-ui-density="compact"] .
 .shared-dialog textarea { min-height: 140px; }
 .shared-dialog button { margin: 4px; }
 .shared-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.bible-verse { display: grid; grid-template-columns: auto max-content 1fr; align-items: start; gap: .6rem; padding: .5rem 0; cursor: pointer; }
-.bible-verse span, .bible-preview p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.projector-content.bible-projection { white-space: pre-wrap; overflow-wrap: anywhere; font-size: min(var(--projection-size, 64px), 4vw, 6vh); }
+.bible-verse { display: grid; grid-template-columns: fit-content(9rem) minmax(0, 1fr); align-items: start; gap: .6rem; padding: .5rem 0; cursor: pointer; }
+.bible-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .6rem; }
+.bible-pickers label { min-width: 0; }
+.bible-pickers select { display: block; width: 100%; }
+.bible-verse strong, .bible-verse span, .bible-preview p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.projector-content.bible-projection { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-projection-auto] .projector-content { font-size: min(var(--projection-size, 64px), 5vw, 8vh); }
+[data-projection-auto] .projector-content.bible-projection { font-size: min(var(--projection-size, 64px), 4vw, 6vh); }
+.preview-card .v0-canvas, .live-card .v0-canvas {
+  font-family: var(--projection-font, "Segoe UI"), "Segoe UI", sans-serif;
+  font-size: calc(var(--projection-size, 64px) / 4);
+}
 
 .bible-verse { width: 100%; color: inherit; background: transparent; text-align: left; cursor: pointer; }
 .bible-verse[aria-pressed="true"] { border-color: #6758d5; background: #e9e4ff; color: #242046; }
@@ -606,4 +616,10 @@ html[data-ui-density="compact"] .service-list, html[data-ui-density="compact"] .
 .configured-output { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; gap: .75em; overflow-wrap: anywhere; }
 .configured-output .output-current { white-space: pre-wrap; }
 .configured-output .output-secondary { font-size: .56em; white-space: pre-wrap; }
+.configured-output video.output-medium { width: 100%; height: 75vh; }
 .configured-output .output-medium { max-width: 100%; max-height: 75vh; object-fit: contain; }
+
+.media-controls { flex-wrap: wrap; align-items: center; }
+.media-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; max-width: 100%; }
+.media-controls [data-media-status] { flex-basis: 100%; }
+.media-controls input[type="range"] { width: min(100%, 8rem); }

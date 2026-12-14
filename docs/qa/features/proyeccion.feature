@@ -48,14 +48,18 @@ Característica: Proyección
     Dado un tema con colores o tamaños inválidos según la validación
     Cuando se intenta aplicar el tema
     Entonces se rechazan colores inseguros y tamaños fuera de rango
+    Y un tema anterior sin modo de tamaño se sigue leyendo y admite familias válidas
 
   @QA-PRO-007 @P0 @sistema @automatizada
   Escenario: Navegación en directo y pantalla negra en la ventana real
     # Entorno: Windows interactivo; Tauri y WebView2 reales por CDP, local o CI con integridad Medium
     # Prueba: apps/desktop/tests/e2e.mjs :: Proyectar al directo, navegar con teclado y apagar/restaurar pantalla negra sin perder posición
     Dada una canción de dos diapositivas en un servicio aislado
-    Cuando se proyecta, se avanza y retrocede con el teclado, se alterna negro y se pulsa Escape
-    Entonces WebView2 muestra las diapositivas correctas, recupera la posición tras negro y cierra Proyección
+    Cuando se proyecta, se selecciona otra diapositiva, se navega con el teclado, se alterna negro y se pulsa Escape
+    Entonces la nueva selección cambia solo la vista previa hasta que el operador actúa sobre el directo
+    Y WebView2 muestra las diapositivas correctas, recupera la posición tras negro y cierra Proyección
+    Y el tema manual cambia el tamaño en pantalla y en vista previa, mientras que el modo automático lo limita al viewport
+    Y desde el operador Escape cierra primero el diálogo y después la proyección sin perder la posición
 
   @QA-PRO-008 @P0 @aceptación @manual
   Escenario: Segundo monitor y regreso tras desconexión
@@ -93,3 +97,37 @@ Característica: Proyección
     Dados varios monitores reales y avisos privados sintéticos en escenario
     Cuando se desconecta o reubica una salida, cambia el DPI o se suspende Windows
     Entonces no se ve contenido privado en ningún monitor público y las salidas recuperadas respetan su estado anterior
+
+  @QA-PRO-013 @P0 @sistema @automatizada
+  Escenario: Reproducir un archivo local en WebView2 sin sustituir el servicio
+    # Entorno: Windows interactivo o CI con integridad Medium; CDP, WebView2 y MP4 sintético (H.264/AAC)
+    # Prueba: apps/desktop/tests/e2e.mjs :: Multimedia: cargar un MP4 sintético en WebView2 sin sustituir el servicio
+    Dado un vídeo local de 64 por 48 píxeles en un servicio aislado
+    Cuando se carga en vista previa, se proyecta, se pausa, se detiene, se ajustan volumen y encuadre, se busca y se deja terminar
+    Entonces la vista previa empieza silenciada, WebView2 decodifica el archivo y se conserva la posición del servicio
+    Y los medios incompatibles o ausentes tienen un mensaje sin modificar el directo
+
+  @QA-PRO-014 @P0 @componente @automatizada
+  Escenario: Armar solo salidas públicas habilitadas e inequívocas
+    # Entorno: plan de salida Desktop; topología sintética con origen negativo
+    # Prueba: apps/desktop/src-tauri/src/displays.rs :: automatically_arms_only_public_identifiable_enabled_visible_outputs
+    Dadas asignaciones públicas, ambiguas, ocultas, desconectadas, de escenario y del operador
+    Cuando se proyecta una selección
+    Entonces solo se arma la salida pública habilitada e identificable y se conserva su negro
+
+  @QA-PRO-015 @P0 @aceptación @manual
+  Escenario: Abrir y cubrir el monitor público al proyectar una selección
+    # Entorno: Windows interactivo con dos monitores independientes; ejecutar e2e.mjs --physical-output
+    # Prueba: apps/desktop/tests/e2e.mjs :: Pantallas: abrir una salida asignada, respetar negro y cubrir su viewport
+    Dado un monitor secundario inequívoco asignado como salida pública
+    Cuando se proyecta con apertura automática desactivada y luego activada, mientras el negro está activo
+    Entonces solo se abre cuando la preferencia lo permite, respeta negro, cubre su viewport y Escape cierra la salida
+    Y dos salidas públicas siguen la misma búsqueda temporal y solo la principal habilita audio
+
+  @QA-PRO-016 @P0 @componente @automatizada
+  Escenario: Ignorar eventos anteriores a cambios de transporte multimedia
+    # Entorno: Rust del adaptador Desktop; transporte en memoria, sin reproductor externo
+    # Prueba: apps/desktop/src-tauri/src/media.rs :: stopped_and_seeked_transport_ignores_stale_player_reports
+    Dado un vídeo con duración conocida en reproducción
+    Cuando se busca otra posición y llega un evento atrasado antes de pausar y detener
+    Entonces el evento no sustituye la posición nueva y detener vuelve al origen sin perder la duración

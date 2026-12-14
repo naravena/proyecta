@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (131):** automatizada: 122, parcial: 2, manual: 4, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (135):** automatizada: 125, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -106,6 +106,10 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-PRO-010 | [Resolver topologías extensibles y recuperar solo identidades únicas](features/proyeccion.feature) | P0 | componente | [`topology_plans_many_outputs_and_recovers_only_unique_targets`](../../apps/desktop/src-tauri/src/displays.rs) | automatizada |
 | QA-PRO-011 | [Restaurar asignaciones y perfiles sin abrir salidas al iniciar](features/proyeccion.feature) | P1 | integración | [`assignments_and_independent_profiles_survive_reopen_without_arming`](../../apps/desktop/src-tauri/src/displays.rs) | automatizada |
 | QA-PRO-012 | [Mantener las salidas en su destino físico y proteger el escenario durante cambios de Windows](features/proyeccion.feature) | P0 | aceptación | — | manual |
+| QA-PRO-013 | [Reproducir un archivo local en WebView2 sin sustituir el servicio](features/proyeccion.feature) | P0 | sistema | [`Multimedia: cargar un MP4 sintético en WebView2 sin sustituir el servicio`](../../apps/desktop/tests/e2e.mjs) | automatizada |
+| QA-PRO-014 | [Armar solo salidas públicas habilitadas e inequívocas](features/proyeccion.feature) | P0 | componente | [`automatically_arms_only_public_identifiable_enabled_visible_outputs`](../../apps/desktop/src-tauri/src/displays.rs) | automatizada |
+| QA-PRO-015 | [Abrir y cubrir el monitor público al proyectar una selección](features/proyeccion.feature) | P0 | aceptación | [`Pantallas: abrir una salida asignada, respetar negro y cubrir su viewport`](../../apps/desktop/tests/e2e.mjs) | manual |
+| QA-PRO-016 | [Ignorar eventos anteriores a cambios de transporte multimedia](features/proyeccion.feature) | P0 | componente | [`stopped_and_seeked_transport_ignores_stale_player_reports`](../../apps/desktop/src-tauri/src/media.rs) | automatizada |
 | QA-REP-001 | [Contar interpretaciones por entrada y no por diapositiva](features/repertorios.feature) | P1 | componente | [`history_counts_song_entries_not_individual_slides`](../../crates/core-engine/src/lib.rs) | automatizada |
 | QA-REP-002 | [Convertir una publicación fijada sin cambiar el directo](features/repertorios.feature) | P1 | componente | [`conversion_pins_music_repeats_and_key_without_touching_live`](../../crates/core-engine/src/publication.rs) | automatizada |
 | QA-REP-003 | [Rechazar publicaciones inconsistentes](features/repertorios.feature) | P1 | componente | [`rejects_proposals_inconsistent_identity_order_revision_and_mode`](../../crates/core-engine/src/publication.rs) | automatizada |

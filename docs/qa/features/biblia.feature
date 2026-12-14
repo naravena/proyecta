@@ -61,6 +61,8 @@ Característica: Biblia
   Escenario: Operar selección y lectura bíblica en una ventana nativa
     # Entorno: Windows interactivo o CI con integridad Medium; CDP, WebView2 y base local sintética aislada
     # Prueba: apps/desktop/tests/e2e.mjs :: Biblia: vista previa, doble clic, rangos, fragmentos y lectura aislada en WebView2
-    Dadas dos traducciones sintéticas con un versículo largo y huecos
-    Cuando se selecciona con clic y modificadores, se proyecta con doble clic o Enter y se inicia la lectura
+    Dadas dos traducciones sintéticas con un versículo largo, huecos y 17 versículos consecutivos de Génesis 1
+    Cuando se selecciona con clic y modificadores, se proyecta con doble clic o Enter y se navega con flechas y botones
     Entonces se distinguen selección, fragmentos y versículos, y el texto en edición o la otra traducción no alteran el directo
+    Y la lectura avanza de Génesis 1:1 a 1:17 y retrocede sin volver a proyectar
+    Y la búsqueda Gn 1:1-17 muestra el rango, el selector cambia la vista previa y los versículos largos se ajustan a su fila

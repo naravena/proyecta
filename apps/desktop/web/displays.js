@@ -135,6 +135,7 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
         <label>Salida <select class="field" data-assign="role">${option("", "Sin asignar", assignment?.role || "")}${roleOptions.map(([key,label]) => option(key,label,assignment?.role)).join("")}</select></label>
         ${assignment && assignment.role !== "operator" ? `<label>Perfil <select class="field" data-assign="profile">${Object.entries(panel.profiles).map(([id,p]) => option(id,p.name,assignedProfile)).join("")}</select></label>` : ""}
       </div>` : ""}
+      ${assignment?.role === "public" ? `<label><input type="checkbox" data-auto-open ${assignment.autoOpen ? "checked" : ""}> Abrir al proyectar una selección</label>` : ""}
       ${assignment && assignment.role !== "operator" ? `<div class="screen-toolbar"><strong>${state?.enabled ? (state.hidden ? "Oculta" : state.black ? "Activada · negro" : "Activada") : "Cerrada"}</strong>${outputButtons("", Object.keys(controls))}</div>` : ""}
       ${["public","stage"].map(role => `<div class="screen-toolbar"><strong>${roles[role]}</strong>${outputButtons(role, ["open","close","hide","show"])}</div>`).join("")}
       ${disconnected.map(([id,a]) => `<div class="screen-toolbar"><span>${escape(a.name)} · ${roles[a.role]} · desconectada</span><button type="button" class="small-btn" data-forget="${escape(id)}">Quitar asignación</button></div>`).join("")}
@@ -236,6 +237,7 @@ export function mountDisplays(root, {floating = false, onClose} = {}) {
     if (target.dataset.capture === "enlarge") { enlarged = target.checked; expanded.hidden = !enlarged; clearFrames(); }
     if (target.dataset.assign === "role") await assign(selectedIndex, target.value);
     if (target.dataset.assign === "profile") await assign(selectedIndex, panel.assignments[selected].role, target.value);
+    if (target.matches("[data-auto-open]")) await send({action:"autoOpen", id:selected, enabled:target.checked});
     if (target.matches("[data-profile-editor]")) renderProfile(target.value);
     if (target.matches("[data-rescue-key]")) await send({action:"hotkey", key:Number(target.value)});
   }
