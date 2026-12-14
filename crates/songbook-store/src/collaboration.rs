@@ -73,15 +73,23 @@ impl Collaboration {
                     self.active = None;
                 }
             }
-            return self.status();
+            let id = vault.profiles[index].id;
+            return self.linked_profile_status(id);
         }
+        let id = profile.id;
         vault.profiles.push(profile);
         if let Err(e) = vault.save() {
             vault.profiles.pop();
             return Err(e);
         }
-        self.status()
+        self.linked_profile_status(id)
     }
+    fn linked_profile_status(&self, id: Uuid) -> Result<Value, String> {
+        let mut status = self.status()?;
+        status["linkedProfileId"] = json!(id);
+        Ok(status)
+    }
+
     pub fn activate(&mut self, id: Uuid, band: Option<Uuid>) -> Result<Value, String> {
         self.activate_foreground(id, band, true)
     }
@@ -908,7 +916,8 @@ mod tests {
         let mut relinked = reopened.profile(ids[0]).unwrap();
         relinked.id = Uuid::new_v4();
         relinked.session = "b".repeat(64);
-        reopened.add_profile(relinked).unwrap();
+        let linked = reopened.add_profile(relinked).unwrap();
+        assert_eq!(linked["linkedProfileId"], json!(ids[0]));
         assert_eq!(reopened.profile(ids[0]).unwrap().session, "b".repeat(64));
         reopened.activate_foreground(ids[0], None, false).unwrap();
         assert_eq!(

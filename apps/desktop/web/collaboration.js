@@ -143,6 +143,23 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     } catch { /* Refresh and reconnect remain available. */ }
   }, 1600) : null;
   const windowsVault = (request) => invoke("windows_vault", { request });
+  async function finishAuthentication(request) {
+    if (desktop) {
+      progress.hidden = false;
+      message.textContent = "Autenticando con el servidor";
+    }
+    let linked;
+    try {
+      linked = await send(request);
+    } finally {
+      if (desktop) progress.hidden = true;
+    }
+    if (desktop && linked?.linkedProfileId) {
+      await send({action:"activate", id:linked.linkedProfileId, band:null});
+      selectedSection = "library";
+    }
+    await refresh();
+  }
   let busy = 0;
   const bandOperations = new Map();
   const setBusy = () => {
@@ -746,7 +763,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         base.value,
         advancedToken,
       );
-      await send({
+      await finishAuthentication({
         action: "link",
         base: server,
         token: secret,
@@ -754,7 +771,6 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         label: label.value,
         ...(identityLink?.value ? { existingProfileId: identityLink.value } : {}),
       });
-      await refresh();
     });
     const adminAccess = document.createElement("details");
     text(
@@ -791,7 +807,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     button(adminAccess, "Entrar como administrador", async () => {
       const pw = loginPassword.value;
       loginPassword.value = "";
-      await send({
+      await finishAuthentication({
         action: "adminLogin",
         base: loginBase.value.trim() || DEFAULT_API_BASE,
         workspaceName: loginChurch.value.trim(),
@@ -799,7 +815,6 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         password: pw,
         label: loginLabel.value.trim() || "Proyecta",
       });
-      await refresh();
     });
     const recover = document.createElement("details");
     text(recover, "Recuperar contraseña administrativa", "summary");

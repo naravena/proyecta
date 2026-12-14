@@ -79,5 +79,5 @@ Característica: Autenticación
     # Entorno: Chromium y transporte de cliente sintético; la autorización real se prueba en QA-AUT-005
     # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop: secciones, progreso real y recuperación separada de plataforma
     Dado el panel de biblioteca con navegación Desktop y una identidad sintética
-    Cuando se consulta el progreso y se recupera una contraseña con el código y el identificador de recuperación
-    Entonces solo se solicita recuperar la cuenta y la operación de plataforma no se muestra en esa sección
+    Cuando se abre la biblioteca al autenticarse y se recupera una contraseña con el código y el identificador de recuperación
+    Entonces se muestra el progreso real del cancionero, se solicita recuperar la cuenta y la operación de plataforma no se muestra en esa sección
