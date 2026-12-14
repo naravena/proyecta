@@ -725,7 +725,7 @@ document.addEventListener("click", async (event) => {
   button.closest("details")?.removeAttribute("open");
   try {
     switch (action) {
-      case 'shared-library': await openCollaboration(invoke, id => call('open_shared_publication', {id}), async () => { state = await call("get_snapshot"); render(); }, {useWindowsVault:true}); break;
+      case 'shared-library': await openCollaboration(invoke, id => call('open_shared_publication', {id}), async () => { state = await call("get_snapshot"); render(); }, {desktop:true}); break;
       case "display-manager": showDisplayManager(); break;
       case "tab-library": workspace = "library"; render(); break;
       case "tab-service": workspace = "service"; render(); break;

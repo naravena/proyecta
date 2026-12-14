@@ -73,3 +73,11 @@ Característica: Autenticación
     Dado un directorio de datos sin bóveda
     Cuando se protege el almacén con Windows, se bloquea, se abre la biblioteca local y se reinicia la aplicación
     Entonces la biblioteca local no requiere clave y Windows vuelve a desbloquear el almacén voluntariamente
+
+  @QA-AUT-010 @P0 @sistema @automatizada
+  Escenario: Recuperar contraseña sin mostrar creación de iglesias
+    # Entorno: Chromium y transporte de cliente sintético; la autorización real se prueba en QA-AUT-005
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop: secciones, progreso real y recuperación separada de plataforma
+    Dado el panel de biblioteca con navegación Desktop y una identidad sintética
+    Cuando se consulta el progreso y se recupera una contraseña con el código y el identificador de recuperación
+    Entonces solo se solicita recuperar la cuenta y la operación de plataforma no se muestra en esa sección

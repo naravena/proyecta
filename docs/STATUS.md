@@ -18,6 +18,10 @@ Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión autom
 - Windows puede proteger la clave de la bóveda con DPAPI de usuario, al crear un almacén o al desbloquear uno existente. Es optativo, no vincula dispositivos ni cambia contraseñas de administrador. Una clave migrada sigue funcionando y no se reescribe la bóveda. Si se pierde la cuenta de Windows y no existe otra clave, se conserva el archivo sin prometer que se pueda descifrar; lo sincronizado se puede recuperar mediante una nueva vinculación autorizada.
 - La biblioteca local conserva su acceso sin iniciar sesión. Se verifican el bloqueo voluntario, el desbloqueo tras reiniciar y el rechazo de alteraciones en el blob DPAPI.
 
+- Biblioteca compartida en Desktop: secciones separadas, acciones en cabecera, controles administrativos sujetos al rol consultado al servidor y avance indeterminado durante la carga. El estado nativo distingue verificación, descarga, aplicación, finalización, trabajo local y error; conserva la última sincronización completada y no calcula porcentajes sin un total.
+- Recuperación administrativa: se reutilizan el cambio de contraseña y los códigos de un solo uso, sin ampliar permisos de plataforma. Se mantiene el mínimo de 15 caracteres del servidor. La ceremonia de passkey exige el origen HTTPS y el RP configurados en el servidor; no se cambia esa validación para WebView2 y la gestión de passkeys no se incorpora en esta entrega.
+- Referencias de interfaz: [guías Windows](https://learn.microsoft.com/en-us/windows/apps/design/guidelines-overview), [navegación](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview), [barras de acciones](https://learn.microsoft.com/en-us/windows/apps/design/controls/command-bar) y [progreso](https://learn.microsoft.com/en-us/windows/apps/design/controls/progress-controls). Se aplican sobre HTML/Tauri, sin incorporar WinUI.
+
 ## Website oficial
 
 - Landing responsive y portal Pages independiente en [apps/website](../apps/website/README.md). Fuentes de GitHub fijadas por commit para documentación; JUnit original e historial de snapshots sin repetir suites.

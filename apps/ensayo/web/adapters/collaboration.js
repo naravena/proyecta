@@ -150,7 +150,8 @@ export async function dispatch(r) {
   switch(r.action) {
     case 'unlock': await unlock(r.phrase);return status();
     case 'lock': generation++;key=null;profiles=[];active=null;return status();
-    case 'status':return status();
+    case 'status':
+    case 'syncStatus':return status();
     case 'link': {
       if (!key) throw new Error('Desbloquea perfiles');
       const epoch=generation;
@@ -174,6 +175,7 @@ export async function dispatch(r) {
       if (generation!==epoch) throw new Error('El perfil cambió');
       return saveAuthProfile(r.base, displayName || r.workspaceName, result, r.workspaceName);
     }
+    case 'recoverAdminCode':return request({base:r.base},'/recovery/code',{userId:r.userId,code:r.code,password:r.password});
     case 'bands': {
       const p=profile(r.id),epoch=generation;
       const result=await request(p,'/bands');
@@ -205,6 +207,9 @@ export async function dispatch(r) {
     }
     case 'account': {
       const p=profile(r.id), op=r.operation;
+      if(op.kind==='profile') return request(p,'/profile');
+      if(op.kind==='changePassword') return request(p,'/admin/password',{password:op.password},'PUT');
+      if(op.kind==='recoveryCodes') return request(p,'/recovery/codes',{});
       if(op.kind==='sessions') return request(p,'/sessions');
       if(op.kind==='reinforce') return request(p,'/admin/reinforce',{password:op.password});
       if(op.kind==='invitation') return request(p,'/invitations',op.band?{bandId:op.band}:{});

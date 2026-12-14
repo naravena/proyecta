@@ -623,3 +623,14 @@ video.projector-media { height: 85vh; object-fit: contain; background: #000; }
 .media-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; max-width: 100%; }
 .media-controls [data-media-status] { flex-basis: 100%; }
 .media-controls input[type="range"] { width: min(100%, 8rem); }
+
+.shared-dialog-desktop { width: min(940px, 94vw); max-height: 90dvh; padding: 0; color: var(--text); background: var(--surface); }
+.shared-dialog-desktop > :not(.shared-header) { margin-inline: 1rem; }
+.shared-header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .8rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.shared-header h2 { margin: 0; font-size: 1.15rem; }
+.shared-header-actions, .shared-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.shared-navigation { padding-block: .4rem; border-bottom: 1px solid var(--line); }
+.shared-navigation [aria-current="page"] { color: var(--accent); border-color: currentColor; }
+.shared-dialog-desktop .shared-content { padding-bottom: 1rem; min-width: 0; }
+.shared-dialog-desktop progress { display: block; width: calc(100% - 2rem); height: .35rem; accent-color: var(--accent); }
+.shared-dialog-desktop progress[hidden], .shared-dialog-desktop [hidden] { display: none; }

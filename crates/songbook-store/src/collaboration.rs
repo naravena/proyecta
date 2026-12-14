@@ -129,13 +129,13 @@ impl Collaboration {
         let mut result = json!({"unlocked":self.vault.is_some(),"profiles":profiles,"active":null});
         if let Some((id, band, scope, path, (_, reports, task))) = &self.active {
             let store = SongbookStore::open(path)?;
-            let state = match reports.borrow().clone() {
-                Ok(true) if store.api_position(scope)?.1 => "Descargando cancionero".to_owned(),
-                Ok(true) => "Sincronizado".to_owned(),
-                Ok(false) => "Esperando sincronización".into(),
-                Err(e) => e,
-            };
-            result["active"] = json!({"id":id,"bandId":band,"scope":format!("{id}:{scope}"),"connection":state,"stopped":task.is_finished(),"pending":store.api_pending(scope)?});
+            let report = reports.borrow().clone();
+            result["active"] = json!({
+                "id": id, "bandId": band, "scope": format!("{id}:{scope}"),
+                "connection": report.message, "phase": report.phase, "lastSyncMs": report.last_sync_ms,
+                "availableSongs": store.api_song_count(scope)?,
+                "stopped": task.is_finished(), "pending": store.api_pending(scope)?
+            });
         }
         Ok(result)
     }
@@ -284,6 +284,7 @@ pub enum Command {
     },
     Lock,
     Status,
+    SyncStatus,
     Link {
         base: String,
         token: String,
@@ -312,6 +313,13 @@ pub enum Command {
         display_name: Option<String>,
         password: String,
         label: String,
+    },
+    RecoverAdminCode {
+        base: String,
+        #[serde(rename = "userId", deserialize_with = "parse_required_uuid")]
+        user_id: Uuid,
+        code: String,
+        password: String,
     },
     Activate {
         #[serde(deserialize_with = "parse_required_uuid")]
@@ -422,6 +430,11 @@ pub enum AccountCommand {
     Reinforce {
         password: String,
     },
+    Profile,
+    ChangePassword {
+        password: String,
+    },
+    RecoveryCodes,
     Sessions,
     Revoke {
         #[serde(default, deserialize_with = "parse_optional_uuid")]
@@ -472,6 +485,12 @@ pub async fn dispatch(
                 }
                 AccountCommand::DeviceLink => client.device_link().await,
                 AccountCommand::Reinforce { password } => client.reinforce(password).await,
+                AccountCommand::Profile => client.profile().await,
+                AccountCommand::ChangePassword { password } => {
+                    let password = Zeroizing::new(password);
+                    client.change_admin_password(&password).await
+                }
+                AccountCommand::RecoveryCodes => client.recovery_codes().await,
                 AccountCommand::Sessions => client.sessions().await,
                 AccountCommand::Revoke { device } => client.revoke(device).await,
             };
@@ -488,6 +507,21 @@ pub async fn dispatch(
                 }
                 _ => "Sin conexión o error de servidor; los datos locales se conservan".into(),
             })
+        }
+        Command::RecoverAdminCode {
+            base,
+            user_id,
+            code,
+            password,
+        } => {
+            let code = Zeroizing::new(code);
+            let password = Zeroizing::new(password);
+            ApiClient::recover_admin_code(&base, user_id, &code, &password)
+                .await
+                .map_err(|error| match error {
+                    proyecta_turso_sync::api::ApiFailure::Reauthorize => "El código o la identidad no son válidos, o el código ya se usó".into(),
+                    _ => "No se completó la recuperación. Comprueba los datos, la conexión o vuelve a intentarlo más tarde".into(),
+                })
         }
         Command::Link {
             base,
@@ -648,7 +682,7 @@ pub async fn dispatch(
                     state.lock();
                     state.status()
                 }
-                Command::Status => state.status(),
+                Command::Status | Command::SyncStatus => state.status(),
                 Command::SaveDraft { scope, id, draft } => {
                     let (_, _, current_scope, path, _) = state.active.as_ref().ok_or(LOCKED)?;
                     if scope
