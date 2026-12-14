@@ -57,6 +57,7 @@ Característica: Proyección
     Cuando se proyecta, se selecciona otra diapositiva, se navega con el teclado, se alterna negro y se pulsa Escape
     Entonces la nueva selección cambia solo la vista previa hasta que el operador actúa sobre el directo
     Y WebView2 muestra las diapositivas correctas, recupera la posición tras negro y cierra Proyección
+    Y desde el operador Escape cierra primero el diálogo y después la proyección sin perder la posición
 
   @QA-PRO-008 @P0 @aceptación @manual
   Escenario: Segundo monitor y regreso tras desconexión

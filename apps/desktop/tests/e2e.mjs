@@ -333,6 +333,21 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
           .locator('.live-card [data-action="toggle-projector"]')
           .filter({ hasText: 'Abrir' })
           .waitFor();
+
+        await operator.locator('.live-card [data-action="toggle-projector"]').click();
+        const reopened = await waitForView(browser, 'projector');
+        await reopened.locator('.projector-content', { hasText: 'Diapo uno' }).waitFor();
+        await operator.bringToFront();
+        await operator.locator('[data-action="edit-service-metadata"]').click();
+        await operator.locator('#service-name').focus();
+        await operator.keyboard.press('Escape');
+        await operator.locator('#service-name').waitFor({ state: 'detached', timeout: 5000 });
+        assert.match(await reopened.locator('.projector-content').innerText(), /Diapo uno/);
+
+        await operator.keyboard.press('Escape');
+        await operator.locator('.live-card [data-action="toggle-projector"]', { hasText: 'Abrir' }).waitFor();
+        assert.equal(await operator.locator('.service-card').count(), 1);
+        assert.match(await operator.locator('.live-card .v0-canvas').innerText(), /Diapo uno/);
       }),
   },
 

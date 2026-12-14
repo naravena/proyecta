@@ -956,7 +956,11 @@ fn reconcile(app: &AppHandle, store: &Displays, monitors: &[Display]) {
     }
 }
 
-pub(super) async fn toggle_type(app: &AppHandle, role: Role) -> Result<Option<bool>, String> {
+pub(super) async fn toggle_type(
+    app: &AppHandle,
+    role: Role,
+    close: bool,
+) -> Result<Option<bool>, String> {
     let store = app.state::<Displays>();
     let _guard = store.reconcile.lock().await;
     let monitors = topology(app)?;
@@ -975,10 +979,11 @@ pub(super) async fn toggle_type(app: &AppHandle, role: Role) -> Result<Option<bo
             return Ok(None);
         }
         let mut runtime = store.runtime.lock().map_err(|_| "Salidas bloqueadas")?;
-        let open = role == Role::Stage
-            || !slots
-                .iter()
-                .any(|slot| runtime.active.get(slot).is_some_and(|s| s.enabled));
+        let open = !close
+            && (role == Role::Stage
+                || !slots
+                    .iter()
+                    .any(|slot| runtime.active.get(slot).is_some_and(|s| s.enabled)));
         for slot in slots {
             let state = runtime.active.entry(slot).or_default();
             state.enabled = open;

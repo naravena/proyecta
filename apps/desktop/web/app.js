@@ -763,6 +763,20 @@ document.addEventListener("click", async (event) => {
 
 window.addEventListener("keydown", async (event) => {
   if (!["operator", "projector"].includes(view) || event.altKey) return;
+  if (event.key === "Escape" && !event.ctrlKey && !event.metaKey) {
+    if (event.defaultPrevented || event.isComposing || event.repeat) return;
+    if (view === "operator" && document.querySelector("dialog:modal")) return;
+    event.preventDefault();
+    if (view === "operator" && overlay.firstElementChild) {
+      overlay.querySelector("[data-modal-cancel], [data-screen=close]")?.click();
+      return;
+    }
+    try {
+      if (view === "projector") await call("close_output");
+      else await call("toggle_projector", {close: true});
+    } catch { /* IPC reports errors. */ }
+    return;
+  }
   if (view === "operator" && workspace === "bible" && !overlay.firstElementChild) {
     if (event.isComposing || event.defaultPrevented) return;
     const editing = event.target.closest('input, textarea, select, [contenteditable], [role="textbox"], [role="slider"], [role="tablist"], [role="listbox"], audio, video');
@@ -794,7 +808,6 @@ window.addEventListener("keydown", async (event) => {
   if (event.ctrlKey || event.metaKey) return;
   if (view === "operator" && layoutEditing) return;
   if (view === "operator" && (overlay.firstElementChild || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName))) return;
-  if (view === "projector" && event.key === "Escape") { event.preventDefault(); await call("close_output"); return; }
   if (["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: 1 }); }
   if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: -1 }); }
 });

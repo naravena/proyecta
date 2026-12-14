@@ -1286,13 +1286,20 @@ fn open_service_dialog(
 }
 
 #[tauri::command]
-async fn toggle_projector(app: AppHandle) -> Result<bool, String> {
-    if let Some(open) = displays::toggle_type(&app, displays::Role::Public).await? {
-        return Ok(open);
+async fn toggle_projector(app: AppHandle, close: Option<bool>) -> Result<bool, String> {
+    let close = close.unwrap_or_default();
+    let configured = displays::toggle_type(&app, displays::Role::Public, close).await?;
+    if !close {
+        if let Some(open) = configured {
+            return Ok(open);
+        }
     }
     if let Some(window) = app.get_webview_window("projector") {
         window.close().map_err(|error| error.to_string())?;
         let _ = app.emit("projector-state", false);
+        return Ok(false);
+    }
+    if close {
         return Ok(false);
     }
     displays::legacy_projector(&app)?;
@@ -1302,7 +1309,7 @@ async fn toggle_projector(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 async fn open_stage_window(app: AppHandle) -> Result<(), String> {
-    if displays::toggle_type(&app, displays::Role::Stage)
+    if displays::toggle_type(&app, displays::Role::Stage, false)
         .await?
         .is_some()
     {
