@@ -778,9 +778,53 @@ impl AppSnapshot {
             .iter()
             .find(|module| module.id == module_id)
             .ok_or_else(|| "No se encontró el módulo bíblico".to_owned())?;
-        let (title, text) = Self::lookup_bible_passage(module, reference)?;
-        let slides = text.split("\n\n").map(Slide::text).collect();
+        let (title, slides) = Self::lookup_bible_passage_slides(module, reference)?;
         self.add_bible_slides(title, slides)
+    }
+
+    pub fn edit_service_slide(
+        &mut self,
+        entry_id: EntityId,
+        slide_index: usize,
+        label: String,
+        body: String,
+        update_library_song: bool,
+    ) -> Result<(), String> {
+        if body.trim().is_empty() {
+            return Err("El texto de la diapositiva no puede estar vacío".into());
+        }
+        let label = label.trim().to_owned();
+        let (kind, source_id, target_slide_id) = {
+            let entry = self
+                .service
+                .iter_mut()
+                .find(|entry| entry.id == entry_id)
+                .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
+            let slide = entry
+                .slides
+                .get_mut(slide_index)
+                .ok_or_else(|| "No se encontró la diapositiva".to_owned())?;
+            slide.label = label.clone();
+            slide.body = body.clone();
+            (entry.kind, entry.source_id, slide.id)
+        };
+        if update_library_song && kind == ItemKind::Song {
+            if let Some(song_id) = source_id {
+                if let Some(song) = self.songs.iter_mut().find(|song| song.id == song_id) {
+                    let target_index = song
+                        .slides
+                        .iter()
+                        .position(|slide| slide.id == target_slide_id)
+                        .unwrap_or(slide_index);
+                    if let Some(song_slide) = song.slides.get_mut(target_index) {
+                        song_slide.label = label;
+                        song_slide.body = body;
+                    }
+                }
+            }
+        }
+        self.bump_version();
+        Ok(())
     }
 
     pub fn project_bible(&mut self, title: String, slides: Vec<Slide>) -> Result<(), String> {
@@ -1124,6 +1168,19 @@ impl AppSnapshot {
         module: &BibleModule,
         reference: &str,
     ) -> Result<(String, String), String> {
+        let (title, slides) = Self::lookup_bible_passage_slides(module, reference)?;
+        let joined = slides
+            .into_iter()
+            .map(|slide| slide.body)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        Ok((title, joined))
+    }
+
+    fn lookup_bible_passage_slides(
+        module: &BibleModule,
+        reference: &str,
+    ) -> Result<(String, Vec<Slide>), String> {
         let normalized = reference.trim().to_lowercase();
         let mut matched: Option<(&BibleBook, &str)> = None;
         for book in &module.books {
@@ -1165,14 +1222,24 @@ impl AppSnapshot {
             .iter()
             .find(|chapter| chapter.number == chapter_number)
             .ok_or_else(|| "El capítulo no existe en este módulo".to_owned())?;
-        let mut selected = Vec::new();
+        let mut slides = Vec::new();
         for number in start..=end {
             let verse = chapter
                 .verses
                 .iter()
                 .find(|verse| verse.number == number)
                 .ok_or_else(|| format!("El versículo {number} no existe en este módulo"))?;
-            selected.push(format!("{number}. {}", verse.text.trim()));
+            let mut slide = Slide::text(format!("{number}. {}", verse.text.trim()));
+            slide.label = if module.name.trim().is_empty() {
+                format!("{} {chapter_number}:{number}", book.name)
+            } else {
+                format!(
+                    "{} {chapter_number}:{number} · {}",
+                    book.name,
+                    module.name.trim()
+                )
+            };
+            slides.push(slide);
         }
         let title = format!(
             "{} {}:{}{}",
@@ -1185,7 +1252,7 @@ impl AppSnapshot {
                 format!("-{end}")
             }
         );
-        Ok((title, selected.join("\n\n")))
+        Ok((title, slides))
     }
 
     fn bump_version(&mut self) {
@@ -1458,5 +1525,51 @@ mod tests {
         assert_eq!(entry.kind, ItemKind::Bible);
         assert_eq!(entry.slides.len(), 2);
         assert_eq!(entry.slides[1].body, "17. Texto dos");
+        assert_eq!(entry.slides[1].label, "Juan 3:17 · Modulo de prueba");
+    }
+
+    #[test]
+    fn contextual_slide_edit_distinguishes_local_fix_from_official_library_song() {
+        let mut snapshot = AppSnapshot::default();
+        let song_id = save_song(&mut snapshot, "Canto", "Verso uno\n\nCoro uno");
+        let first_entry = add_song(&mut snapshot, song_id);
+        let second_entry = add_song(&mut snapshot, song_id);
+        snapshot.select_preview(first_entry, 0).unwrap();
+        snapshot.go_live().unwrap();
+
+        snapshot
+            .edit_service_slide(
+                first_entry,
+                0,
+                "Estrofa".into(),
+                "Verso corregido solo aquí".into(),
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            snapshot.service[0].slides[0].body,
+            "Verso corregido solo aquí"
+        );
+        assert_eq!(snapshot.service[0].slides[0].label, "Estrofa");
+        assert_eq!(snapshot.service[1].slides[0].body, "Verso uno");
+        assert_eq!(snapshot.songs[0].slides[0].body, "Verso uno");
+        assert_eq!(snapshot.live.as_ref().unwrap().entry_id, first_entry);
+
+        snapshot
+            .edit_service_slide(
+                second_entry,
+                1,
+                "Coro".into(),
+                "Coro oficial actualizado".into(),
+                true,
+            )
+            .unwrap();
+        assert_eq!(
+            snapshot.service[1].slides[1].body,
+            "Coro oficial actualizado"
+        );
+        assert_eq!(snapshot.songs[0].slides[1].body, "Coro oficial actualizado");
+        assert_eq!(snapshot.songs[0].slides[1].label, "Coro");
+        assert_eq!(snapshot.service[0].slides[1].body, "Coro uno");
     }
 }

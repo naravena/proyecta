@@ -253,6 +253,34 @@ pub fn reference(text: &str) -> Option<Reference<'_>> {
     })
 }
 
+/// Split `"Book C:V · Translation"` into reference and optional translation without mutating text.
+pub fn split_reference_translation(label: &str) -> (&str, Option<&str>) {
+    let trimmed = label.trim();
+    if let Some((reference, translation)) = trimmed.split_once(" · ") {
+        let reference = reference.trim();
+        let translation = translation.trim();
+        if !reference.is_empty() && !translation.is_empty() {
+            return (reference, Some(translation));
+        }
+    }
+    (trimmed, None)
+}
+
+/// Remove only an exact legacy `\n\n{reference}` footer from saved Bible slides without trimming genuine verse content.
+pub fn clean_legacy_body<'a>(body: &'a str, label: &str, entry_title: &str) -> &'a str {
+    for candidate in [label.trim(), entry_title.trim()] {
+        if candidate.is_empty() {
+            continue;
+        }
+        if let Some(prefix) = body.strip_suffix(candidate) {
+            if let Some(clean) = prefix.strip_suffix("\n\n") {
+                return clean;
+            }
+        }
+    }
+    body
+}
+
 /// Keep every character while bounding a slide. A long word can span slides.
 pub fn verse_slides(reference: &str, mut text: &str) -> Vec<crate::Slide> {
     let mut slides = Vec::new();
@@ -265,7 +293,7 @@ pub fn verse_slides(reference: &str, mut text: &str) -> Vec<crate::Slide> {
                 .map_or(end, |(i, c)| i + c.len_utf8())
         });
         let (part, rest) = text.split_at(end);
-        let mut slide = crate::Slide::text(format!("{part}\n\n{reference}"));
+        let mut slide = crate::Slide::text(part);
         slide.label = reference.into();
         slides.push(slide);
         text = rest;
@@ -306,14 +334,29 @@ mod tests {
     fn bible_projection_splits_without_truncating_or_replacing_live() {
         let text = "Árbol. ".repeat(120);
         let reference = "Juan 3:1 · Ficticia";
-        let footer = format!("\n\n{reference}");
         let slides = verse_slides(reference, &text);
         assert!(slides.len() > 1);
-        let reconstructed: String = slides
+        assert!(slides
             .iter()
-            .map(|slide| slide.body.strip_suffix(&footer).unwrap())
-            .collect();
+            .all(|slide| slide.label == reference && !slide.body.contains(reference)));
+        let reconstructed: String = slides.iter().map(|slide| slide.body.as_str()).collect();
         assert_eq!(reconstructed, text);
+        assert_eq!(
+            split_reference_translation(reference),
+            ("Juan 3:1", Some("Ficticia"))
+        );
+        assert_eq!(
+            clean_legacy_body(
+                "Texto guardado\n\nJuan 3:1 · Ficticia",
+                reference,
+                reference
+            ),
+            "Texto guardado"
+        );
+        assert_eq!(
+            clean_legacy_body("Texto legítimo Juan 3:1 · Ficticia", reference, reference),
+            "Texto legítimo Juan 3:1 · Ficticia"
+        );
         let mut state = crate::AppSnapshot::default();
         let first = state.add_bible_slides(reference.into(), slides).unwrap();
         state.go_live().unwrap();
