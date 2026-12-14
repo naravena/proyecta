@@ -735,7 +735,7 @@ function renderOperator() {
     '<nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service"' + (workspace === "service" ? ' aria-current="page"' : '') + '><span>▤</span><span>Servicio</span></button><button class="v0-nav-item' + active("library") + '" data-action="tab-library"' + (workspace === "library" ? ' aria-current="page"' : '') + '><span>♫</span><span>Biblioteca</span> <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible"' + (workspace === "bible" ? ' aria-current="page"' : '') + '><span>▧</span><span>Biblia</span></button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports"' + (workspace === "reports" ? ' aria-current="page"' : '') + '><span>▥</span><span>Informes</span></button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item' + active("displays") + '" data-action="display-manager"' + (workspace === "displays" ? ' aria-current="page"' : '') + '><span>▣</span><span>Pantallas</span></button><button class="v0-nav-item" data-action="lan-toggle"><span>⌁</span><span>Control LAN</span> <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span><span>Vista de escenario</span></button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
     (!layoutPrefs.sidebarCollapsed ? '<div class="win-resizer" data-resize="sidebar" role="separator" aria-orientation="vertical" aria-label="Redimensionar navegación" tabindex="0"></div>' : '') +
     '<main class="v0-main ' + (isIntegrated ? "is-integrated-main" : "") + '" data-workspace="' + workspace + '"><div class="v0-page ' + (workspace === "service" ? "v0-service-page" : workspace === "bible" ? "v0-bible-page" : "v0-content-page") + '">' + page + '</div></main>' +
-    (!isIntegrated ? '<div class="win-resizer" data-resize="rail" role="separator" aria-orientation="vertical" aria-label="Redimensionar panel de proyección" tabindex="0"></div>' + renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) : '') +
+    (!isIntegrated ? '<div class="win-resizer" data-resize="rail" role="separator" aria-orientation="vertical" aria-label="Redimensionar panel de proyección" aria-valuemin="240" aria-valuemax="460" aria-valuenow="' + layoutPrefs.railWidth + '" tabindex="0"></div>' + renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) : '') +
     '</div>' + renderControlDock(previewEntry, previewSlide, liveEntry) +
     '<footer class="v0-statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin Internet</span><span>' + state.songs.length + ' canciones · ' + state.service.length + ' elementos</span></footer></div>';
 
@@ -1436,7 +1436,10 @@ if (view === 'operator') {
     const move = (e) => {
       const dx = e.clientX - startX;
       if (kind === "sidebar") layoutPrefs.sidebarWidth = Math.min(320, Math.max(150, Math.round(startSidebar + dx)));
-      else if (kind === "rail") layoutPrefs.railWidth = Math.min(460, Math.max(240, Math.round(startRail - dx)));
+      else if (kind === "rail") {
+        layoutPrefs.railWidth = Math.min(460, Math.max(240, Math.round(startRail - dx)));
+        resizer.setAttribute("aria-valuenow", String(layoutPrefs.railWidth));
+      }
       else if (kind === "service" && workbenchRect?.width) {
         layoutPrefs.serviceSplit = Math.min(0.7, Math.max(0.25, startRatio + dx / workbenchRect.width));
       }
@@ -1460,7 +1463,10 @@ if (view === 'operator') {
     const step = event.key === "ArrowRight" ? 16 : -16;
     const kind = resizer.dataset.resize;
     if (kind === "sidebar") layoutPrefs.sidebarWidth = Math.min(320, Math.max(150, layoutPrefs.sidebarWidth + step));
-    else if (kind === "rail") layoutPrefs.railWidth = Math.min(460, Math.max(240, layoutPrefs.railWidth - step));
+    else if (kind === "rail") {
+      layoutPrefs.railWidth = Math.min(460, Math.max(240, layoutPrefs.railWidth - step));
+      resizer.setAttribute("aria-valuenow", String(layoutPrefs.railWidth));
+    }
     else if (kind === "service") layoutPrefs.serviceSplit = Math.min(0.7, Math.max(0.25, layoutPrefs.serviceSplit + (event.key === "ArrowRight" ? 0.03 : -0.03)));
     applyLayoutVars();
     saveLayoutPrefs();

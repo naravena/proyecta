@@ -34,3 +34,11 @@ Característica: Iglesias
     Dado tres clientes y dos iglesias sintéticas en staging autorizado
     Cuando se crean grupo e invitación, se sincroniza un repertorio y se revisa el alcance tras reconectar
     Entonces los clientes autorizados convergen sin dar acceso a la segunda iglesia
+
+  @QA-IGL-005 @P1 @sistema @automatizada
+  Escenario: Abrir el espacio integrado de biblioteca compartida en siete secciones sin guardar implícito
+    # Entorno: Windows interactivo o CI con integridad Medium; CDP y WebView2
+    # Prueba: apps/desktop/tests/e2e.mjs :: Biblioteca compartida: espacio integrado en siete secciones y cierre limpio
+    Dada la ventana de operador sin sesión remota desbloqueada
+    Cuando se abre el espacio integrado de Biblioteca compartida y se navega por su panel lateral
+    Entonces se muestran sus siete secciones contextuales sin botón de guardado activo y se cierra limpiamente al volver al servicio

@@ -4,7 +4,7 @@ Característica: Monitorización local de pantallas
   @QA-MON-001 @P1 @componente @automatizada
   Escenario: Acotar el tamaño de captura y liberar el turno después de un fallo
     # Entorno: Rust local; dimensiones y fallo sintéticos, sin escritorio capturado
-    # Prueba: apps/desktop/src-tauri/src/capture.rs :: capture_limits_resolution_and_releases_global_slot_on_error
+    # Prueba: apps/desktop/src-tauri/src/capture.rs :: capture_limits_resolution_and_frees_worker_slot_on_stop
     Dado un turno de captura y monitores de tamaños y orientaciones distintos
     Cuando falla una captura y se solicita otra
     Entonces se conserva la relación de aspecto y el fallo no retiene el turno global
@@ -24,4 +24,12 @@ Característica: Monitorización local de pantallas
     Dadas la ventana de operador y la topología real anunciada por Windows
     Cuando se selecciona una pantalla y se abre el radar integrado y flotante
     Entonces no se cargan imágenes y el flotante no puede consultar el estado privado de producción
-    Y las acciones de perfil se separan de controles de salida y están disponibles objetivos Automático y 60 FPS
+    Y las secciones de pantallas y selección de FPS Automático/Personalizado están disponibles
+
+  @QA-MON-004 @P0 @sistema @automatizada
+  Escenario: Iniciar captura DXGI con canvas, leer telemetría FPS y liberar al volver a radar
+    # Entorno: Windows interactivo o CI con integridad Medium; CDP, WebView2, DXGI/D3D11/WIC y GDI local
+    # Prueba: apps/desktop/tests/e2e.mjs :: Pantallas: captura real DXGI con canvas, telemetría FPS y liberación al volver a radar
+    Dadas la ventana de operador y la topología anunciada por Windows
+    Cuando se activa el modo de captura con FPS personalizado y después se vuelve al radar
+    Entonces los monitores se dibujan en canvas con telemetría de FPS solicitado y efectivo y al volver a radar se destruyen los canvas e imágenes

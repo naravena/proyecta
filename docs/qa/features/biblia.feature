@@ -10,12 +10,12 @@ Característica: Biblia
     Entonces se obtienen las diapositivas del rango
 
   @QA-BIB-002 @P1 @componente @automatizada
-  Escenario: Dividir una proyección bíblica larga sin truncar ni cambiar el directo
+  Escenario: Dividir una proyección bíblica larga sin duplicar la referencia ni cambiar el directo
     # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
     # Prueba: crates/core-engine/src/bible.rs :: bible_projection_splits_without_truncating_or_replacing_live
     Dado un rango largo y una diapositiva previa en directo
     Cuando se prepara el rango para proyectar
-    Entonces se divide el texto completo y el directo sigue intacto
+    Entonces se divide el texto completo conservando la referencia únicamente en la etiqueta y manteniendo el directo intacto
 
   @QA-BIB-003 @P1 @integración @automatizada
   Escenario: Importar y buscar una edición bíblica tras reabrir

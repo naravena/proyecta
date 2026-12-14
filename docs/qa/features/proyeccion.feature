@@ -140,3 +140,19 @@ Característica: Proyección
     Cuando se desplaza la lista, se selecciona una entrada y se redimensiona el panel en una ventana amplia
     Entonces la lista conserva su desplazamiento, la ventana no se desplaza globalmente y los mandos siguen visibles
     Y la barra lateral conserva el único acceso LAN y las teclas del separador no modifican el directo
+
+  @QA-PRO-018 @P0 @componente @automatizada
+  Escenario: Distinguir la corrección local de una diapositiva de la edición en biblioteca local
+    # Entorno: núcleo Rust puro; memoria temporal, sin biblioteca compartida remota
+    # Prueba: crates/core-engine/src/lib.rs :: contextual_slide_edit_distinguishes_local_fix_from_official_library_song
+    Dada una canción añadida dos veces al servicio
+    Cuando se corrige una diapositiva solo en el servicio y otra actualizando también la biblioteca local
+    Entonces la corrección local no altera la biblioteca ni repeticiones previas y la actualización de canción oficial conserva orden y estado local
+
+  @QA-PRO-019 @P0 @sistema @automatizada
+  Escenario: Operar diapositivas completas, modos persistentes, edición contextual y preview proporcional
+    # Entorno: Windows interactivo o CI con integridad Medium; CDP y WebView2
+    # Prueba: apps/desktop/tests/e2e.mjs :: Servicio: texto completo, modos persistentes, edición contextual y preview proporcional
+    Dada una canción larga añadida al servicio
+    Cuando se recorren los modos Lista, Compacto expandible y Cuadrícula, se corrige una diapositiva en el servicio y se inspecciona la vista previa proporcional
+    Entonces el modo Lista muestra todas las líneas sin recorte, la corrección no muta la biblioteca y el modo de diapositivas persiste al recargar

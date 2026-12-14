@@ -63,6 +63,8 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   const bandOperations = new Map();
 
   const send = (request) => invoke("shared_action", { request });
+  const windowsVault = (request) => invoke("windows_vault", { request });
+  let windowsVaultState = null;
 
   root.innerHTML = `<div class="shared-workspace" aria-label="Biblioteca compartida">
     <header class="win-workspace-header shared-header">
@@ -73,6 +75,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       <div class="win-header-actions">
         <span class="win-status-pill" data-shared="connection">Comprobando</span>
         <button type="button" class="btn" data-shared="refresh">Actualizar</button>
+        <button type="button" class="btn" data-shared="lock" hidden>Bloquear perfiles</button>
         <button type="button" class="btn primary" data-shared="save" hidden>Guardar</button>
         <button type="button" class="btn" data-shared="close" aria-label="Cerrar biblioteca compartida">Cerrar ✕</button>
       </div>
@@ -93,6 +96,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   const statusEl = root.querySelector(".shared-status-banner");
   const contentEl = root.querySelector('[data-shared="content"]');
   const saveBtn = root.querySelector('[data-shared="save"]');
+  const lockBtn = root.querySelector('[data-shared="lock"]');
 
   const setError = (err = "") => {
     const msg = err instanceof Error ? err.message : String(err || "");
@@ -159,9 +163,13 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
 
   async function refresh() {
     if (stopped) return;
-    const report = await send({ action: "status" });
+    const [report, winState] = await Promise.all([
+      send({ action: "status" }),
+      windowsVault({ action: "status" }).catch(() => null),
+    ]);
     if (stopped) return;
     state = report;
+    windowsVaultState = winState;
     if (!selectedProfileId || !state.profiles?.some((p) => p.id === selectedProfileId)) {
       selectedProfileId = state.active?.id || state.profiles?.[0]?.id || "";
     }
@@ -197,6 +205,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       nav.setAttribute("aria-current", nav.dataset.sharedNav === activeSection ? "page" : "false");
     }
     if (!state) return;
+    if (lockBtn) lockBtn.hidden = !state.unlocked;
     if (!state.unlocked) {
       subtitleEl.textContent = "Bóveda local bloqueada";
       connEl.textContent = "Bloqueada";
@@ -221,21 +230,41 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
 
   function renderLockedView() {
     setSaveAvailability(false);
+    const w = windowsVaultState;
+    const winSection = w?.remembered
+      ? `<div class="win-actions-row"><button type="button" class="btn primary" id="shared-win-unlock">Desbloquear con Windows</button></div>`
+      : w && !w.hasVault
+        ? `<p class="subheading">Puedes proteger una nueva bóveda con tu cuenta de Windows. Si pierdes esa cuenta, podrás solicitar una nueva vinculación para recuperar lo sincronizado.</p><div class="win-actions-row"><button type="button" class="btn primary" id="shared-win-create">Proteger con mi cuenta de Windows</button></div>`
+        : "";
     contentEl.innerHTML = `<div class="win-card shared-narrow-card">
       <h3>Desbloquear bóveda local</h3>
-      <p class="subheading">Clave exclusivamente local (mínimo 12 caracteres). No se envía al servidor. Consérvala para reabrir tus sesiones cifradas.</p>
+      <p class="subheading">La biblioteca de este equipo sigue disponible sin desbloquear las sesiones de la iglesia.</p>
+      ${winSection}
       <form class="win-form-stack" id="shared-unlock-form">
-        <label>Clave local <input class="field" type="password" id="shared-vault-phrase" autocomplete="off" minlength="12" required /></label>
-        <div class="win-actions-row"><button type="submit" class="btn primary">Desbloquear / crear almacén</button></div>
+        <label>Clave local (mínimo 12 caracteres) <input class="field" type="password" id="shared-vault-phrase" autocomplete="off" minlength="12" required /></label>
+        ${w ? `<label><input type="checkbox" id="shared-win-remember" /> Asociar esta clave a mi cuenta de Windows</label>` : ""}
+        <div class="win-actions-row"><button type="submit" class="btn ${w?.remembered || (w && !w.hasVault) ? "" : "primary"}">Desbloquear / crear almacén</button></div>
       </form>
     </div>`;
+    contentEl.querySelector("#shared-win-unlock")?.addEventListener("click", runSafe(async () => {
+      await windowsVault({ action: "unlock" });
+      setStatus("Almacén desbloqueado con Windows.");
+      await refresh();
+    }));
+    contentEl.querySelector("#shared-win-create")?.addEventListener("click", runSafe(async () => {
+      await windowsVault({ action: "create" });
+      setStatus("Bóveda protegida con tu cuenta de Windows.");
+      await refresh();
+    }));
     contentEl.querySelector("#shared-unlock-form").onsubmit = (e) => {
       e.preventDefault();
       runSafe(async () => {
         const input = contentEl.querySelector("#shared-vault-phrase");
         const phrase = input.value;
+        const remember = Boolean(contentEl.querySelector("#shared-win-remember")?.checked);
         input.value = "";
-        await send({ action: "unlock", phrase });
+        if (remember) await windowsVault({ action: "remember", phrase });
+        else await send({ action: "unlock", phrase });
         setStatus("Almacén desbloqueado localmente.");
         await refresh();
       })();
@@ -942,6 +971,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   function renderWorkspace() {
     updateHeader();
     if (!state) return;
+    if (lockBtn) lockBtn.hidden = !state.unlocked;
     if (!state.unlocked) { renderLockedView(); return; }
     switch (activeSection) {
       case "profile": renderProfileSection(); break;
@@ -966,6 +996,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     const act = e.target.closest("[data-shared]")?.dataset.shared;
     if (act === "close") { onClose?.(); return; }
     if (act === "refresh") { runSafe(refresh)(); return; }
+    if (act === "lock") { runSafe(async () => { await send({ action: "lock" }); setStatus("Perfiles bloqueados."); await refresh(); })(); return; }
     if (act === "save" && saveCurrentAction) { saveCurrentAction(); return; }
   });
 

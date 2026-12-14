@@ -604,7 +604,11 @@ await runSuite(suiteName, smokeOnly ? [{
         assert.match((await live.textContent()) || '', /Hechos 2:9/);
         await operator.keyboard.press('Enter');
         await live.filter({hasText:'Juan 3:1 · Alterna'}).waitFor();
-        assert.equal((await snapshot()).service.length, 0);
+        const bibleSnap = await snapshot();
+        const bibleSlide = bibleSnap.bibleLive?.slides?.[bibleSnap.live?.slideIndex ?? 0];
+        assert(bibleSlide?.body && !bibleSlide.body.includes('Juan 3:1'), 'El cuerpo bíblico no debe duplicar la referencia');
+        assert.equal(bibleSlide?.label, 'Juan 3:1 · Alterna');
+        assert.equal(bibleSnap.service.length, 0);
 
         await operator.locator('#bible-edition').selectOption('synthetic');
         await second.waitFor();
@@ -670,9 +674,9 @@ await runSuite(suiteName, smokeOnly ? [{
         await controls.locator('[data-media-control="seek"]').fill('1');
         await projector.waitForFunction(() => document.querySelector('video')?.ended);
         await controls.locator('[data-media-status]', {hasText: 'Finalizado'}).waitFor();
-        const snapshot = await desktopInvoke(operator, 'get_snapshot');
-        assert.equal(snapshot.service[0].id, clipId);
-        assert.equal(snapshot.live.entryId, clipId);
+        const snap = await desktopInvoke(operator, 'get_snapshot');
+        assert.equal(snap.service[0].id, clipId);
+        assert.equal(snap.live.entryId, clipId);
         await operator.locator('.service-card', {hasText: 'Clip incompatible'}).click();
         await operator.locator('.preview-card .media-error', {hasText: 'No se pudo reproducir'}).waitFor();
         await operator.locator('.service-card', {hasText: 'Clip ausente'}).click();
@@ -686,18 +690,18 @@ await runSuite(suiteName, smokeOnly ? [{
       withDesktopCase(caseName, async ({ dataDir, startApp }) => {
         const { operator } = await startApp();
         await operator.locator('[data-action="shared-library"]').click();
-        const dialog = operator.locator('dialog.shared-dialog');
-        await dialog.getByRole('button', {name:'Proteger con mi cuenta de Windows'}).click();
-        await dialog.getByRole('button', {name:'Bloquear perfiles'}).click();
-        await dialog.getByRole('button', {name:'Desbloquear con Windows'}).waitFor();
+        const ws = operator.locator('.shared-workspace');
+        await ws.getByRole('button', {name:'Proteger con mi cuenta de Windows'}).click();
+        await ws.getByRole('button', {name:'Bloquear perfiles'}).click();
+        await ws.getByRole('button', {name:'Desbloquear con Windows'}).waitFor();
         assert.equal((await desktopInvoke(operator, 'shared_action', {request:{action:'status'}})).unlocked, false);
         assert.ok((await readFile(join(dataDir, 'profiles.windows-key'))).length > 32);
-        await dialog.getByRole('button', {name:'Cerrar', exact:true}).click();
+        await ws.locator('[data-shared="close"]').click();
         await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
         await operator.locator('.song-list').waitFor();
         const restarted = (await startApp()).operator;
         await restarted.locator('[data-action="shared-library"]').click();
-        const reopened = restarted.locator('dialog.shared-dialog');
+        const reopened = restarted.locator('.shared-workspace');
         await reopened.getByRole('button', {name:'Desbloquear con Windows'}).click();
         await reopened.getByRole('button', {name:'Bloquear perfiles'}).waitFor();
         assert.deepEqual((await desktopInvoke(restarted, 'shared_action', {request:{action:'status'}})).profiles, []);
@@ -752,12 +756,12 @@ await runSuite(suiteName, smokeOnly ? [{
         assert.equal(await operator.evaluate(() => document.documentElement.scrollHeight), 600);
         await operator.getByRole('button', {name:'Guardar', exact:true}).waitFor();
         await operator.setViewportSize({width:1280, height:760});
-        const splitter = operator.getByRole('separator', {name:'Ancho del panel de proyección'});
+        const splitter = operator.getByRole('separator', {name:'Redimensionar panel de proyección'});
         await splitter.waitFor();
         const width = Number(await splitter.getAttribute('aria-valuenow'));
         await splitter.press('ArrowLeft');
         assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width);
-        assert.equal(await operator.locator('.live-card .v0-canvas').innerText(), 'La salida está en espera');
+        assert.equal(await operator.locator('.live-card .stage-aspect-box').innerText(), 'La salida está en espera');
       }),
   },
   {
@@ -767,20 +771,18 @@ await runSuite(suiteName, smokeOnly ? [{
         const {operator, browser} = await startApp();
         await operator.locator('[data-action="display-manager"]').click();
         const panel = operator.locator('.screen-panel');
+        await panel.locator('.screen-workspace-grid').waitFor();
         const monitor = panel.locator('[data-monitor]').first();
         await monitor.click();
         assert.equal(await monitor.getAttribute('aria-pressed'), 'true');
-        await panel.locator('[data-mode="profile"]').click();
-        await panel.getByRole('button', {name:'Guardar perfil'}).waitFor();
-        assert.equal(await panel.locator('[data-assign="role"]').isVisible(), false);
-        await panel.locator('[data-mode="outputs"]').click();
-        await panel.getByRole('heading', {name:'Proyección pública y escenario'}).waitFor();
-        assert.equal(await panel.getByRole('button', {name:'Guardar perfil'}).count(), 0);
-        assert.equal(await panel.locator('[data-capture="fps"] option[value="60"]').count(), 1);
-        assert.equal(await panel.locator('[data-capture="fps"] option[value="0"]').count(), 1);
+        assert.equal(await panel.locator('[data-assign="role"]').isVisible(), true);
+        await panel.getByText('Perfiles de salida').waitFor();
+        assert.equal(await panel.locator('[data-capture="fps-mode"] option[value="auto"]').count(), 1);
+        assert.equal(await panel.locator('[data-capture="fps-mode"] option[value="custom"]').count(), 1);
         await panel.locator('[data-mode="radar"]').click();
         await panel.locator('.screen-mode').filter({hasText:'Radar de cursor'}).waitFor();
         assert.equal(await panel.locator('img').count(), 0);
+        assert.equal(await panel.locator('canvas').count(), 0);
 
         const context = browser.contexts()[0];
         const opened = context.waitForEvent('page');
@@ -793,6 +795,103 @@ await runSuite(suiteName, smokeOnly ? [{
         await radar.close();
         await panel.locator('[data-screen="close"]').click();
         assert.equal(await panel.count(), 0);
+      }),
+  },
+  {
+    name: 'Pantallas: captura real DXGI con canvas, telemetría FPS y liberación al volver a radar',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ startApp }) => {
+        const {operator} = await startApp();
+        await operator.locator('[data-action="display-manager"]').click();
+        const panel = operator.locator('.screen-panel');
+        await panel.locator('.screen-workspace-grid').waitFor();
+        await panel.locator('[data-mode="capture"]').click();
+        await panel.locator('[data-capture="fps-mode"]').selectOption('custom');
+        await panel.locator('[data-capture="custom-fps"]').fill('30');
+        await panel.locator('[data-capture="custom-fps"]').dispatchEvent('change');
+        await panel.locator('.screen-tile canvas').first().waitFor();
+        await panel.waitForFunction(() => {
+          const text = document.querySelector('.screen-capture-telemetry')?.textContent || '';
+          return text.includes('Solicitado:') && text.includes('Efectivo:');
+        });
+        const telemetry = (await panel.locator('.screen-capture-telemetry').textContent()) || '';
+        assert(telemetry.includes('30 FPS'), `Se esperaba telemetría con 30 FPS solicitados: ${telemetry}`);
+        assert.equal(await panel.locator('.screen-tile img').count(), 0);
+
+        await panel.locator('[data-mode="radar"]').click();
+        await panel.locator('.screen-mode').filter({hasText:'Radar de cursor'}).waitFor();
+        assert.equal(await panel.locator('.screen-tile canvas').count(), 0);
+        await panel.locator('[data-screen="close"]').click();
+      }),
+  },
+  {
+    name: 'Servicio: texto completo, modos persistentes, edición contextual y preview proporcional',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ startApp }) => {
+        const firstRun = await startApp();
+        let {operator} = firstRun;
+        const longLyrics = ['Línea 1 completa', 'Línea 2 completa', 'Línea 3 completa', 'Línea 4 completa', 'Línea 5 visible', 'Línea 6 final'].join('\n');
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
+        await operator.locator('[data-action="new-song"]').click();
+        await operator.locator('#song-title').fill('Canto Largo');
+        await operator.locator('#song-lyrics').fill(longLyrics);
+        await operator.locator('#save-song').click();
+        await operator.locator('.song-card', { hasText: 'Canto Largo' }).locator('[data-action="add-song"]').click();
+
+        const listBtn = operator.locator('[data-action="slide-view-mode"][data-mode="list"]');
+        assert.equal(await listBtn.getAttribute('aria-pressed'), 'true');
+        const chipBody = operator.locator('.slide-strip.is-mode-list .slide-chip-body').first();
+        await chipBody.waitFor();
+        assert((await chipBody.textContent())?.includes('Línea 6 final'), 'La vista Lista debe mostrar las 6 líneas completas');
+        const clamp = await chipBody.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return style.webkitLineClamp || String(Reflect.get(style, 'lineClamp') || 'none');
+        });
+        assert.equal(clamp, 'none');
+
+        await operator.locator('[data-action="slide-view-mode"][data-mode="compact"]').click();
+        await operator.locator('.slide-strip.is-mode-compact [data-action="toggle-compact-slide"]').first().click();
+        await operator.locator('.slide-strip.is-mode-compact .slide-chip-body').filter({hasText:'Línea 6 final'}).waitFor();
+
+        await operator.locator('[data-action="slide-view-mode"][data-mode="grid"]').click();
+        await operator.locator('.slide-strip.is-mode-grid').waitFor();
+
+        await operator.locator('[data-action="edit-slide"]').first().click();
+        await operator.locator('#quick-slide-body').fill('Corrección solo en este servicio');
+        await operator.locator('input[name="quick-slide-scope"][value="service"]').check();
+        await operator.locator('#save-quick-slide').click();
+        const afterLocalEdit = await desktopInvoke(operator, 'get_snapshot');
+        assert.equal(afterLocalEdit.service[0].slides[0].body, 'Corrección solo en este servicio');
+        /** @type {{ title: string; slides: { body: string }[] }[]} */
+        const songsList = afterLocalEdit.songs || [];
+        const librarySong = songsList.find((s) => s.title === 'Canto Largo');
+        assert(librarySong && !librarySong.slides[0].body.includes('Corrección solo en este servicio'));
+
+        await operator.locator('.stage-aspect-box .stage-virtual-frame').first().waitFor();
+        const previewSelect = operator.locator('.preview-card [data-action="select-preview-target"]');
+        if (await previewSelect.count()) {
+          await previewSelect.selectOption('auto');
+        }
+
+        await operator.reload();
+        await operator.locator('.slide-strip.is-mode-grid').waitFor();
+        assert.equal(await operator.locator('[data-action="slide-view-mode"][data-mode="grid"]').getAttribute('aria-pressed'), 'true');
+      }),
+  },
+  {
+    name: 'Biblioteca compartida: espacio integrado en siete secciones y cierre limpio',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ startApp }) => {
+        const {operator} = await startApp();
+        await operator.locator('[data-action="shared-library"]').click();
+        const ws = operator.locator('.shared-workspace');
+        await ws.waitFor();
+        assert.equal(await ws.locator('[data-shared-nav]').count(), 7);
+        assert.equal(await ws.locator('[data-shared="save"]').isVisible(), false);
+        await ws.locator('[data-shared-nav="library"]').click();
+        await ws.locator('[data-shared-nav="library"].active').waitFor();
+        await ws.locator('[data-shared="close"]').click();
+        assert.equal(await ws.count(), 0);
       }),
   },
 ], {
