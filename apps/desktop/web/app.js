@@ -171,7 +171,7 @@ function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
   const next = nextContent(state.live);
   const status = projectionStatus(liveEntry, liveSlide);
   const blocks = {
-    preview: panelBlock("preview", '<section class="v0-card preview-card"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA PREVIA</span><strong>' + (previewEntry ? esc(previewEntry.title) : "Sin selección") + '</strong></div><span class="v0-state">NO ESTÁ EN DIRECTO</span></div><div class="v0-canvas">' + (previewSlide ? imageMarkup(previewSlide.imagePath, "rail-image") + esc(previewSlide.body) : "Selecciona una diapositiva") + '</div><div class="v0-card-foot"><span>' + (previewSlide ? esc(previewSlide.label || ("Diapositiva " + (state.preview.slideIndex + 1))) : "") + '</span>' + (previewSlide ? '<button class="small-btn" data-action="go-live">Proyectar</button>' : "") + '</div>' + (previewEntry ? '<div class="v0-card-tools"><button class="small-btn" data-action="' + (previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background") + '" data-id="' + previewEntry.id + '" data-index="' + state.preview.slideIndex + '">' + (previewSlide?.imagePath ? "Quitar fondo" : "Fondo") + '</button><button class="small-btn" data-action="stage-cue">Indicación privada</button></div>' : "") + '</section>'),
+    preview: panelBlock("preview", '<section class="v0-card preview-card"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA PREVIA</span><strong>' + (previewEntry ? esc(previewEntry.title) : "Sin selección") + '</strong></div><span class="v0-state">NO ESTÁ EN DIRECTO</span></div><div class="v0-canvas">' + (previewSlide ? mediaMarkup(previewEntry, "preview-media", true) || imageMarkup(previewSlide.imagePath, "rail-image") + esc(previewSlide.body) : "Selecciona una diapositiva") + '</div><div class="v0-card-foot"><span>' + (previewSlide ? esc(previewSlide.label || ("Diapositiva " + (state.preview.slideIndex + 1))) : "") + '</span>' + (previewSlide ? '<button class="small-btn" data-action="go-live">Proyectar</button>' : "") + '</div>' + (previewEntry ? '<div class="v0-card-tools"><button class="small-btn" data-action="' + (previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background") + '" data-id="' + previewEntry.id + '" data-index="' + state.preview.slideIndex + '">' + (previewSlide?.imagePath ? "Quitar fondo" : "Fondo") + '</button><button class="small-btn" data-action="stage-cue">Indicación privada</button></div>' : "") + '</section>'),
     alerts: panelBlock("alerts", '<section class="v0-card alerts-card"><div class="v0-card-head"><div><span class="v0-eyebrow">AVISOS</span><strong>' + (state.alert ? "Aviso activo" : "Sin avisos") + '</strong></div><button class="small-btn" data-action="send-alert">+ Nuevo</button></div>' + (state.alert ? '<div class="v0-alert-line"><span>' + esc(state.alert.text) + '</span><button class="small-btn alert-dismiss" data-action="clear-alert" aria-label="Quitar aviso activo">Quitar</button></div><small>Destino: ' + esc(state.alert.destination) + '</small>' : '<small>Los avisos aparecerán aquí y en el destino elegido.</small>') + '</section>')
   };
   const order = (layoutEditing ? panelOrderDraft : panelOrder).filter((id) => (layoutEditing ? panelVisibilityDraft : panelVisibility)[id]);
@@ -237,6 +237,15 @@ async function navigateVerse(delta) {
   } finally { navigationPending = false; }
 }
 
+function mediaMarkup(entry, className, preview = false) {
+  const format = entry?.kind;
+  if (format !== "audio" && format !== "video") return "";
+  const source = entry.mediaMissing ? "" : safeImageUrl(entry.mediaPath);
+  if (!source) return '<span role="status">No se encuentra el archivo de audio o vídeo.</span>';
+  return `<${format} class="${className}" data-local-media src="${esc(source)}" aria-label="${esc(entry.title)}" controls preload="metadata" playsinline ${preview ? "muted" : "autoplay"}></${format}>
+    <span class="media-error" role="status" hidden></span>`;
+}
+
 async function call(name, args = {}) {
   try {
     const result = await invoke(name, args);
@@ -270,10 +279,23 @@ function render() {
   if (!state) return;
   applyPresentationTheme();
   applyUiTheme();
+  const previousMedia = app.querySelector("[data-local-media]");
   if (view !== "operator" && (outputProfile || outputBlack)) renderConfiguredOutput();
   else if (view === "projector") renderProjector();
   else if (view === "stage") renderStage();
   else renderOperator();
+
+  const nextMedia = app.querySelector("[data-local-media]");
+  if (!nextMedia) return;
+  const error = nextMedia.nextElementSibling;
+  const media = previousMedia?.src === nextMedia.src ? previousMedia : nextMedia;
+  if (media === previousMedia) nextMedia.replaceWith(media);
+  const showError = () => {
+    error.hidden = false;
+    error.textContent = "No se pudo reproducir el archivo. Comprueba que esté disponible y que Windows admita su formato.";
+  };
+  media.onerror = showError;
+  if (media.error) showError();
 }
 
 function renderConfiguredOutput() {
@@ -286,15 +308,12 @@ function renderConfiguredOutput() {
   const entry = currentEntry(state.live);
   const slide = currentSlide(state.live);
   const next = nextContent(state.live);
-  const media = entry?.mediaMissing ? "" : safeImageUrl(entry?.mediaPath);
   const alert = view === "projector" ? publicAlert() : privateAlert();
   const backgroundImage = safeImageUrl(entry?.backgroundImage || (entry?.kind === "image" ? "" : slide?.imagePath));
   const content = {
-    current: entry?.kind === "video" && media ? `<video class="output-medium" src="${esc(media)}" autoplay controls playsinline></video>`
-      : entry?.kind === "audio" && media ? `<audio src="${esc(media)}" autoplay controls></audio>`
-      : entry?.mediaMissing ? esc("No se encuentra el archivo de medio: " + entry.title)
-      : slide ? (entry?.kind === "image" ? imageMarkup(slide.imagePath, "output-medium") : "") + esc(slide.body)
-      : "Esperando proyección",
+    current: (view === "projector" ? mediaMarkup(entry, "output-medium") : "")
+      || (slide ? (entry?.kind === "image" ? imageMarkup(slide.imagePath, "output-medium") : "") + esc(slide.body)
+        : "Esperando proyección"),
     next: next ? `<strong>${esc(next.title)}</strong><br>${esc(next.body)}` : "",
     reference: entry?.kind === "bible" ? esc(slide?.label || entry.title) : "",
     clock: '<time data-output-clock></time>',
@@ -334,13 +353,10 @@ function renderProjector() {
   const blank = state.blankMode === "black";
   const alert = publicAlert();
   const background = safeImageUrl(entry?.backgroundImage || (entry?.kind === "image" ? "" : slide?.imagePath));
-  const mediaSrc = entry?.mediaMissing ? "" : safeImageUrl(entry?.mediaPath);
   app.innerHTML = `<main class="projector-view ${blank ? "blackout" : ""}">
     ${!blank && background ? `<div class="projector-image-background" style="background-image:url('${esc(background)}')"></div>` : ""}
     ${!blank && entry?.kind === "image" && slide?.imagePath ? imageMarkup(slide.imagePath, "projector-image") : ""}
-    ${!blank && entry?.kind === "video" && mediaSrc ? `<video class="projector-video" src="${esc(mediaSrc)}" controls autoplay playsinline></video>` : ""}
-    ${!blank && entry?.kind === "audio" && mediaSrc ? `<div class="projector-audio"><strong>${esc(entry.title)}</strong><audio src="${esc(mediaSrc)}" controls autoplay></audio></div>` : ""}
-    ${!blank && entry?.mediaMissing ? `<div class="projector-content media-missing">No se encuentra el archivo de medio: ${esc(entry.title)}</div>` : ""}
+    ${!blank ? mediaMarkup(entry, "projector-media") : ""}
     ${!blank && slide?.body && !["audio", "video"].includes(entry?.kind) ? `<div class="projector-content${entry?.kind === "bible" ? " bible-projection" : ""}">${esc(slide.body)}</div>` : ""}
     ${!blank && entry ? `<div class="projector-footer">${esc(entry.title)}</div>` : ""}
     ${!blank && alert ? `<div class="alert-banner">${esc(alert.text)}</div>` : ""}
@@ -821,7 +837,7 @@ window.addEventListener("keydown", async (event) => {
     document.querySelector("#song-search")?.focus();
     return;
   }
-  if (event.ctrlKey || event.metaKey) return;
+  if (event.ctrlKey || event.metaKey || event.target.closest("audio, video")) return;
   if (view === "operator" && layoutEditing) return;
   if (view === "operator" && (overlay.firstElementChild || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName))) return;
   if (["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: 1 }); }

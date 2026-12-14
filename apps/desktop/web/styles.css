@@ -211,10 +211,11 @@ html[data-ui-density="compact"] .service-list, html[data-ui-density="compact"] .
 .projector-view { position: relative; overflow: hidden; background: var(--projection-background, #050609); color: var(--projection-color, #fff); }
 .projector-image-background { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: .46; }
 .projector-image { position: relative; z-index: 1; width: min(90vw, 1500px); height: min(82vh, 950px); object-fit: contain; }
-.projector-video { position: relative; z-index: 2; width: 100vw; height: 100vh; object-fit: contain; background: #000; }
-.projector-audio { position: relative; z-index: 2; width: min(720px, 85vw); display: grid; gap: 20px; text-align: center; color: var(--projection-color, #fff); font: 28px var(--projection-font, "Segoe UI"), sans-serif; }
-.projector-audio audio { width: 100%; }
-.media-missing { padding: 20px; color: #ffcf83; }
+.projector-media { z-index: 2; width: min(100%, 90vw); }
+video.projector-media { max-height: 85vh; object-fit: contain; background: #000; }
+.preview-media { width: 100%; max-height: 160px; }
+.media-error { z-index: 2; font-size: 1rem; }
+
 .projector-content { position: relative; z-index: 2; color: var(--projection-color, #fff); font-family: var(--projection-font, "Segoe UI"), "Segoe UI", sans-serif; font-size: var(--projection-size, 64px); text-align: var(--projection-align, center); text-shadow: 0 2px 8px #000b; }
 .projector-footer { z-index: 3; }
 .live-canvas { background-color: var(--projection-background, #14151a); color: var(--projection-color, #fff); font-family: var(--projection-font, "Segoe UI"), sans-serif; text-align: var(--projection-align, center); }

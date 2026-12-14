@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -520,6 +520,50 @@ await runSuite(smokeOnly ? 'Proyecta Desktop CDP smoke' : 'Proyecta Desktop E2E 
         await operator.locator('[data-action="bible-prev"]').click();
         await verse('Gen.1.15').and(operator.locator('.is-projected[aria-pressed="true"]')).waitFor();
         assert.equal((await snapshot()).service.length, 0);
+      }),
+  },
+  {
+    name: 'Multimedia: cargar un MP4 sintético en WebView2 sin sustituir el servicio',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        const mediaDir = join(dataDir, 'media');
+        const mediaPath = join(mediaDir, 'blue-tone.mp4');
+        await mkdir(mediaDir, { recursive: true });
+        await copyFile(join(testsDir, 'fixtures', 'blue-tone.mp4'), mediaPath);
+        const id = 'a4d3bab7-42cb-4e15-88f9-3c9860dcab81';
+        await writeFile(join(dataDir, 'library.json'), JSON.stringify({
+          service: [{ id, kind: 'video', title: 'Clip sintético', mediaPath, slides: [{ id, body: 'Clip sintético' }] }],
+          preview: { entryId: id, slideIndex: 0 },
+        }));
+        const { operator, browser } = await startApp();
+        await operator.waitForFunction(() => {
+          const preview = document.querySelector('.preview-card video');
+          return preview instanceof HTMLVideoElement && preview.videoWidth === 64 && preview.muted && preview.paused;
+        });
+        await operator.locator('.live-card [data-action="toggle-projector"]').click();
+        const projector = await waitForView(browser, 'projector');
+        await operator.locator('.preview-card [data-action="go-live"]').click();
+        await projector.waitForFunction(() => {
+          const video = document.querySelector('video');
+          return video && (video.readyState >= HTMLMediaElement.HAVE_METADATA || video.error);
+        }, null, { timeout: 5000 });
+        const video = projector.locator('video');
+        const playback = await video.evaluate(node => {
+          if (!(node instanceof HTMLVideoElement)) throw new Error('Expected local video');
+          return { error: node.error?.message, width: node.videoWidth, height: node.videoHeight };
+        });
+        assert.deepEqual(playback, { error: undefined, width: 64, height: 48 });
+        await video.evaluate(node => {
+          if (!(node instanceof HTMLVideoElement)) throw new Error('Expected local video');
+          node.muted = true;
+          node.pause();
+          node.currentTime = 1;
+          return node.play();
+        });
+        await projector.waitForFunction(() => document.querySelector('video')?.ended);
+        const snapshot = await desktopInvoke(operator, 'get_snapshot');
+        assert.equal(snapshot.service[0].id, id);
+        assert.equal(snapshot.live.entryId, id);
       }),
   },
   {

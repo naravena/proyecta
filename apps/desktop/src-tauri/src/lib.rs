@@ -1494,6 +1494,8 @@ pub fn run() {
             fs::create_dir_all(&data_dir)?;
             let assets_dir = data_dir.join("media");
             fs::create_dir_all(&assets_dir)?;
+            app.asset_protocol_scope()
+                .allow_directory(&assets_dir, true)?;
             let data_file = data_dir.join("library.json");
             let (persistence, mut snapshot) =
                 persistence::DesktopPersistence::open(&data_file).map_err(std::io::Error::other)?;

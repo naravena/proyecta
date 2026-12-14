@@ -97,3 +97,11 @@ Característica: Proyección
     Dados varios monitores reales y avisos privados sintéticos en escenario
     Cuando se desconecta o reubica una salida, cambia el DPI o se suspende Windows
     Entonces no se ve contenido privado en ningún monitor público y las salidas recuperadas respetan su estado anterior
+
+  @QA-PRO-013 @P0 @sistema @automatizada
+  Escenario: Reproducir un archivo local en WebView2 sin sustituir el servicio
+    # Entorno: Windows interactivo o CI con integridad Medium; CDP, WebView2 y MP4 sintético (H.264/AAC)
+    # Prueba: apps/desktop/tests/e2e.mjs :: Multimedia: cargar un MP4 sintético en WebView2 sin sustituir el servicio
+    Dado un vídeo local de 64 por 48 píxeles en un servicio aislado
+    Cuando se carga en vista previa, se proyecta, se busca a la mitad y se deja terminar
+    Entonces la vista previa empieza silenciada, WebView2 decodifica el archivo y se conserva la posición del servicio
