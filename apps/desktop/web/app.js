@@ -527,14 +527,21 @@ function mediaMarkup(entry, className, preview = false) {
     <span class="media-error" role="status" hidden></span>`;
 }
 
+let lastOperatorStateJson = "";
+let lastDisplayPanelJson = "";
+
 async function call(name, args = {}) {
   try {
     const result = await invoke(name, args);
     const snapshot = result?.snapshot || result;
     if (view === "operator" && snapshot && typeof snapshot === "object" && "songs" in snapshot
         && (!state || snapshot.version >= state.version)) {
-      state = snapshot;
-      render();
+      const nextJson = JSON.stringify(snapshot);
+      if (!state || nextJson !== lastOperatorStateJson) {
+        lastOperatorStateJson = nextJson;
+        state = snapshot;
+        render();
+      }
     }
     return result;
   } catch (error) {
@@ -1305,6 +1312,7 @@ document.addEventListener("click", async (event) => {
 
 window.addEventListener("keydown", async (event) => {
   if (!["operator", "projector"].includes(view) || event.altKey) return;
+  if (event.target.closest?.("[data-resize]")) return;
   if (event.target.closest(".rail-splitter") && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
     const currentWidth = Math.min(railWidth, availableRailWidth());
     const nextWidth = {ArrowLeft: currentWidth + 16, ArrowRight: currentWidth - 16, Home: minRailWidth, End: availableRailWidth()}[event.key];
@@ -1363,25 +1371,34 @@ window.addEventListener("keydown", async (event) => {
 });
 
 let snapshotRequest = 0;
-async function refreshSnapshot() {
+async function refreshSnapshot({ shouldRender = true } = {}) {
   const request = ++snapshotRequest;
   const frame = view === "operator"
     ? {snapshot: await invoke("get_snapshot")}
     : await invoke("get_output_frame");
   if (request !== snapshotRequest || (state && frame.snapshot.version < state.version)) return;
+  if (view === "operator") {
+    const nextJson = JSON.stringify(frame.snapshot);
+    if (state && nextJson === lastOperatorStateJson) return;
+    lastOperatorStateJson = nextJson;
+  }
   state = frame.snapshot;
   if (view !== "operator") {
     outputProfile = frame.profile;
     outputBlack = frame.black;
   }
-  render();
+  if (shouldRender) render();
 }
 
-async function refreshDisplayPanelCache() {
+async function refreshDisplayPanelCache({ shouldRender = true } = {}) {
   if (view !== "operator") return;
   try {
-    displayPanelCache = await invoke("display_panel");
-    render();
+    const next = await invoke("display_panel");
+    const nextJson = JSON.stringify(next);
+    if (nextJson === lastDisplayPanelJson) return;
+    lastDisplayPanelJson = nextJson;
+    displayPanelCache = next;
+    if (shouldRender && state) render();
   } catch { /* display_panel optional in non-desktop browser harnesses */ }
 }
 
@@ -1390,14 +1407,26 @@ async function start() {
     await listen("engine-state", () => { refreshSnapshot().catch(error => console.error("No se pudo actualizar la vista", error)); });
     if (view === "operator") {
       try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
-      refreshDisplayPanelCache();
-      await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); render(); });
+      await listen("projector-state", (event) => {
+        const nextOpen = Boolean(event.payload);
+        if (projectorOpen !== nextOpen) {
+          projectorOpen = nextOpen;
+          render();
+        }
+      });
     }
     if (view === "operator" || view === "projector") {
       refreshMedia = mountMediaTransport({app, invoke, listen, operator:view === "operator", reportError:console.error});
     }
-    await refreshSnapshot();
-    render();
+    if (view === "operator") {
+      await Promise.all([
+        refreshSnapshot({ shouldRender: false }),
+        refreshDisplayPanelCache({ shouldRender: false }),
+      ]);
+      render();
+    } else {
+      await refreshSnapshot();
+    }
   } catch (error) {
     console.error("Proyecta startup failed", error);
     const detail = typeof error === "string" ? error : error?.message || String(error);
@@ -1460,6 +1489,7 @@ if (view === 'operator') {
     const resizer = event.target.closest?.("[data-resize]");
     if (!resizer || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
     event.preventDefault();
+    event.stopPropagation();
     const step = event.key === "ArrowRight" ? 16 : -16;
     const kind = resizer.dataset.resize;
     if (kind === "sidebar") layoutPrefs.sidebarWidth = Math.min(320, Math.max(150, layoutPrefs.sidebarWidth + step));

@@ -838,14 +838,16 @@ fn open_output(
         let _ = window.destroy();
         return Err("Windows no colocó la salida en el monitor asignado".into());
     }
-    let guard = window.clone();
-    window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Moved(point) if *point != position)
-            || matches!(event, WindowEvent::ScaleFactorChanged { .. })
-        {
-            let _ = guard.hide();
-        }
-    });
+    if label.contains('-') {
+        let guard = window.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Moved(point) if *point != position)
+                || matches!(event, WindowEvent::ScaleFactorChanged { .. })
+            {
+                let _ = guard.hide();
+            }
+        });
+    }
     if !hidden {
         if let Err(error) = window.show() {
             let _ = window.destroy();

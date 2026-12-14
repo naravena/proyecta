@@ -1317,7 +1317,8 @@ async fn toggle_projector(app: AppHandle, close: Option<bool>) -> Result<bool, S
     let close = close.unwrap_or_default() || legacy.is_some();
     let configured = displays::toggle_type(&app, displays::Role::Public, close).await?;
     if let Some(window) = legacy {
-        window.close().map_err(|error| error.to_string())?;
+        let _ = window.hide();
+        window.destroy().map_err(|error| error.to_string())?;
         let _ = app.emit("projector-state", false);
     }
     if let Some(open) = configured {

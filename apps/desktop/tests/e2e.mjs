@@ -40,19 +40,27 @@ async function findFreePort() {
  * Espera la raíz renderizada de cada ventana. Las tres comparten el mismo index.html.
  * @param {import('playwright').Browser} browser
  * @param {'operator' | 'projector' | 'stage'} viewName
+ * @param {() => Promise<string>} [describeFailure]
  */
-async function waitForView(browser, viewName) {
+async function waitForView(browser, viewName, describeFailure) {
   const selector = { operator: '.v0-shell', projector: '.projector-view', stage: '.stage-view' }[viewName];
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     for (const context of browser.contexts()) {
       for (const page of context.pages()) {
-        if (await page.locator(selector).isVisible().catch(() => false)) return page;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        const visible = await Promise.race([
+          page.locator(selector).isVisible().catch(() => false),
+          new Promise((done) => setTimeout(() => done(false), Math.min(1000, remaining))),
+        ]);
+        if (visible) return page;
       }
     }
     await new Promise((done) => setTimeout(done, 150));
   }
-  throw new Error(`No apareció la ventana WebView2 para la vista "${viewName}"`);
+  const extra = describeFailure ? await describeFailure().catch(() => '') : '';
+  throw new Error(`No apareció la ventana WebView2 para la vista "${viewName}"${extra ? ` (${extra})` : ''}`);
 }
 
 /**
@@ -89,7 +97,40 @@ async function launchDesktop(dataDir, wv2Dir, caseName) {
   let browser;
   /** @type {Awaited<ReturnType<typeof startPlaywrightDiagnostics>> | undefined} */
   let finishDiagnostics;
+  /** @type {string[]} */
+  const pageErrors = [];
   let stopped = false;
+
+  /** @param {import('playwright').Page} page */
+  function trackPage(page) {
+    page.on('pageerror', (error) => {
+      if (pageErrors.length < 10) pageErrors.push(error.message);
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && pageErrors.length < 10) pageErrors.push(msg.text());
+    });
+  }
+
+  async function describeFailure() {
+    const pages = browser?.contexts().flatMap((context) => context.pages()) ?? [];
+    const urls = pages.map((page) => page.url()).join(', ') || 'sin páginas';
+    const toasts = [];
+    for (const page of pages) {
+      const text = await Promise.race([
+        page.locator('.toast').allTextContents().catch(() => []),
+        new Promise((done) => setTimeout(() => done([]), 300)),
+      ]);
+      for (const item of text) {
+        if (item.trim()) toasts.push(item.trim());
+      }
+    }
+    return [
+      `pages=[${urls}]`,
+      toasts.length ? `toast=${JSON.stringify(toasts)}` : '',
+      pageErrors.length ? `console=${JSON.stringify(pageErrors)}` : '',
+      stderr.trim() ? `stderr=${JSON.stringify(stderr.trim().slice(-400))}` : '',
+    ].filter(Boolean).join('; ');
+  }
 
   /** @param {boolean} [failed] */
   async function stop(failed = false) {
@@ -97,7 +138,14 @@ async function launchDesktop(dataDir, wv2Dir, caseName) {
     stopped = true;
     await withCleanup(async (defer) => {
       defer(async () => {
-        if (child.exitCode === null && child.signalCode === null && !spawnError) child.kill();
+        if (child.exitCode === null && child.signalCode === null && !spawnError) {
+          if (process.platform === 'win32' && child.pid) {
+            try {
+              execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+            } catch { /* Process may have exited already. */ }
+          }
+          if (child.exitCode === null && child.signalCode === null) child.kill();
+        }
         await Promise.race([
           closed,
           new Promise((_, reject) => {
@@ -107,6 +155,22 @@ async function launchDesktop(dataDir, wv2Dir, caseName) {
       });
       defer(() => browser?.close());
       await finishDiagnostics?.(failed);
+      if (child.exitCode === null && child.signalCode === null && !spawnError && browser) {
+        const mainPage = browser.contexts()[0]?.pages()[0];
+        if (mainPage && !mainPage.isClosed()) {
+          await Promise.race([
+            mainPage.evaluate(() => {
+              const tauri = Reflect.get(window, '__TAURI__');
+              return tauri?.window?.getCurrentWindow?.().close();
+            }).catch(() => undefined),
+            new Promise((done) => setTimeout(done, 1500)),
+          ]);
+          await Promise.race([
+            closed,
+            new Promise((done) => setTimeout(done, 3000)),
+          ]);
+        }
+      }
     });
   }
 
@@ -129,11 +193,16 @@ async function launchDesktop(dataDir, wv2Dir, caseName) {
     if (!browser) {
       throw new Error(`No se pudo conectar por CDP a WebView2: ${stderr.trim()}`, { cause: lastCdpError });
     }
-    const operator = await waitForView(browser, 'operator');
+    const context = browser.contexts()[0];
+    if (context) {
+      for (const page of context.pages()) trackPage(page);
+      context.on('page', trackPage);
+      finishDiagnostics = await startPlaywrightDiagnostics(context, 'desktop-e2e', caseName);
+    }
+    const operator = await waitForView(browser, 'operator', describeFailure);
     await access(join(dataDir, 'songbook.sqlite3'));
-    finishDiagnostics = await startPlaywrightDiagnostics(operator.context(), 'desktop-e2e', caseName);
     operator.on('dialog', (dialog) => dialog.accept());
-    return { browser, operator, stop };
+    return { browser, operator, stop, describeFailure };
   } catch (error) {
     await withCleanup(async (defer) => {
       defer(() => stop(true));
@@ -155,7 +224,7 @@ async function withDesktopCase(caseName, fn) {
     const root = await mkdtemp(join(tmpdir(), 'proyecta-desktop-e2e-'));
     defer(async () => {
       // WebView2 processes may release their profile after the Tauri parent exits.
-      const deadline = Date.now() + 5000;
+      const deadline = Date.now() + 10000;
       for (;;) {
         try {
           await rm(root, { recursive: true, force: true });
@@ -379,7 +448,7 @@ await runSuite(suiteName, smokeOnly ? [{
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ startApp }) => {
         const app = await startApp();
-        const { operator, browser } = app;
+        const { operator, browser, describeFailure } = app;
 
         await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
         await operator.locator('[data-action="new-song"]').click();
@@ -393,7 +462,7 @@ await runSuite(suiteName, smokeOnly ? [{
 
         await operator.locator('.service-card').first().click();
         await operator.locator('.live-card [data-action="toggle-projector"]').click();
-        const projector = await waitForView(browser, 'projector');
+        const projector = await waitForView(browser, 'projector', describeFailure);
 
         await operator.locator('.preview-card [data-action="go-live"]').click();
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
@@ -460,7 +529,7 @@ await runSuite(suiteName, smokeOnly ? [{
           .waitFor();
 
         await operator.locator('.live-card [data-action="toggle-projector"]').click();
-        const reopened = await waitForView(browser, 'projector');
+        const reopened = await waitForView(browser, 'projector', describeFailure);
         await reopened.locator('.projector-content', { hasText: 'Diapo uno' }).waitFor();
         await operator.bringToFront();
         await operator.locator('[data-action="edit-service-metadata"]').click();
@@ -481,7 +550,7 @@ await runSuite(suiteName, smokeOnly ? [{
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ startApp }) => {
         const app = await startApp();
-        const { operator, browser } = app;
+        const { operator, browser, describeFailure } = app;
 
         await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
         await operator.locator('[data-action="new-song"]').click();
@@ -503,10 +572,10 @@ await runSuite(suiteName, smokeOnly ? [{
         await operator.locator('.preview-card [data-action="go-live"]').click();
 
         await operator.locator('.live-card [data-action="toggle-projector"]').click();
-        const projector = await waitForView(browser, 'projector');
+        const projector = await waitForView(browser, 'projector', describeFailure);
 
         await operator.locator('.live-card [data-action="open-stage"]').click();
-        const stage = await waitForView(browser, 'stage');
+        const stage = await waitForView(browser, 'stage', describeFailure);
         await projector.evaluate(async () => {
           const tauri = Reflect.get(window, "__TAURI__");
           /** @type {unknown[]} */
@@ -688,7 +757,8 @@ await runSuite(suiteName, smokeOnly ? [{
     name: 'Perfiles: proteger una bóveda con Windows, bloquear y volver a abrir',
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ dataDir, startApp }) => {
-        const { operator } = await startApp();
+        const firstRun = await startApp();
+        const { operator } = firstRun;
         await operator.locator('[data-action="shared-library"]').click();
         const ws = operator.locator('.shared-workspace');
         await ws.getByRole('button', {name:'Proteger con mi cuenta de Windows'}).click();
@@ -699,6 +769,7 @@ await runSuite(suiteName, smokeOnly ? [{
         await ws.locator('[data-shared="close"]').click();
         await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
         await operator.locator('.song-list').waitFor();
+        await firstRun.stop();
         const restarted = (await startApp()).operator;
         await restarted.locator('[data-action="shared-library"]').click();
         const reopened = restarted.locator('.shared-workspace');
