@@ -249,6 +249,26 @@ function seedBible(dataDir) {
   } finally { db.close(); }
 }
 
+const clipId = 'a4d3bab7-42cb-4e15-88f9-3c9860dcab81';
+
+/** @param {string} dataDir */
+async function seedMedia(dataDir, withFailures = false) {
+  const mediaDir = join(dataDir, 'media');
+  const mediaPath = join(mediaDir, 'blue-tone.mp4');
+  await mkdir(mediaDir, { recursive: true });
+  await copyFile(join(testsDir, 'fixtures', 'blue-tone.mp4'), mediaPath);
+  const entry = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ path) =>
+    ({ id, kind: 'video', title, mediaPath: path, slides: [{ id, body: title }] });
+  const service = [entry(clipId, 'Clip sintético', mediaPath)];
+  if (withFailures) {
+    const unreadable = join(mediaDir, 'unreadable.mp4');
+    await writeFile(unreadable, 'Not a video');
+    service.push(entry('215c9afd-abd0-41bd-a176-f44d4ed88b06', 'Clip incompatible', unreadable));
+    service.push(entry('27fc0a68-f8bd-4616-b123-40ef2f508110', 'Clip ausente', join(mediaDir, 'missing.mp4')));
+  }
+  await writeFile(join(dataDir, 'library.json'), JSON.stringify({ service, preview: { entryId: clipId, slideIndex: 0 } }));
+}
+
 const smokeOnly = process.argv.includes('--cdp-smoke');
 const checkPhysicalOutput = process.argv.includes('--physical-output');
 const suiteName = smokeOnly ? 'Proyecta Desktop CDP smoke'
@@ -265,7 +285,8 @@ await runSuite(suiteName, smokeOnly ? [{
   }),
 }] : checkPhysicalOutput ? [{
   name: 'Pantallas: abrir una salida asignada, respetar negro y cubrir su viewport',
-  fn: (caseName) => withDesktopCase(caseName, async ({ startApp }) => {
+  fn: (caseName) => withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+    await seedMedia(dataDir);
     const { operator, browser } = await startApp();
     const context = browser.contexts()[0];
     const panel = await desktopInvoke(operator, 'display_panel');
@@ -306,6 +327,28 @@ await runSuite(suiteName, smokeOnly ? [{
     await operator.keyboard.press('Escape');
     await closed;
     await operator.locator('.live-card [data-action="toggle-projector"]', { hasText: 'Abrir' }).waitFor();
+
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'assign', id: target.id, role: null } });
+    await desktopInvoke(operator, 'toggle_projector');
+    const legacy = await waitForView(browser, 'projector');
+    await desktopInvoke(operator, 'change_displays', { request: { action: 'assign', id: target.id, role: 'public' } });
+    await desktopInvoke(operator, 'select_preview', { id: clipId, slideIndex: 0 });
+    const openedAgain = context.waitForEvent('page', { timeout: 5000 });
+    await desktopInvoke(operator, 'go_live');
+    const configured = await openedAgain;
+    const controls = operator.locator('[data-media-controls]');
+    await controls.locator('[data-media-command="pause"]').click();
+    await controls.locator('[data-media-control="volume"]').fill('0');
+    await controls.locator('[data-media-command="play"]').click();
+    await controls.locator('[data-media-control="seek"]').fill('0.8');
+    await controls.locator('[data-media-command="pause"]').click();
+    for (const [page, muted] of /** @type {const} */ ([[legacy, false], [configured, true]])) {
+      await page.waitForFunction(expectedMuted => {
+        const video = document.querySelector('video');
+        return video && video.muted === expectedMuted && video.paused
+          && video.currentTime >= 0.65 && video.currentTime < 1.6;
+      }, muted, { timeout: 5000 });
+    }
   }),
 }] : [
   {
@@ -592,15 +635,7 @@ await runSuite(suiteName, smokeOnly ? [{
     name: 'Multimedia: cargar un MP4 sintético en WebView2 sin sustituir el servicio',
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ dataDir, startApp }) => {
-        const mediaDir = join(dataDir, 'media');
-        const mediaPath = join(mediaDir, 'blue-tone.mp4');
-        await mkdir(mediaDir, { recursive: true });
-        await copyFile(join(testsDir, 'fixtures', 'blue-tone.mp4'), mediaPath);
-        const id = 'a4d3bab7-42cb-4e15-88f9-3c9860dcab81';
-        await writeFile(join(dataDir, 'library.json'), JSON.stringify({
-          service: [{ id, kind: 'video', title: 'Clip sintético', mediaPath, slides: [{ id, body: 'Clip sintético' }] }],
-          preview: { entryId: id, slideIndex: 0 },
-        }));
+        await seedMedia(dataDir, true);
         const { operator, browser } = await startApp();
         await operator.waitForFunction(() => {
           const preview = document.querySelector('.preview-card video');
@@ -619,17 +654,30 @@ await runSuite(suiteName, smokeOnly ? [{
           return { error: node.error?.message, width: node.videoWidth, height: node.videoHeight };
         });
         assert.deepEqual(playback, { error: undefined, width: 64, height: 48 });
-        await video.evaluate(node => {
-          if (!(node instanceof HTMLVideoElement)) throw new Error('Expected local video');
-          node.muted = true;
-          node.pause();
-          node.currentTime = 1;
-          return node.play();
+        await assert.rejects(() => desktopInvoke(projector, 'control_media', {entry:clipId, action:{action:'stop'}}));
+        const controls = operator.locator('[data-media-controls]');
+        await controls.locator('[data-media-command="pause"]').click();
+        await projector.waitForFunction(() => document.querySelector('video')?.paused);
+        await controls.locator('[data-media-command="stop"]').click();
+        await projector.waitForFunction(() => (document.querySelector('video')?.currentTime ?? 1) < .1);
+        await controls.locator('[data-media-control="volume"]').fill('0');
+        await controls.locator('[data-media-control="fit"]').selectOption('cover');
+        await controls.locator('[data-media-command="play"]').click();
+        await projector.waitForFunction(() => {
+          const video = document.querySelector('video');
+          return video && !video.paused && video.volume === 0 && getComputedStyle(video).objectFit === 'cover';
         });
+        await controls.locator('[data-media-control="seek"]').fill('1');
         await projector.waitForFunction(() => document.querySelector('video')?.ended);
+        await controls.locator('[data-media-status]', {hasText: 'Finalizado'}).waitFor();
         const snapshot = await desktopInvoke(operator, 'get_snapshot');
-        assert.equal(snapshot.service[0].id, id);
-        assert.equal(snapshot.live.entryId, id);
+        assert.equal(snapshot.service[0].id, clipId);
+        assert.equal(snapshot.live.entryId, clipId);
+        await operator.locator('.service-card', {hasText: 'Clip incompatible'}).click();
+        await operator.locator('.preview-card .media-error', {hasText: 'No se pudo reproducir'}).waitFor();
+        await operator.locator('.service-card', {hasText: 'Clip ausente'}).click();
+        await operator.locator('.preview-card [role="status"]', {hasText: 'No se encuentra el archivo'}).waitFor();
+        assert.equal((await desktopInvoke(operator, 'get_snapshot')).live.entryId, clipId);
       }),
   },
   {

@@ -103,8 +103,9 @@ Característica: Proyección
     # Entorno: Windows interactivo o CI con integridad Medium; CDP, WebView2 y MP4 sintético (H.264/AAC)
     # Prueba: apps/desktop/tests/e2e.mjs :: Multimedia: cargar un MP4 sintético en WebView2 sin sustituir el servicio
     Dado un vídeo local de 64 por 48 píxeles en un servicio aislado
-    Cuando se carga en vista previa, se proyecta, se busca a la mitad y se deja terminar
+    Cuando se carga en vista previa, se proyecta, se pausa, se detiene, se ajustan volumen y encuadre, se busca y se deja terminar
     Entonces la vista previa empieza silenciada, WebView2 decodifica el archivo y se conserva la posición del servicio
+    Y los medios incompatibles o ausentes tienen un mensaje sin modificar el directo
 
   @QA-PRO-014 @P0 @componente @automatizada
   Escenario: Armar solo salidas públicas habilitadas e inequívocas
@@ -121,3 +122,12 @@ Característica: Proyección
     Dado un monitor secundario inequívoco asignado como salida pública
     Cuando se proyecta con apertura automática desactivada y luego activada, mientras el negro está activo
     Entonces solo se abre cuando la preferencia lo permite, respeta negro, cubre su viewport y Escape cierra la salida
+    Y dos salidas públicas siguen la misma búsqueda temporal y solo la principal habilita audio
+
+  @QA-PRO-016 @P0 @componente @automatizada
+  Escenario: Ignorar eventos anteriores a cambios de transporte multimedia
+    # Entorno: Rust del adaptador Desktop; transporte en memoria, sin reproductor externo
+    # Prueba: apps/desktop/src-tauri/src/media.rs :: stopped_and_seeked_transport_ignores_stale_player_reports
+    Dado un vídeo con duración conocida en reproducción
+    Cuando se busca otra posición y llega un evento atrasado antes de pausar y detener
+    Entonces el evento no sustituye la posición nueva y detener vuelve al origen sin perder la duración

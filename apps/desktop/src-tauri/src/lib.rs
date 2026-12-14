@@ -10,6 +10,7 @@ mod capture;
 mod display_identity;
 mod displays;
 mod lan;
+mod media;
 mod persistence;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
@@ -31,6 +32,7 @@ struct AppStore {
     assets_dir: PathBuf,
     bible_path: PathBuf,
     reading: Mutex<Option<BibleReading>>,
+    media: Mutex<media::Transport>,
     lan_server: Mutex<Option<lan::LanServer>>,
     collaboration: Mutex<proyecta_songbook_store::collaboration::Collaboration>,
     last_shared_songs: Mutex<Vec<lumenstage_core::Song>>,
@@ -1516,6 +1518,7 @@ pub fn run() {
                 assets_dir,
                 bible_path: data_dir.join("bible.sqlite3"),
                 reading: Mutex::new(None),
+                media: Mutex::default(),
                 lan_server: Mutex::new(None),
                 collaboration: Mutex::new(
                     proyecta_songbook_store::collaboration::Collaboration::new(data_dir.clone()),
@@ -1547,6 +1550,9 @@ pub fn run() {
                 radar_rescue,
                 close_output,
                 get_output_frame,
+                media::media_status,
+                media::control_media,
+                media::report_media,
                 get_installed_fonts,
                 split_lyrics,
                 save_song,
@@ -1598,7 +1604,7 @@ pub fn run() {
                             command,
                             "get_snapshot" | "get_output_frame" | "close_output"
                         ))
-                    || (public && command == "step_live")
+                    || (public && matches!(command, "step_live" | "media_status" | "report_media"))
                     || (label == "radar"
                         && matches!(
                             command,

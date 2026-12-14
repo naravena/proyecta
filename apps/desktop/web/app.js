@@ -1,6 +1,7 @@
 import {actBible, changeBible, loadBible, navigateBible, paintBibleSelection, pickVerse, renderBiblePane} from './bible.js';
 import { openCollaboration } from './collaboration.js';
 import { mountDisplays } from './displays.js';
+import { mediaControlsMarkup, mountMediaTransport } from './media.js';
 const tauri = window.__TAURI__;
 const invoke = tauri?.core?.invoke;
 const convertFileSrc = tauri?.core?.convertFileSrc;
@@ -9,6 +10,7 @@ const windowLabel = tauri?.window?.getCurrentWindow?.().label;
 const view = windowLabel?.startsWith("projector") ? "projector" : windowLabel?.startsWith("stage") ? "stage" : (document.body.dataset.view || "operator");
 let outputProfile = null;
 let outputBlack = false;
+let refreshMedia;
 let state = null;
 let workspace = "service";
 let search = "";
@@ -177,7 +179,7 @@ function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
   const order = (layoutEditing ? panelOrderDraft : panelOrder).filter((id) => (layoutEditing ? panelVisibilityDraft : panelVisibility)[id]);
   const liveBody = state.blankMode === "black" ? "Pantalla negra" : liveSlide ? imageMarkup(liveSlide.imagePath, "rail-image") + esc(liveSlide.body) : "La salida está en espera";
   return '<aside class="right-rail v0-live-rail" aria-label="Estado y vistas de proyección">' +
-    '<section class="v0-card live-card"><div class="v0-card-head"><div><span class="v0-eyebrow"><i class="v0-live-dot ' + status.state + '"></i> ' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Proyección en espera") + '</strong></div><button class="small-btn" data-action="toggle-projector" aria-label="' + (projectorOpen ? "Cerrar" : "Abrir") + ' proyección">' + (projectorOpen ? "Cerrar" : "Abrir") + '</button></div><div class="v0-canvas is-live-canvas ' + (state.blankMode === "black" ? "is-black" : "") + '">' + liveBody + '</div><div class="v0-card-foot"><span>' + (liveEntry ? esc(liveEntry.title) : "Sin diapositiva en directo") + '</span><button class="text-button" data-action="open-stage">Vista de escenario</button></div></section>' +
+    '<section class="v0-card live-card"><div class="v0-card-head"><div><span class="v0-eyebrow"><i class="v0-live-dot ' + status.state + '"></i> ' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Proyección en espera") + '</strong></div><button class="small-btn" data-action="toggle-projector" aria-label="' + (projectorOpen ? "Cerrar" : "Abrir") + ' proyección">' + (projectorOpen ? "Cerrar" : "Abrir") + '</button></div><div class="v0-canvas is-live-canvas ' + (state.blankMode === "black" ? "is-black" : "") + '">' + liveBody + '</div>' + (['audio', 'video'].includes(liveEntry?.kind) && !liveEntry.mediaMissing ? mediaControlsMarkup : '') + '<div class="v0-card-foot"><span>' + (liveEntry ? esc(liveEntry.title) : "Sin diapositiva en directo") + '</span><button class="text-button" data-action="open-stage">Vista de escenario</button></div></section>' +
     order.map((id) => blocks[id]).join("") +
     '<section class="v0-card stage-peek"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA DE ESCENARIO</span><strong>' + (liveEntry ? "AHORA · " + esc(liveEntry.title) : "Esperando proyección") + '</strong></div><button class="text-button" data-action="open-stage">Abrir</button></div><div class="v0-stage-next"><span>SIGUIENTE</span><strong>' + (next ? esc(next.title) : "Fin del servicio") + '</strong><small>' + (next ? esc(next.body) : "") + '</small></div></section>' +
     '<div class="v0-panel-tools">' + panelEditTools() + '</div></aside>';
@@ -242,7 +244,7 @@ function mediaMarkup(entry, className, preview = false) {
   if (format !== "audio" && format !== "video") return "";
   const source = entry.mediaMissing ? "" : safeImageUrl(entry.mediaPath);
   if (!source) return '<span role="status">No se encuentra el archivo de audio o vídeo.</span>';
-  return `<${format} class="${className}" data-local-media src="${esc(source)}" aria-label="${esc(entry.title)}" controls preload="metadata" playsinline ${preview ? "muted" : "autoplay"}></${format}>
+  return `<${format} class="${className}" data-local-media="${esc(entry.id)}" src="${esc(source)}" aria-label="${esc(entry.title)}" preload="metadata" playsinline muted ${preview ? "controls" : ""}></${format}>
     <span class="media-error" role="status" hidden></span>`;
 }
 
@@ -285,10 +287,12 @@ function render() {
   else if (view === "stage") renderStage();
   else renderOperator();
 
+  void refreshMedia?.();
   const nextMedia = app.querySelector("[data-local-media]");
   if (!nextMedia) return;
   const error = nextMedia.nextElementSibling;
-  const media = previousMedia?.src === nextMedia.src ? previousMedia : nextMedia;
+  const media = previousMedia?.src === nextMedia.src
+    && previousMedia.dataset.localMedia === nextMedia.dataset.localMedia ? previousMedia : nextMedia;
   if (media === previousMedia) nextMedia.replaceWith(media);
   const showError = () => {
     error.hidden = false;
@@ -845,7 +849,7 @@ window.addEventListener("keydown", async (event) => {
     document.querySelector("#song-search")?.focus();
     return;
   }
-  if (event.ctrlKey || event.metaKey || event.target.closest("audio, video")) return;
+  if (event.ctrlKey || event.metaKey || event.target.closest("audio, video, [data-media-controls]")) return;
   if (view === "operator" && layoutEditing) return;
   if (view === "operator" && (overlay.firstElementChild || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName))) return;
   if (["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: 1 }); }
@@ -873,6 +877,9 @@ async function start() {
     if (view === "operator") {
       try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }
       await listen("projector-state", (event) => { projectorOpen = Boolean(event.payload); render(); });
+    }
+    if (view === "operator" || view === "projector") {
+      refreshMedia = mountMediaTransport({app, invoke, listen, operator:view === "operator", reportError:console.error});
     }
     await refreshSnapshot();
     render();
