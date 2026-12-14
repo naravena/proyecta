@@ -460,7 +460,7 @@ await runSuite(suiteName, smokeOnly ? [{
           .locator('[data-action="add-song"]')
           .click();
 
-        await operator.locator('.service-card').first().click();
+        await operator.locator('.service-card').first().locator('.service-title').click();
         await operator.locator('.live-card [data-action="toggle-projector"]').click();
         const projector = await waitForView(browser, 'projector', describeFailure);
 
@@ -568,7 +568,7 @@ await runSuite(suiteName, smokeOnly ? [{
         await operator.locator('#save-notes').waitFor({ state: 'hidden' });
         assert.equal((await desktopInvoke(operator, 'get_snapshot')).service[0].notes, 'Nota secreta de ensayo');
 
-        await operator.locator('.service-card').first().click();
+        await operator.locator('.service-card').first().locator('.service-title').click();
         await operator.locator('.preview-card [data-action="go-live"]').click();
 
         await operator.locator('.live-card [data-action="toggle-projector"]').click();
@@ -709,13 +709,13 @@ await runSuite(suiteName, smokeOnly ? [{
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ dataDir, startApp }) => {
         await seedMedia(dataDir, true);
-        const { operator, browser } = await startApp();
+        const { operator, browser, describeFailure } = await startApp();
         await operator.waitForFunction(() => {
           const preview = document.querySelector('.preview-card video');
           return preview instanceof HTMLVideoElement && preview.videoWidth === 64 && preview.muted && preview.paused;
         });
         await operator.locator('.live-card [data-action="toggle-projector"]').click();
-        const projector = await waitForView(browser, 'projector');
+        const projector = await waitForView(browser, 'projector', describeFailure);
         await operator.locator('.preview-card [data-action="go-live"]').click();
         await projector.waitForFunction(() => {
           const video = document.querySelector('video');
@@ -746,9 +746,9 @@ await runSuite(suiteName, smokeOnly ? [{
         const snap = await desktopInvoke(operator, 'get_snapshot');
         assert.equal(snap.service[0].id, clipId);
         assert.equal(snap.live.entryId, clipId);
-        await operator.locator('.service-card', {hasText: 'Clip incompatible'}).click();
+        await operator.locator('.service-card', {hasText: 'Clip incompatible'}).locator('.service-title').click();
         await operator.locator('.preview-card .media-error', {hasText: 'No se pudo reproducir'}).waitFor();
-        await operator.locator('.service-card', {hasText: 'Clip ausente'}).click();
+        await operator.locator('.service-card', {hasText: 'Clip ausente'}).locator('.service-title').click();
         await operator.locator('.preview-card [role="status"]', {hasText: 'No se encuentra el archivo'}).waitFor();
         assert.equal((await desktopInvoke(operator, 'get_snapshot')).live.entryId, clipId);
       }),
