@@ -30,3 +30,6 @@ __pycache__/
 /supabase/.temp/
 /supabase/functions/proyecta/api.generated.js
 /test-results/
+
+/apps/desktop/src-tauri/gen/schemas/desktop-schema.json
+/apps/desktop/src-tauri/gen/schemas/windows-schema.json
