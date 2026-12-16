@@ -1,9 +1,11 @@
 import { state } from './state.js';
 import { icon } from './components.js';
+import { hasTauri } from './commands.js';
 
 export const destinations = [
   { id: 'library', icon: 'music', label: 'Canciones' },
   { id: 'setlists', icon: 'list', label: 'Repertorios' },
+  ...(!hasTauri ? [{ id: 'live', icon: 'music', label: 'Control' }, { id: 'viewer', icon: 'music', label: 'Visor' }] : []),
   { id: 'connect', icon: 'link', label: 'Conectar' },
 ];
 

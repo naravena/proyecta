@@ -11,6 +11,7 @@ import { setlistEditorMarkup, addToSetlistMarkup, newOccurrence, moveOccurrence 
 import { readerMarkup } from './reader.js';
 import { songById, songList, songActionsMarkup } from './catalog.js';
 import { songEditorMarkup, songDraft, validateSongForm } from './song-form.js';
+import * as lan from './lan-web.js';
 import { importPanel, exportPanel, saveExport, importSelectedFile } from './song-files.js';
 const root = document.querySelector('#app');
 const modal = document.querySelector('#modal');
@@ -74,6 +75,26 @@ async function addToSetlist(context) {
   showDialog(addToSetlistMarkup(), 'add-to-setlist');
 }
 const actions = {
+  async 'connect-lan'() {
+    const input = document.querySelector('#lan-url');
+    const url = input.value.trim();
+    input.value = '';
+    try {
+      const result = await lan.connect(url);
+      state.lanSession = result.session;
+      state.remote = { snapshot: result.snapshot, error: '', connectionState: 'connected' };
+      state.viewer = { snapshot: result.snapshot, error: '', output: 'projector', clean: false };
+      state.connection.lanError = '';
+      navigate(result.session.role === 'remote' ? 'live' : 'viewer', render);
+    } catch { state.connection.lanError = 'No se pudo conectar. Comprueba el enlace, la red y los permisos del navegador.'; render(); }
+  },
+  'disconnect-lan'() { lan.disconnect(); state.lanSession = null; state.remote.snapshot = null; state.viewer.snapshot = null; navigate('connect', render); },
+  'remote-next': () => sendLan({ type: 'step_live', delta: 1 }),
+  'remote-prev': () => sendLan({ type: 'step_live', delta: -1 }),
+  'remote-toggle-blank': () => sendLan({ type: 'set_blank', blank: state.remote.snapshot?.blankMode !== 'black' }),
+  'remote-go-live': () => sendLan({ type: 'go_live' }),
+  'remote-clear-alert': () => sendLan({ type: 'clear_alert' }),
+  'viewer-clean'() { state.viewer.clean = !state.viewer.clean; render(); },
   'shared-library': async () => { await openCollaboration(invoke, null, async () => { state.library = await invoke('get_mobile_library'); render(); }); },
   theme() { state.dark = !state.dark; preference.set('ensayo-dark', state.dark); render(); },
   async 'cloud-sync'() { await syncCloud(true); },
@@ -120,6 +141,35 @@ const actions = {
   'previous-song': () => moveSong(-1), 'next-song': () => moveSong(1),
   download: () => downloadSongs(render),
 };
+async function sendLan(command) {
+  if (sendingLan) return;
+  sendingLan = true;
+  lanRevision++;
+  const session = state.lanSession;
+  try { const snap = await lan.action(command); if (state.lanSession === session) { state.remote.snapshot = snap; state.viewer.snapshot = snap; render(); } }
+  catch { if (state.lanSession === session) notify('No se pudo enviar la orden. No se volverá a enviar automáticamente.'); }
+  finally { lanRevision++; sendingLan = false; }
+}
+let pollingLan = false;
+let sendingLan = false;
+let lanRevision = 0;
+async function pollLan() {
+  if (pollingLan || sendingLan || !state.lanSession || document.hidden || !['live', 'viewer'].includes(state.tab)) return;
+  const session = state.lanSession;
+  const revision = lanRevision;
+  pollingLan = true;
+  try {
+    const snap = await lan.refresh();
+    if (state.lanSession !== session || revision !== lanRevision) return;
+    const changed = state.viewer.snapshot?.version !== snap.version;
+    state.viewer.snapshot = snap; state.remote.snapshot = snap;
+    state.remote.connectionState = 'connected';
+    const status = document.querySelector('[data-lan-status]'); if (status) status.textContent = 'Conectado';
+    if (changed && !document.activeElement?.closest('#remote-alert-form')) render();
+  } catch {
+    if (state.lanSession === session) { state.remote.connectionState = 'reconnecting'; const status = document.querySelector('[data-lan-status]'); if (status) status.textContent = 'Conexión interrumpida · contenido posiblemente desactualizado'; }
+  } finally { pollingLan = false; }
+}
 function moveSong(delta) { const setlist=state.library.setlists.find(item=>item.id===state.reader.setlistId); const index=setlist?.entries.findIndex(entry=>entry.id===state.reader.entryId); const entry=setlist?.entries[index+delta]; if (entry) { state.reader={id:entry.songId,semitones:entry.semitones,setlistId:setlist.id,entryId:entry.id}; window.scrollTo(0,0); render(); } }
 document.addEventListener('click', async event => {
   const target=event.target.closest('button'); if (!target || target.disabled || state.busy || state.pendingAction || state.submitting || state.filePending) return;
@@ -128,6 +178,7 @@ document.addEventListener('click', async event => {
     if (target.dataset.reviewConflict) { if (!state.syncing) reviewConflict(target.dataset.reviewConflict); return; }
     if (target.dataset.action && actions[target.dataset.action]) { target.disabled=true; try { await actions[target.dataset.action](); } finally { target.disabled=false; } }
     else if (target.dataset.tab) navigate(target.dataset.tab, render);
+    else if (target.dataset.viewerOutput) { state.viewer.output = target.dataset.viewerOutput; render(); }
     else if (target.dataset.songMenu) {
       state.selectedSongId = target.dataset.songMenu;
       showDialog(songActionsMarkup(state.selectedSongId), 'song-actions');
@@ -160,6 +211,13 @@ document.addEventListener('input',event=>{ if(event.target.id==='search') { stat
 document.addEventListener('change',event=>{ if (event.target.id === 'import-file') importSelectedFile(event.target.files[0], { mutate, render, savedMessage }); if(event.target.id==='add-to-set' && event.target.value) { captureSetlist(); state.editingSetlist.entries.push(newOccurrence(event.target.value)); drawSetlistEditor(); } });
 document.addEventListener('submit',async event=>{
   const formId = event.target.getAttribute('id');
+  if (formId === 'remote-alert-form') {
+    event.preventDefault();
+    const text = event.target.elements.text.value.trim();
+    const destination = event.target.elements.destination.value;
+    if (text && ['projector', 'stage', 'both'].includes(destination)) await sendLan({ type: 'send_alert', text, destination });
+    return;
+  }
   if (!['song-form','setlist-form','cloud-form','add-to-setlist-form'].includes(formId)) return;
   event.preventDefault(); if(state.busy || state.submitting) return;
   const submit=event.target.querySelector('[type=submit]'); if (!submit) return;
@@ -270,6 +328,7 @@ export function start() {
   setInterval(() => {
     if (!document.hidden && !modal.open && !state.reader && state.cloudStatus.configured) syncCloud(false, true);
   }, 30000);
+  setInterval(pollLan, 2000);
 }
 
 const sharedSignal=request=>invoke('shared_action',{request}).catch(()=>{});
