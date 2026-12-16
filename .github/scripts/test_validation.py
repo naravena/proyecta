@@ -9,6 +9,7 @@ from scope import classify, select
 class Validation(unittest.TestCase):
     def test_web_production_deploy_requires_validated_main_push(self):
         workflow = Path('.github/workflows/web.yml').read_text(encoding='utf-8')
+        self.assertIn('environment: website-production', workflow)
         self.assertIn('needs: [scope, web]', workflow)
         self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", workflow)
         self.assertIn("needs.scope.outputs.web == 'true'", workflow)

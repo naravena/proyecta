@@ -1,6 +1,6 @@
 # Estado
 
-- Publicación automática Ensayo web preparada en Actions tras validación web de push a main, con build validado como artefacto. Pendiente configurar/verificar el entorno `ensayo-production` y sus credenciales en GitHub y comprobar un despliegue real; no se ha publicado con este flujo.
+- Publicación automática Ensayo web: se reutiliza el entorno `website-production`, donde existe el token. Pendiente verificar la variable de cuenta, los permisos del token y el despliegue real.
 
 - Ensayo web: alineada la presentación de Conectar y el aviso PWA con el tema; pruebas nuevas primero en rojo y después en verde. Build web local, PWA Chromium/WebKit 6/6, UI con Rust/SQLite 7/7 y tipos correctos. Pendiente aceptación física iPhone/Android y comparación visual; LAN directa y cambios de transporte no implementados. Próximo paso: revisión en CI y dispositivos.
 
