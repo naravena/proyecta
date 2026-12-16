@@ -55,6 +55,14 @@ jobs:
       - run: bun run test:pwa
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
+      - name: Upload validated web build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ensayo-web-validated
+          path: apps/ensayo/web/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -76,3 +84,21 @@ jobs:
             SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+  deploy:
+    needs: [scope, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.scope.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    environment: ensayo-production
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ensayo-web-validated
+          path: web
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Publish validated build to Cloudflare Pages
+        run: bunx wrangler@4.172.1 pages deploy web --project-name=proyecta-ensayo --branch=main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

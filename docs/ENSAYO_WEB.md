@@ -11,6 +11,10 @@ Reutiliza `apps/ensayo/web` y `apps/shared-web`; no frontend alternativo ni bund
 - `cargo build -p proyecta-ensayo-web --example music_bridge --locked`; `bun apps/ensayo/tests/wasm.mjs` comprueba paridad nativa/WASM.
 - `bunx playwright install chromium webkit`; `bun apps/ensayo/tests/web.mjs` valida UI, almacenamiento, offline, actualización SW y transporte sintético. No prueba Safari físico ni staging.
 
+## Publicación automática
+
+Un push a `main` que seleccione la validación web compila y prueba la PWA; solo si el job termina correctamente, el job `deploy` publica ese mismo build en el proyecto Cloudflare Pages `proyecta-ensayo`. Pull requests y ejecuciones manuales no publican. En GitHub Actions, configurar el entorno `ensayo-production` con el secreto `CLOUDFLARE_API_TOKEN` (permiso de edición de Cloudflare Pages para la cuenta/proyecto) y la variable `CLOUDFLARE_ACCOUNT_ID`. Sin ellos el despliegue falla, no se considera publicado. La publicación modifica producción; no modifica la API ni los datos. Para recuperar una versión anterior, usar rollback de Cloudflare Pages y revisar el siguiente push, que podría volver a publicar `main`.
+
 ## Instalar y actualizar
 
 Servir sobre HTTPS con MIME `application/wasm` y `text/javascript`; localhost se admite en desarrollo. La API debe autorizar exactamente el origen web mediante CORS existente, sin comodines ni credenciales ambientales. No se cambia configuración de producción aquí.
