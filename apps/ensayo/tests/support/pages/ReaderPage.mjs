@@ -39,6 +39,7 @@ export class ReaderPage {
 
   async saveKeyInSetlist() {
     await this.page.getByRole('button', { name: 'Guardar tono en este repertorio' }).click();
+    await this.page.getByText('Tono guardado solo en este repertorio.').waitFor();
   }
 
   async toggleChords() {
