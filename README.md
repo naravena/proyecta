@@ -1,63 +1,67 @@
 # Proyecta
 
-Software de proyección para reuniones e iglesias, desarrollado en Rust y pensado primero para Windows. Funciona sin conexión a Internet. Es un prototipo inicial inspirado en los flujos de trabajo de OpenLP que seleccionamos para el MVP; todavía no sustituye a OpenLP.
+Herramientas para preparar música y proyectar reuniones e iglesias: **Proyecta para Windows** para operar y proyectar, y **Proyecta Ensayo** para preparar canciones y repertorios en Android o en la web. La biblioteca local, la proyección y el control LAN pueden funcionar sin Internet; las funciones compartidas necesitan una API configurada y conexión para sincronizar.
 
-## Funciones implementadas en el prototipo
+## Proyecta para Windows
 
-- Biblioteca local de canciones: crear, editar, borrar y buscar por título, autor o letra; acordes editables.
-- División automática de letras en diapositivas por párrafo en blanco y edición/reordenación manual.
-- Servicios con nombre y fecha; añadir, repetir, ordenar y quitar canciones o textos; guardar y abrir archivos `.lumen`.
-- Proyección independiente de la vista previa, navegación con teclado, pantalla negra y ventanas para proyección y escenario.
-- Panel lateral personalizable: reordena vista en vivo, controles, vista previa y avisos; el diseño queda guardado en este PC. Un solo botón abre o cierra la proyección.
-- Temas editables para color de fondo/texto, tipografía, tamaño y alineación.
-- Importación de imágenes PNG, JPEG, WebP y GIF de hasta 8 MB, como elemento o fondo. Los archivos `.lumen` incluyen las imágenes del servicio para poder trasladarlo a otro equipo.
-- Importación de módulos bíblicos JSON locales y selección de versículos. Consulta [docs/BIBLE-MODULE.md](docs/BIBLE-MODULE.md) para el formato.
-- Control remoto y vista de escenario desde el navegador en la red local; no requieren Internet. Las notas privadas y los archivos de imagen no se transmiten al control remoto.
-- Historial e informe local de canciones enviadas al directo.
-- Reproducción de archivos locales de audio y vídeo. El servicio conserva la ruta del medio y avisa si el archivo falta en otro equipo.
+### Canciones y servicios
 
-El control LAN ya está incluido, pero su comportamiento debe validarse manualmente en la red y en los dispositivos que vayas a usar. También tienes que probar las funciones nuevas de temas, imágenes, módulos bíblicos y servicios en Windows. Consulta los [criterios de aceptación del MVP](docs/MVP-ACCEPTANCE.md).
+- Crea, edita, busca y organiza canciones con letras y acordes. Divide letras en diapositivas automáticamente o edita y reordena las diapositivas.
+- Prepara servicios con nombre y fecha: añade canciones, textos, pasajes bíblicos y medios, cambia el orden y repite elementos. Guarda y abre servicios `.lumen`.
+- Consulta el historial local de canciones enviadas al directo. Importa módulos bíblicos JSON y busca por libro, capítulo y versículo; consulta el [formato de módulos](docs/BIBLE-MODULE.md).
+- Accede a la biblioteca local sin iniciar sesión. Con una conexión compartida configurada, consulta el cancionero y los repertorios publicados de tu equipo.
 
-## Funciones pendientes
+### Proyección y directo
 
-Aún faltan la validación manual en el PC de las nuevas funciones, formatos bíblicos adicionales, selección de varias salidas/monitores, informes con filtros y exportación, programación del equipo, macros, MIDI/OSC e integraciones autorizadas de catálogos. La [hoja de ruta](docs/ROADMAP.md) contiene el alcance completo acordado.
+- Prepara una diapositiva en vista previa sin alterar el directo; envíala a proyección cuando corresponda. Navega con botones o teclado y activa la pantalla negra.
+- Personaliza temas: fondo, texto, fuente, tamaño y alineación. Añade imágenes como contenido o fondo; los archivos `.lumen` incluyen las imágenes del servicio.
+- Reproduce audio y vídeo locales con controles de reproducción, posición y volumen. Los medios se referencian por ruta y deben estar disponibles en el otro equipo.
+- Configura pantallas y perfiles de salida, consulta la topología y usa la monitorización local. La vista de escenario puede mostrar notas y avisos privados que no se envían a la salida pública.
+- Personaliza los paneles del operador y envía avisos a proyección o escenario.
 
-## Descargar para Windows
+### Control en red local
 
-Las versiones autorizadas estarán en [Releases](https://github.com/naravena/proyecta/releases).
-El workflow manual Windows prepara candidatos EXE/MSI y checksums en Actions;
-crear un tag no publica automáticamente. El EXE es instalador, no portable.
-Seguir [distribución controlada](docs/DISTRIBUTION.md) antes de entregar o publicar.
+- Abre el mando y la vista de escenario desde otro dispositivo mediante enlace o código QR en la misma red, sin depender de Internet.
+- El mando permite controlar el directo, seleccionar la vista previa y enviar avisos; las notas de escenario no se incluyen en su estado.
+- La corrección reciente de conexión LAN tiene una prueba local en Windows; la aceptación completa en dispositivos y red reales sigue pendiente.
 
-## Desarrollo y candidatos
+## Proyecta Ensayo: Android y web
 
-Desde la raíz, usar Bun 1.4.5: `bun install --frozen-lockfile`. Rust/Cargo
-según CI. Windows requiere MSVC «Desarrollo para el escritorio con C++» y
-WebView2; Android requiere JDK 21, SDK 36, NDK 27.2 y el target Rust
-aarch64-linux-android; Web requiere wasm32-unknown-unknown y wasm-bindgen
-CLI 0.2.130 (o definir WASM_BINDGEN); la API no requiere Rust.
+- Crea, edita, busca y lee canciones con letras, acordes y notas; admite importación JSON y ChordPro y exportación de canciones en JSON.
+- Organiza canciones en repertorios, incluyendo repeticiones, y transpón acordes. Puedes guardar el tono de una canción dentro de un repertorio local.
+- Conserva una biblioteca local para trabajar sin conexión. En Android se pueden incorporar canciones desde el PC por Wi-Fi; ese traslado no sincroniza repertorios ni envía ediciones al PC.
+- Con perfiles y una API configurada, accede a biblioteca compartida, propuestas y repertorios de banda. Las operaciones pendientes y los conflictos se gestionan sin sustituir silenciosamente los cambios locales.
+- La versión web instalable utiliza almacenamiento del navegador y lógica musical Rust/WASM. Para LAN abre por separado el enlace HTTP de Escenario; la aplicación web HTTPS no evita las restricciones del navegador.
 
-| Comando Bun | Resultado |
+## Colaboración y privacidad
+
+- Las canciones compartidas admiten propuestas y revisión según los permisos; los repertorios publicados conservan sus revisiones, orden y tonos. Un cambio remoto no modifica automáticamente un servicio activo.
+- Los perfiles, bandas y permisos dependen del servicio configurado. La sincronización requiere conectividad; las copias y cambios locales permiten continuar trabajando offline.
+- Exporta copias de tus canciones con regularidad: la exportación de Ensayo no incluye repertorios. El almacenamiento del navegador puede eliminarse por cuota, configuración o desinstalación.
+
+## Instalar
+
+- **Windows:** descarga un instalador EXE o MSI autorizado desde [Releases](https://github.com/naravena/proyecta/releases), cuando esté disponible, y ejecútalo. Requiere Windows 10/11 y WebView2.
+- **Android:** instala un APK autorizado para tu dispositivo. Para actualizar una instalación existente debe conservarse la firma original.
+- **Web:** abre una instancia autorizada por HTTPS. En iPhone/iPad usa **Compartir → Añadir a pantalla de inicio**; en otros navegadores, **Instalar aplicación**. Ábrela una vez con conexión antes de usarla offline.
+
+La disponibilidad de versiones publicadas depende de su validación y distribución; generar un candidato no lo publica. Consulta [distribución](docs/DISTRIBUTION.md) y [Ensayo web](docs/ENSAYO_WEB.md).
+
+## Estado y desarrollo
+
+Las funciones implementadas no implican aceptación de todos los dispositivos ni despliegue en producción. Siguen pendientes, entre otras, la aceptación física de LAN y de Safari en iPhone/iPad, y la validación de la PWA con HTTPS y API reales. Consulta el [estado de integración](docs/STATUS.md) y los [criterios de prueba](docs/TESTING.md).
+
+Para desarrollar, instala Bun 1.4.5 y las herramientas nativas correspondientes, ejecuta `bun install --frozen-lockfile` y después:
+
+| Comando | Resultado |
 | --- | --- |
-| `bun run dev:desktop` | Desktop Tauri de desarrollo |
-| `bun run dev:android` | Android Tauri de desarrollo en dispositivo/emulador |
-| `bun run dev:web` | Ensayo Web/WASM local en http://127.0.0.1:4173 |
-| `bun run build:desktop` | EXE NSIS/MSI en target/release/bundle |
-| `bun run build:android` | APK local ARM64 **sin firma de distribución** en apps/ensayo/src-tauri/gen/android/app/build/outputs/apk |
-| `bun run build:web` | Assets PWA completos en apps/ensayo/web |
-| `bun run build:api` | Bundle Edge en supabase/functions/proyecta/api.generated.js, sin deploy |
-| `bun run build:all` | Los cuatro builds locales, no publica nada |
-| `bun test` | Descubrimiento nativo Bun; para la regresión del repo usar `bun run test` |
+| `bun run dev:desktop` | Desktop de desarrollo |
+| `bun run dev:android` | Android de desarrollo |
+| `bun run dev:web` | Ensayo web local |
+| `bun run build:desktop` | Candidatos instalables Windows |
+| `bun run build:android` | APK local sin firma de distribución |
+| `bun run build:web` | Assets PWA locales |
+| `bun run build:api` | Bundle API local, sin despliegue |
+| `bun run test:regression` | Regresión local; requiere los prerrequisitos documentados |
 
-En Actions, **Prepare application candidates (no publication)** selecciona
-Desktop, Android, Web o todas y reutiliza los workflows existentes. Para
-Android proporcionar el mayor versionCode instalado: el workflow protegido
-genera uno superior y verifica la firma original. Los artefactos llevan el
-SHA del código y checksums. No se crean releases ni se activa producción.
-
-Consultar [distribución](docs/DISTRIBUTION.md), [staging y aceptación](docs/STAGING.md),
-[mapa del repositorio](docs/REPO_MAP.md) y [estado](docs/STATUS.md). D5–D6
-siguen parcialmente verificadas; no se presume aceptación física ni carga
-de datos reales.
-
-Auditar los casos en el [catálogo Gherkin](docs/qa/features/) y su [matriz de trazabilidad](docs/qa/TRACEABILITY.md).
+Consulta el [mapa del repositorio](docs/REPO_MAP.md), los [requisitos de desarrollo](docs/DEV_ENVIRONMENT.md) y el [catálogo de pruebas](docs/qa/README.md).
