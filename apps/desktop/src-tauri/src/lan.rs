@@ -213,7 +213,10 @@ fn local_ipv4_addresses() -> Vec<Ipv4Addr> {
 }
 
 fn handle_connection(mut stream: TcpStream, app: &AppHandle, control_key: &str, stage_key: &str) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    if let Err(error) = prepare_connection(&stream) {
+        eprintln!("Could not configure LAN connection: {error}");
+        return;
+    }
     let request = match read_request(&mut stream) {
         Ok(request) => request,
         Err(message) => {
@@ -228,6 +231,12 @@ fn handle_connection(mut stream: TcpStream, app: &AppHandle, control_key: &str, 
     };
     let response = route(request, app, control_key, stage_key);
     write_response(&mut stream, response.0, response.1, &response.2);
+}
+
+fn prepare_connection(stream: &TcpStream) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))
 }
 
 fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
@@ -498,6 +507,31 @@ fn write_response(stream: &mut TcpStream, status: u16, content_type: &'static st
 mod tests {
     use super::*;
     use lumenstage_core::{split_lyrics, SongDraft};
+
+    #[cfg(windows)]
+    #[test]
+    fn accepted_socket_waits_for_delayed_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut stream, _) = loop {
+            match listener.accept() {
+                Ok(connection) => break connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => thread::yield_now(),
+                Err(error) => panic!("accept: {error}"),
+            }
+        };
+        let sender = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            client
+                .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .unwrap();
+        });
+        prepare_connection(&stream).unwrap();
+        let request = read_request(&mut stream).expect("delayed request must be read");
+        assert_eq!(request.method, "GET");
+        sender.join().unwrap();
+    }
 
     fn snapshot_with_private_note() -> AppSnapshot {
         let mut snapshot = AppSnapshot::default();
