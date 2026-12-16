@@ -8,6 +8,7 @@
     "paths": {
       "/state.js": ["./support/browser-modules.d.ts"],
       "/connections.js": ["./support/browser-modules.d.ts"],
+      "/connection-view.js": ["./support/browser-modules.d.ts"],
       "/adapters/web.js": ["./support/browser-modules.d.ts"],
       "/adapters/collaboration.js": ["./support/browser-modules.d.ts"],
       "/adapters/storage.js": ["./support/browser-modules.d.ts"]

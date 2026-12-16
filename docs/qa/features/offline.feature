@@ -62,6 +62,21 @@ Característica: Offline
     Cuando se instala el candidato encima de la versión anterior
     Entonces se conservan la sesión y la biblioteca
 
+  @QA-OFF-009 @P1 @sistema @automatizada
+  Esquema del escenario: Conexión y aviso web adaptados al diseño en <motor>
+    # Entorno: PWA en Chromium y WebKit; no dispositivo físico
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: conexión web y aviso de actualización respetan el diseño
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: conexión web y aviso de actualización respetan el diseño
+    Dado que se abre la pantalla de conexión web
+    Cuando se activa el tema oscuro
+    Entonces las acciones de archivo aparecen agrupadas y explican que la exportación no incluye repertorios
+    Y el aviso de actualización utiliza los colores del tema oscuro
+
+    Ejemplos:
+      | motor |
+      | Chromium |
+      | WebKit |
+
   @QA-OFF-008 @P0 @aceptación @pendiente
   Escenario: PWA instalada en Safari sin conexión
     # Entorno: iPhone físico

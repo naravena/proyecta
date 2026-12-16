@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (143):** automatizada: 133, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (144):** automatizada: 134, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -73,6 +73,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-OFF-005 | [Bloquear un guardado con versión obsoleta tras pull](features/offline.feature) | P0 | integración | [`stale_open_editor_becomes_a_conflict_if_a_background_pull_advanced_the_version`](../../crates/songbook-store/src/cloud.rs) | automatizada |
 | QA-OFF-006 | [PWA offline con cambio de Service Worker en &lt;motor&gt;](features/offline.feature) | P0 | sistema | [`chromium: PWA offline, IndexedDB, bóveda cifrada y actualización de Service Worker`](../../apps/ensayo/tests/web.mjs)<br>[`webkit: PWA offline, IndexedDB, bóveda cifrada y actualización de Service Worker`](../../apps/ensayo/tests/web.mjs) | automatizada |
 | QA-OFF-007 | [Actualizar Android sin perder el estado](features/offline.feature) | P0 | aceptación | — | manual |
+| QA-OFF-009 | [Conexión y aviso web adaptados al diseño en &lt;motor&gt;](features/offline.feature) | P1 | sistema | [`chromium: conexión web y aviso de actualización respetan el diseño`](../../apps/ensayo/tests/web.mjs)<br>[`webkit: conexión web y aviso de actualización respetan el diseño`](../../apps/ensayo/tests/web.mjs) | automatizada |
 | QA-OFF-008 | [PWA instalada en Safari sin conexión](features/offline.feature) | P0 | aceptación | — | pendiente |
 | QA-PER-001 | [Conservar propietario y último administrador](features/permisos.feature) | P0 | integración | [`owner and last admin survive demotion, removal and soft deletion`](../../tools/turso/test/ecosystem.test.mjs) | automatizada |
 | QA-PER-002 | [Un miembro no hereda privilegios del director](features/permisos.feature) | P0 | integración de sistemas | [`workerd: band member collaboration does not grant director, global key, administration or foreign church access`](../../apps/api/tests/runtime.test.mjs) | automatizada |

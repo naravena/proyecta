@@ -35,6 +35,33 @@ function casesForEngine(engine) {
   const engineName = engine.name();
   return [
     {
+      name: `${engineName}: conexión web y aviso de actualización respetan el diseño`,
+      fn: async () => {
+        await withCleanup(async (defer) => {
+          const server = await startPwaServer(webRoot, () => 0);
+          defer(() => server.close());
+          const browser = await engine.launch();
+          defer(() => browser.close());
+          const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+          await page.goto(server.baseUrl);
+          await page.waitForFunction(() => !document.querySelector('.startup'));
+          const markup = await page.evaluate(async () => (await import('/connection-view.js')).connectionMarkup());
+          await page.evaluate((html) => { const app = document.querySelector('#app'); if (!app) throw new Error('Falta la aplicación'); app.innerHTML = html; }, markup);
+          assert.equal(await page.locator('.connections .panel .page-actions [data-action="import"]').count(), 1);
+          assert.equal(await page.locator('.connections .panel .page-actions [data-action="export"]').count(), 1);
+          assert.equal(await page.getByText('sin repertorios', { exact: false }).count(), 1);
+          const colors = await page.evaluate(() => {
+            document.documentElement.dataset.theme = 'dark';
+            const notice = document.createElement('p'); notice.id = 'pwa-update'; document.body.append(notice);
+            const styles = getComputedStyle(notice);
+            const root = getComputedStyle(document.documentElement);
+            return [styles.backgroundColor, styles.color, root.getPropertyValue('--color-surface-container').trim(), root.getPropertyValue('--color-on-surface').trim()];
+          });
+          assert.deepEqual(colors, ['rgb(33, 31, 38)', 'rgb(230, 224, 233)', '#211f26', '#e6e0e9']);
+        });
+      },
+    },
+    {
       name: `${engineName}: PWA offline, IndexedDB, bóveda cifrada y actualización de Service Worker`,
       fn: async (caseName) => {
         await withCleanup(async (defer) => {
