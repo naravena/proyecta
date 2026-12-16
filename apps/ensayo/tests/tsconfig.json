@@ -7,6 +7,8 @@
     "types": ["node", "bun"],
     "paths": {
       "/state.js": ["./support/browser-modules.d.ts"],
+      "/reader.js": ["./support/browser-modules.d.ts"],
+      "/shell.js": ["./support/browser-modules.d.ts"],
       "/connections.js": ["./support/browser-modules.d.ts"],
       "/connection-view.js": ["./support/browser-modules.d.ts"],
       "/adapters/web.js": ["./support/browser-modules.d.ts"],

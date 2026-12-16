@@ -35,6 +35,45 @@ function casesForEngine(engine) {
   const engineName = engine.name();
   return [
     {
+      name: `${engineName}: lector adapta la barra de transposición a móvil y tablet`,
+      fn: async () => {
+        await withCleanup(async (defer) => {
+          const server = await startPwaServer(webRoot, () => 0);
+          defer(() => server.close());
+          const browser = await engine.launch();
+          defer(() => browser.close());
+          const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+          await page.goto(server.baseUrl);
+          await page.waitForFunction(() => !document.querySelector('.startup'));
+          await page.evaluate(async () => {
+            const { state } = await import('/state.js');
+            const { readerMarkup } = await import('/reader.js');
+            const { shell } = await import('/shell.js');
+            const song = { id: 'test', title: 'Canción', key: 'C', slides: [{ body: 'Letra' }] };
+            state.library = { songs: [song], setlists: [] };
+            const app = document.querySelector('#app');
+            if (!app) throw new Error('Falta la aplicación');
+            app.innerHTML = shell(readerMarkup(song, { id: song.id, semitones: 0 }), { reading: true });
+          });
+          for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1200, height: 900 }]) {
+            await page.setViewportSize(viewport);
+            for (const theme of ['light', 'dark']) {
+              await page.locator('html').evaluate((element, value) => { element.dataset.theme = value; }, theme);
+              const bar = page.locator('.reader-thumbbar');
+              assert.equal(await bar.count(), 1);
+              assert.equal(await page.locator('[data-action="transpose-up"]').count(), 1);
+              assert.equal(await page.locator('[data-action="transpose-down"]').count(), 1);
+              const bounds = await bar.boundingBox();
+              assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= viewport.width && bounds.y >= 0 && bounds.y + bounds.height <= viewport.height);
+              const nav = await page.locator('.bottom-nav').boundingBox();
+              assert.ok(bounds && nav && (bounds.y + bounds.height <= nav.y || bounds.x >= nav.x + nav.width));
+              assert.equal(await bar.evaluate(element => getComputedStyle(element).position), 'fixed');
+            }
+          }
+        });
+      },
+    },
+    {
       name: `${engineName}: conexión web y aviso de actualización respetan el diseño`,
       fn: async () => {
         await withCleanup(async (defer) => {

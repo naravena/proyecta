@@ -77,6 +77,20 @@ Característica: Offline
       | Chromium |
       | WebKit |
 
+  @QA-OFF-010 @P1 @sistema @automatizada
+  Esquema del escenario: Barra de transposición del lector en <motor>
+    # Entorno: PWA en Chromium y WebKit; no dispositivo físico
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: lector adapta la barra de transposición a móvil y tablet
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: lector adapta la barra de transposición a móvil y tablet
+    Dado un lector con una canción sintética
+    Cuando se usan tamaños de móvil y tablet con temas claro y oscuro
+    Entonces hay una sola pareja de controles de transposición en una barra visible
+
+    Ejemplos:
+      | motor |
+      | Chromium |
+      | WebKit |
+
   @QA-OFF-008 @P0 @aceptación @pendiente
   Escenario: PWA instalada en Safari sin conexión
     # Entorno: iPhone físico

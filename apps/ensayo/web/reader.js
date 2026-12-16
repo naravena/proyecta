@@ -8,12 +8,6 @@ const offset = value => `${value > 0 ? '+' : ''}${value} st`;
 
 function readerControls(song, original, context, entry) {
   return `<div class="reading-tools">
-    <div class="transpose" aria-label="Transposición">
-      <button type="button" data-action="transpose-down" aria-label="Bajar un semitono" ${context.semitones <= -12 ? 'disabled' : ''}>−1</button>
-      <div><small>Tono de lectura</small><strong>${esc(song.key?.trim() || 'Sin tonalidad')}</strong><small>${offset(context.semitones)}</small></div>
-      <button type="button" data-action="transpose-up" aria-label="Subir un semitono" ${context.semitones >= 12 ? 'disabled' : ''}>+1</button>
-      ${button('reset-key','Tono original','reset')}
-    </div>
     <p class="reader-original">Original: <strong>${esc(original.key?.trim() || 'Sin tonalidad indicada')}</strong>. ${original.key?.trim() ? 'Transportar solo cambia esta lectura.' : 'No se deduce del primer acorde; puedes transportar los acordes sin asignar una tonalidad.'}</p>
     ${entry ? `<p class="reader-saved">Guardado en esta aparición: ${offset(entry.semitones)} desde el original${entry.semitones !== context.semitones ? ' · La lectura actual no está guardada' : ''}.</p>${button('save-key','Guardar tono en este repertorio',null,'subtle')}` : ''}
     <div class="view-options"><button type="button" role="switch" data-action="chords" aria-checked="${state.showChords}">Mostrar acordes <span aria-hidden="true">${state.showChords ? '●' : '○'}</span></button><button type="button" data-action="font-down" aria-label="Reducir letra" ${state.fontSize <= 16 ? 'disabled' : ''}>A−</button><button type="button" data-action="font-up" aria-label="Ampliar letra" ${state.fontSize >= 34 ? 'disabled' : ''}>A+</button></div>
@@ -41,6 +35,12 @@ export function readerMarkup(song, context) {
       ${song.notes ? `<aside class="song-notes"><h2>Notas para el ensayo</h2><p>${esc(song.notes)}</p></aside>` : ''}
     </article>
     <div class="page-actions">${button('add-to-setlist','Añadir a repertorio','plus','primary')}${button('delete-song','Eliminar canción',null,'danger-text')}</div></section>
+    <div class="reader-thumbbar transpose" aria-label="Transposición">
+      <button type="button" data-action="transpose-down" aria-label="Bajar un semitono" ${context.semitones <= -12 ? 'disabled' : ''}>−1</button>
+      <div><small>Tono de lectura</small><strong>${esc(song.key?.trim() || 'Sin tonalidad')}</strong><small>${offset(context.semitones)}</small></div>
+      <button type="button" data-action="transpose-up" aria-label="Subir un semitono" ${context.semitones >= 12 ? 'disabled' : ''}>+1</button>
+      ${button('reset-key','Tono original','reset')}
+    </div>
     ${entry ? `<nav class="set-navigation" aria-label="Canciones del repertorio"><button type="button" data-action="previous-song" ${index <= 0 ? 'disabled' : ''}>‹ Anterior</button><span>${index + 1} / ${setlist.entries.length}</span><button type="button" data-action="next-song" ${index >= setlist.entries.length - 1 ? 'disabled' : ''}>Siguiente ›</button></nav>` : ''}
   </div></div>`;
 }

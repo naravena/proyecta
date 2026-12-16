@@ -4,6 +4,9 @@
 .reader-header { background: transparent; padding: 0 0 var(--space-4); border: 0; }
 .reader-header>span { font-size: var(--type-body); color: var(--text); font-weight: var(--weight-medium); letter-spacing: 0; }
 .reader-body { padding: 0; }
+.reader-body { padding-bottom: 11rem; }
+.reader-thumbbar { position: fixed; z-index: 3; left: calc(var(--safe-left) + var(--space-4)); right: calc(var(--safe-right) + var(--space-4)); bottom: calc(var(--nav-height) + var(--safe-bottom) + var(--space-3)); box-shadow: var(--elevation-2); }
+@media (min-width: 840px) { .reader-thumbbar { left: calc(var(--rail-width) + var(--safe-left) + var(--space-4)); right: var(--space-4); bottom: calc(var(--safe-bottom) + var(--space-3)); max-width: 38rem; } }
 .reader-title h1 { font-size: var(--type-headline); font-weight: var(--weight-medium); }
 .reader-title p { color: var(--muted); margin-bottom: var(--space-3); overflow-wrap: anywhere; }
 .reader-metadata { font-size: var(--type-label); }
