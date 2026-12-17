@@ -570,6 +570,48 @@ let browser;
         });
       },
     },
+    {
+      name: 'Desktop integrado con bridge Rust real: cargar documentos y encolar propuesta',
+      fn: async () => {
+        await withCleanup(async (defer) => {
+          const temporary = await mkdtemp(resolve(tmpdir(), 'proyecta-desktop-bridge-'));
+          defer(() => rm(temporary, { recursive: true, force: true }));
+          const bridge = startRustBridge(bridgeBin, [temporary], {
+            rawRequest: true,
+            label: 'CollaborationWorkspace',
+          });
+          defer(bridge.close);
+          const page = await browser.newPage();
+          page.setDefaultTimeout(4000);
+          defer(() => page.close());
+          await page.exposeFunction('native', (/** @type {string} */ command, /** @type {any} */ { request }) => {
+            if (command === 'windows_vault') throw new Error('No Windows vault in fixture');
+            return bridge.invoke(request);
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const { mountSharedWorkspace } = await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body, { invoke: /** @type {any} */ (window).native });
+          });
+          await page.getByLabel('Clave local (mínimo 12 caracteres)').fill('synthetic local phrase');
+          await page.getByRole('button', { name: 'Desbloquear almacén anterior' }).click();
+          await page.getByLabel('Ámbito / banda').selectOption({ label: 'Synthetic band' });
+          await page.getByRole('button', { name: 'Abrir perfil y banda' }).click();
+          await page.getByRole('button', { name: 'Biblioteca y sincronización' }).click();
+          await page.getByText('Cancionero oficial (1)', { exact: false }).waitFor();
+          await page.getByText('Oficial', { exact: false }).first().waitFor();
+          await page.getByRole('button', { name: '+ Nueva propuesta' }).click();
+          await page.getByLabel('Título', { exact: true }).fill('Propuesta Desktop real');
+          await page.getByLabel('Letra y acordes ChordPro').fill('[C]Letra desde escritorio');
+          await page.getByRole('button', { name: 'Enviar propuesta' }).click();
+          await page.getByText('Pendientes y conflictos (1)', { exact: false }).waitFor();
+          const status = await bridge.invoke({ action: 'status' });
+          assert.equal(status.active.pending[0].action, 'song.propose');
+          assert.equal(status.active.pending[0].document.song.title, 'Propuesta Desktop real');
+        });
+      },
+    },
   ], {
     async setup() {
       await new Promise((done, reject) => {

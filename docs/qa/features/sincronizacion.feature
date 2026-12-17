@@ -192,6 +192,7 @@ Característica: Sincronización
   Escenario: Guardar y sincronizar explícitamente desde Desktop integrado
     # Entorno: Chromium y transporte sintético; almacenamiento real cubierto por QA-SIN-022
     # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado: guardar canción local y sincronizar explícitamente
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado con bridge Rust real: cargar documentos y encolar propuesta
     Dada la biblioteca compartida activa
     Cuando se guarda una canción y se pulsa Sincronizar cancionero
     Entonces primero se conserva la edición local y después se solicita su envío

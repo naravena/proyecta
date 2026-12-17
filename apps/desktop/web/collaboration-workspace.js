@@ -164,12 +164,12 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
 
   async function loadAllKind(kind) {
     const rows = [];
-    let after = 0;
+    let after = "";
     for (;;) {
       const page = await send({ action: "documents", kind, after });
-      rows.push(...page);
+      rows.push(...page.map((row) => row.document ?? row));
       if (page.length < 100) return rows;
-      after = page[page.length - 1].revision;
+      after = page[page.length - 1].document?.id ?? page[page.length - 1].id;
     }
   }
 
@@ -185,7 +185,19 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   }
 
   async function queueOp(action, entityId, baseVersion, document, scope = state?.active?.scope) {
-    await send({ action: "queue", scope, id: crypto.randomUUID(), entityId, actionName: action, baseVersion, document });
+    const operation = {
+      id: crypto.randomUUID(),
+      action,
+      entityId,
+      baseVersion,
+      document,
+    };
+    await send({
+      action: "queue",
+      scope,
+      operation,
+      draft: { ...document, queuedOperation: operation },
+    });
     setStatus("Operación en cola local; sincronizando cuando haya conexión.");
     await refresh();
   }
