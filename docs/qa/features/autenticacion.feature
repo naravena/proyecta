@@ -190,3 +190,22 @@ Característica: Autenticación
     Dado un despliegue configurado por error con el mismo token para bootstrap y administración
     Cuando se consulta el listado global
     Entonces el servidor rechaza la petición en vez de aceptar el token de bootstrap
+
+  @QA-AUT-024 @P0 @integración_de_sistemas @automatizada
+  Escenario: Crear y seleccionar perfiles sin dispositivo y sin elevar privilegios
+    # Entorno: workerd y libSQL locales, identidades sintéticas
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: perfiles creados sin dispositivo se seleccionan por invitación de iglesia sin elevar privilegios
+    # Prueba: crates/songbook-store/src/collaboration.rs :: selected_profile_commands_require_uuid_and_idempotency
+    Dado un administrador de iglesia y un grupo
+    Cuando crea un perfil sin dispositivo y lo asigna al grupo
+    Y un dispositivo selecciona ese perfil mediante el acceso autorizado a la iglesia
+    Entonces conserva su identidad y membresía sin crear duplicados
+    Y se rechazan perfiles administrativos, de otra iglesia o invitaciones caducadas
+
+  @QA-AUT-025 @P1 @integración @automatizada
+  Escenario: Desktop permite crear integrante y seleccionar un perfil existente
+    # Entorno: Chromium y transporte sintético
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop: crear integrante y seleccionar perfil existente
+    Dada la administración de una iglesia
+    Cuando se crea un integrante y se consulta un acceso de iglesia
+    Entonces se puede seleccionar el perfil existente al vincular el dispositivo

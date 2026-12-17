@@ -168,7 +168,7 @@ impl ApiClient {
         display_name: &str,
         device_label: &str,
     ) -> Result<Value, ApiFailure> {
-        Self::link_with_session(base, token, display_name, device_label, None).await
+        Self::link_with_session(base, token, display_name, device_label, None, None).await
     }
 
     pub async fn link_with_session(
@@ -177,6 +177,7 @@ impl ApiClient {
         display_name: &str,
         device_label: &str,
         existing_session: Option<&str>,
+        profile_id: Option<Uuid>,
     ) -> Result<Value, ApiFailure> {
         let client = match existing_session {
             Some(session) => Self::new(base, session.to_owned())?,
@@ -190,7 +191,29 @@ impl ApiClient {
         if existing_session.is_some() {
             payload["linkExisting"] = serde_json::json!(true);
         }
+        if let Some(id) = profile_id {
+            payload["profileId"] = serde_json::json!(id);
+        }
         client.request("/invitations/accept", Some(payload)).await
+    }
+
+    pub async fn invitation_profiles(base: &str, token: &str) -> Result<Value, ApiFailure> {
+        Self::new_anonymous(base)?
+            .request(
+                "/invitations/profiles",
+                Some(serde_json::json!({"token":token})),
+            )
+            .await
+    }
+
+    pub async fn create_member(&self, name: &str, operation: Uuid) -> Result<Value, ApiFailure> {
+        self.request_method(
+            "/members",
+            Some(serde_json::json!({"displayName":name})),
+            None,
+            Some(operation),
+        )
+        .await
     }
 
     pub async fn create_workspace(

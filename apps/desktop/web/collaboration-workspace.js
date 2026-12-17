@@ -372,18 +372,28 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     const linkHost = contentEl.querySelector("#shared-link-host");
     linkHost.innerHTML = `
       <label>Código o enlace de invitación <input class="field" id="shared-link-code" type="password" autocomplete="off" /></label>
+      <button type="button" class="btn" id="shared-load-profiles">Consultar perfiles de la iglesia</button>
+      <label>Perfil existente <select class="field" id="shared-invite-profile"><option value="">Crear identidad nueva</option></select></label>
       ${hasProfiles ? `<label>Identidad al unirte <select class="field" id="shared-link-existing"><option value="">Nueva identidad en este dispositivo</option>${profiles.map((p) => `<option value="${esc(p.id)}">Unir a ${esc(p.displayName)} (${esc(p.workspaceName || p.workspaceId)})</option>`).join("")}</select></label>` : ""}
       <div class="win-form-grid">
         <label>Nombre visible <input class="field" id="shared-link-name" /></label>
         <label>Nombre de este dispositivo <input class="field" id="shared-link-label" value="Proyecta" /></label>
       </div>
       <div class="win-actions-row"><button type="button" class="btn primary" id="shared-link-submit">Vincular dispositivo</button></div>`;
+    linkHost.querySelector('#shared-load-profiles').onclick = runSafe(async () => {
+      const {server,secret}=parseInviteInput(linkHost.querySelector('#shared-link-code').value,'','');
+      const result=await send({action:'invitationProfiles',base:server,token:secret});
+      const select=linkHost.querySelector('#shared-invite-profile');
+      select.innerHTML='<option value="">Crear identidad nueva</option>'+result.profiles.map(p=>`<option value="${esc(p.userId)}">${esc(p.displayName)}</option>`).join('');
+    });
+    linkHost.querySelector('#shared-invite-profile').onchange = e => { if(e.target.value) linkHost.querySelector('#shared-link-name').value=e.target.selectedOptions[0].textContent; };
     linkHost.querySelector("#shared-link-submit").onclick = runSafe(async () => {
       const codeInput = linkHost.querySelector("#shared-link-code");
+      const existingProfileId = linkHost.querySelector("#shared-link-existing")?.value || "";
+      if(existingProfileId && linkHost.querySelector('#shared-invite-profile').value) throw new Error('Elige un perfil de la iglesia o una identidad vinculada, no ambos.');
       const raw = codeInput.value;
       codeInput.value = "";
       const { server, secret } = parseInviteInput(raw, "", "");
-      const existingProfileId = linkHost.querySelector("#shared-link-existing")?.value || "";
       await send({
         action: "link",
         base: server,
@@ -391,6 +401,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         name: linkHost.querySelector("#shared-link-name").value,
         label: linkHost.querySelector("#shared-link-label").value,
         ...(existingProfileId ? { existingProfileId } : {}),
+        ...(linkHost.querySelector('#shared-invite-profile').value ? {profileId:linkHost.querySelector('#shared-invite-profile').value} : {}),
       });
       setStatus("Dispositivo vinculado correctamente.");
       await refresh();
@@ -696,6 +707,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     if (onlyMembers) {
       contentEl.innerHTML = `<div class="win-card">
         <div class="win-card-head"><h3>Integrantes de la iglesia · ${esc(prof.workspaceName || prof.workspaceId)}</h3><button type="button" class="btn primary" id="sh-load-roster">Cargar integrantes</button></div>
+        <label>Nombre del nuevo integrante <input class="field" id="sh-new-member" maxlength="100" /></label><button type="button" class="btn" id="sh-create-member">Crear integrante</button>
         <div id="sh-church-roster">${rosterCache ? "" : '<p class="subheading">Pulsa «Cargar integrantes» para consultar roles y membresías autorizadas.</p>'}</div>
       </div>`;
       const drawRoster = () => {
@@ -724,6 +736,15 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         });
       };
       if (rosterCache) drawRoster();
+      contentEl.querySelector('#sh-create-member').onclick = runSafe(async () => {
+        const name=contentEl.querySelector('#sh-new-member').value.trim();
+        if(!name) throw new Error('Introduce el nombre del integrante.');
+        const key=JSON.stringify(['member',prof.id,name]);if(!bandOperations.has(key))bandOperations.set(key,crypto.randomUUID());
+        await send({action:'account',id:prof.id,operation:{kind:'createMember',name,operation:bandOperations.get(key)}});
+        bandOperations.delete(key);
+        rosterCache=await send({action:'account',id:prof.id,operation:{kind:'members'}});drawRoster();
+        contentEl.querySelector('#sh-new-member').value='';
+      });
       contentEl.querySelector("#sh-load-roster").onclick = runSafe(async () => {
         rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
         drawRoster();

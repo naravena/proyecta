@@ -48,8 +48,19 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     });
     return {userId:user,workspaceId:workspace,workspaceName,deviceId:device,session:secret};
   }
+  if(path==='/invitations/profiles' && req.method==='POST'){
+    const b=await body(req,['token']);const invited=digest(credential(b.token));
+    return write(db,async tx=>{
+      const inv=await row(tx,`SELECT i.* FROM invitations i JOIN workspaces w ON w.id=i.workspace_id WHERE i.token_hash=? AND i.expires_at>? AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND i.target_user_id IS NULL AND w.deleted_at IS NULL`,invited,now());
+      ensure(inv,401,'UNAUTHENTICATED');
+      const creator=await row(tx,'SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.created_by);ensure(creator,401,'UNAUTHENTICATED');
+      if(creator.role!=='admin')ensure(inv.band_id && await row(tx,'SELECT 1 FROM band_members WHERE workspace_id=? AND band_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.band_id,inv.created_by),401,'UNAUTHENTICATED');
+      if(inv.band_id!==null)ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',inv.workspace_id,inv.band_id),401,'UNAUTHENTICATED');
+      return {profiles:(await tx.execute(statement(`SELECT m.user_id AS userId,u.display_name AS displayName FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=? AND m.deleted_at IS NULL AND m.role='viewer' AND NOT EXISTS (SELECT 1 FROM workspace_members p WHERE p.user_id=m.user_id AND p.role='admin' AND p.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM band_members d WHERE d.user_id=m.user_id AND d.role='director' AND d.deleted_at IS NULL) AND (? IS NULL OR EXISTS (SELECT 1 FROM band_members b WHERE b.workspace_id=m.workspace_id AND b.user_id=m.user_id AND b.band_id=? AND b.deleted_at IS NULL)) ORDER BY u.display_name,m.user_id`,inv.workspace_id,inv.band_id,inv.band_id))).rows};
+    });
+  }
   if(path==='/invitations/accept' && req.method==='POST'){
-    const b=await body(req,['token','displayName','deviceLabel'],['linkExisting']);
+    const b=await body(req,['token','displayName','deviceLabel'],['linkExisting','profileId']);
     const linkExisting=b.linkExisting===true;if(b.linkExisting!==undefined) ensure(typeof b.linkExisting==='boolean');
     const invited=digest(credential(b.token)),display=name(b.displayName),label=name(b.deviceLabel);
     let user=uuid(),device=uuid();const secret=token();let workspace='',workspaceName='';
@@ -73,6 +84,12 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
           WHERE b.workspace_id=? AND b.id=? AND b.deleted_at IS NULL AND m.user_id=? AND m.deleted_at IS NULL`,workspace,inv.band_id,inv.created_by),401,'UNAUTHENTICATED');
       }else if(inv.band_id===null) ensure(creator.role==='admin',401,'UNAUTHENTICATED');
       if(inv.band_id!==null)ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',workspace,inv.band_id),401,'UNAUTHENTICATED');
+      if(b.profileId!==undefined){
+        ensure(!linkExisting && inv.target_user_id===null,403,'FORBIDDEN');
+        const selected=id(b.profileId);
+        ensure(await row(tx,`SELECT 1 FROM workspace_members m WHERE m.workspace_id=? AND m.user_id=? AND m.deleted_at IS NULL AND m.role='viewer' AND NOT EXISTS (SELECT 1 FROM workspace_members p WHERE p.user_id=m.user_id AND p.role='admin' AND p.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM band_members d WHERE d.user_id=m.user_id AND d.role='director' AND d.deleted_at IS NULL) AND (? IS NULL OR EXISTS (SELECT 1 FROM band_members b WHERE b.workspace_id=m.workspace_id AND b.user_id=m.user_id AND b.band_id=? AND b.deleted_at IS NULL))`,workspace,selected,inv.band_id,inv.band_id),403,'FORBIDDEN');
+        user=selected;
+      }
       await tx.execute(statement('UPDATE invitations SET consumed_at=? WHERE token_hash=?',now(),invited));
       if(linkExisting){
         const existingMember=await row(tx,'SELECT deleted_at FROM workspace_members WHERE workspace_id=? AND user_id=?',workspace,user);
@@ -86,14 +103,15 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
           else await tx.execute(statement('INSERT INTO band_members(workspace_id,band_id,user_id) VALUES (?,?,?)',workspace,inv.band_id,user));
         }
       }else {
-        if(inv.target_user_id===null){
+        if(inv.target_user_id===null && b.profileId===undefined){
           await tx.execute(statement('INSERT INTO users(id,display_name) VALUES (?,?)',user,display));
           await tx.execute(statement("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'viewer')",workspace,user));
         }
-        if(inv.band_id!==null) await tx.execute(statement('INSERT INTO band_members(workspace_id,band_id,user_id) VALUES (?,?,?)',workspace,inv.band_id,user));
+        if(inv.band_id!==null && b.profileId===undefined) await tx.execute(statement('INSERT INTO band_members(workspace_id,band_id,user_id) VALUES (?,?,?)',workspace,inv.band_id,user));
         await tx.execute(statement('INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',device,user,label));
       }
       await session(tx,workspace,user,device,digest(secret));
+      if(b.profileId!==undefined || (hash && await row(tx,'SELECT 1 FROM selected_profile_sessions WHERE token_hash=?',hash))) await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash) VALUES (?)',digest(secret)));
       await audit(tx,{user,workspace,device,hash:digest(secret),role:'viewer',owner:false,reinforced:0},'invitation.consume',user);
     });
     return {userId:user,workspaceId:workspace,workspaceName,deviceId:device,session:secret};

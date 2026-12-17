@@ -203,3 +203,11 @@ Característica: Sincronización
     Dado un miembro vinculado a una iglesia y una segunda iglesia aislada
     Cuando crea una canción sin conexión, la sincroniza y edita su letra y acordes
     Entonces el servidor guarda ambas revisiones y la otra iglesia no recibe la canción
+
+  @QA-SIN-025 @P0 @integración_de_sistemas @automatizada
+  Escenario: PWA usa un perfil precreado para sincronizar
+    # Entorno: Chromium, API workerd y libSQL locales
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia
+    Dado un perfil de miembro creado antes de tener dispositivo
+    Cuando se selecciona al vincular la PWA y sincroniza canciones
+    Entonces conserva su identidad y sus cambios no cruzan a otra iglesia

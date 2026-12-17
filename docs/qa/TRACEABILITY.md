@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (169):** automatizada: 159, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (172):** automatizada: 162, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -31,6 +31,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-AUT-021 | [Perfiles de dispositivo sin clave manual y migración conservadora](features/autenticacion.feature) | P0 | integración | [`device_profiles_open_without_phrase_and_preserve_existing_vaults`](../../crates/songbook-store/src/collaboration.rs)<br>[`migrating_device_profiles_keeps_original_vault_and_reopens_without_old_phrase`](../../crates/songbook-store/src/collaboration.rs) | automatizada |
 | QA-AUT-022 | [Android abre perfiles nuevos sin clave manual](features/autenticacion.feature) | P1 | integración | [`Android: perfiles nuevos se abren sin clave manual`](../../apps/desktop/tests/collaboration.mjs) | automatizada |
 | QA-AUT-023 | [El token de bootstrap no concede administración global](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd backoffice: bootstrap credential cannot be reused as platform administrator`](../../apps/api/tests/runtime.test.mjs) | automatizada |
+| QA-AUT-024 | [Crear y seleccionar perfiles sin dispositivo y sin elevar privilegios](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: perfiles creados sin dispositivo se seleccionan por invitación de iglesia sin elevar privilegios`](../../apps/api/tests/runtime.test.mjs)<br>[`selected_profile_commands_require_uuid_and_idempotency`](../../crates/songbook-store/src/collaboration.rs) | automatizada |
+| QA-AUT-025 | [Desktop permite crear integrante y seleccionar un perfil existente](features/autenticacion.feature) | P1 | integración | [`Desktop: crear integrante y seleccionar perfil existente`](../../apps/desktop/tests/collaboration.mjs) | automatizada |
 | QA-BIB-001 | [Añadir un rango bíblico local al servicio](features/biblia.feature) | P1 | componente | [`offline_bible_module_adds_verse_range_as_separate_slides`](../../crates/core-engine/src/lib.rs) | automatizada |
 | QA-BIB-002 | [Dividir una proyección bíblica larga sin duplicar la referencia ni cambiar el directo](features/biblia.feature) | P1 | componente | [`bible_projection_splits_without_truncating_or_replacing_live`](../../crates/core-engine/src/bible.rs) | automatizada |
 | QA-BIB-003 | [Importar y buscar una edición bíblica tras reabrir](features/biblia.feature) | P1 | integración | [`bible_import_and_search_survive_reopen`](../../apps/desktop/src-tauri/src/bible_store.rs) | automatizada |
@@ -168,6 +170,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-SIN-022 | [Editor nativo comprueba la revisión observada](features/sincronizacion.feature) | P0 | integración | [`editing_seen_shared_song_stages_revision_and_rejects_stale_editor`](../../crates/songbook-store/src/api.rs)<br>[`staged_song_command_queues_explicitly_without_network_and_survives_restart`](../../crates/songbook-store/src/collaboration.rs) | automatizada |
 | QA-SIN-023 | [Guardar y sincronizar explícitamente desde Desktop integrado](features/sincronizacion.feature) | P1 | integración | [`Desktop integrado: guardar canción local y sincronizar explícitamente`](../../apps/desktop/tests/collaboration.mjs) | automatizada |
 | QA-SIN-024 | [PWA y API local sincronizan cambios de un miembro sin cruzar iglesias](features/sincronizacion.feature) | P0 | integración de sistemas | [`PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia`](../../apps/ensayo/tests/local-api.test.mjs) | automatizada |
+| QA-SIN-025 | [PWA usa un perfil precreado para sincronizar](features/sincronizacion.feature) | P0 | integración de sistemas | [`PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia`](../../apps/ensayo/tests/local-api.test.mjs) | automatizada |
 | QA-WEB-101 | [El portal no consulta fuentes privadas sin sesión](features/website.feature) | P0 | integracion | [`Bloquea páginas y URLs privadas antes de consultar GitHub`](../../apps/website/tests/website.test.ts) | automatizada |
 | QA-WEB-102 | [Validar el acceso de un único administrador](features/website.feature) | P0 | integracion | [`Valida credenciales, caducidad, cierre y límite de intentos en servidor`](../../apps/website/tests/website.test.ts) | automatizada |
 | QA-WEB-103 | [Actualizar contenido al consultar el commit integrado](features/website.feature) | P0 | integracion | [`Consulta Markdown y Gherkin del commit integrado sin incluirlos en el área pública`](../../apps/website/tests/website.test.ts) | automatizada |

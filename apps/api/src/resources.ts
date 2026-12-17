@@ -4,6 +4,20 @@ import {ensure,now,uuid,token,digest,body,id,name} from './security';
 
 export async function resources(req:Request,db:Client,path:string,hash:string):Promise<unknown|undefined>{
   const method=req.method;
+  if(path==='/members' && method==='POST'){
+    const b=await body(req,['displayName']);const displayName=name(b.displayName),user=uuid(),operation=id(req.headers.get('Idempotency-Key'));
+    const requestHash=digest(JSON.stringify({action:'member.create',displayName}));
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);admin(a);
+      const previous=await row(tx,'SELECT * FROM sync_operations WHERE workspace_id=? AND id=?',a.workspace,operation);
+      if(previous){ensure(previous.actor_user_id===a.user && previous.request_hash===requestHash,409,'CONFLICT');return JSON.parse(String(previous.result_json));}
+      const result={userId:user,displayName};
+      await tx.execute(statement('INSERT INTO sync_operations(workspace_id,id,actor_user_id,request_hash,result_json) VALUES (?,?,?,?,?)',a.workspace,operation,a.user,requestHash,JSON.stringify(result)));
+      await tx.execute(statement('INSERT INTO users(id,display_name) VALUES (?,?)',user,displayName));
+      await tx.execute(statement("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'viewer')",a.workspace,user));
+      await audit(tx,a,'member.create',user);return result;
+    });
+  }
   if(path==='/bands' && method==='GET')return write(db,async tx=>{
     const a=await authenticate(tx,hash);
     return {bands:(await tx.execute(statement(`SELECT b.id,b.name,(SELECT coalesce(json_group_array(json_object('userId',m.user_id,'displayName',u.display_name)),'[]')
@@ -59,6 +73,7 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
     const secret=token(),expires=now()+300000;
     await write(db,async tx=>{
       const a=await authenticate(tx,hash);
+      ensure(!await row(tx,'SELECT 1 FROM selected_profile_sessions WHERE token_hash=?',hash),403,'FORBIDDEN');
       // Administrative device linking grants administrative identity: require step-up.
       if(a.role==='admin')admin(a);
       await tx.execute(statement('INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id) VALUES (?,?,?,?,?)',digest(secret),a.workspace,a.user,expires,a.user));
@@ -127,6 +142,7 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
           // Protected responsibilities cannot be removed by this generic endpoint.
           ensure(existing.protected===0 || b.role==='director',403,'FORBIDDEN');
           await tx.execute(statement('UPDATE band_members SET role=?,protected=?,version=version+1 WHERE workspace_id=? AND band_id=? AND user_id=?',b.role,b.role==='director'?1:0,a.workspace,band,user));
+          if(b.role==='director' && existing.role!=='director') await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL AND token_hash IN (SELECT token_hash FROM selected_profile_sessions)',now(),user,a.workspace));
         }
       }
       await audit(tx,a,'band.member.'+method.toLowerCase(),user);return {ok:true};
@@ -142,6 +158,7 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
       ensure(Number.isSafeInteger(b.expectedVersion) && b.expectedVersion===target.version,409,'CONFLICT');
       if(target.role==='admin' && b.role!=='admin') ensure(await row(tx,"SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id<>? AND role='admin' AND deleted_at IS NULL",a.workspace,user),409,'CONFLICT');
       await tx.execute(statement('UPDATE workspace_members SET role=?,version=version+1 WHERE workspace_id=? AND user_id=?',String(b.role),a.workspace,user));
+      if(b.role==='admin' && target.role!=='admin') await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL AND token_hash IN (SELECT token_hash FROM selected_profile_sessions)',now(),user,a.workspace));
       await tx.execute(statement('UPDATE sessions SET reinforced_until=0 WHERE user_id=?',user));
       await audit(tx,a,'member.role',user);return {ok:true};
     });

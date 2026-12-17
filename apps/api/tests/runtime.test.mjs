@@ -95,6 +95,46 @@ async function accept(s,inv){return s.request('/invitations/accept','POST',undef
 async function band(s,a){const b=await s.request('/bands','POST',a.session,{name:'Band'});assert.equal(b.status,200,JSON.stringify(b.body));return b.body.bandId;}
 async function policy(s,session,action,band){const r=await(await s.mf.getWorker()).fetch('https://local.test/__policy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session,action,band})});return r.status;}
 
+test('workerd: perfiles creados sin dispositivo se seleccionan por invitación de iglesia sin elevar privilegios',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),group=await band(s,owner);
+    const operation=crypto.randomUUID();
+    const created=await s.request('/members','POST',owner.session,{displayName:'John Doe'},{'Idempotency-Key':operation});
+    assert.equal(created.status,200);const user=created.body.userId;
+    assert.equal((await s.request('/members','POST',owner.session,{displayName:'John Doe'},{'Idempotency-Key':operation})).body.userId,user);
+    assert.equal((await s.request('/members','POST',undefined,{displayName:'Intruso'})).status,401);
+    assert.equal((await s.request(`/bands/${group}/members`,'POST',owner.session,{userId:user})).status,200);
+    const inv=await invite(s,owner,group);
+    const list=await s.request('/invitations/profiles','POST',undefined,{token:inv.token});
+    assert.equal(list.status,200);assert(list.body.profiles.some(p=>p.userId===user));
+    assert(!list.body.profiles.some(p=>p.userId===owner.userId));
+    const forbidden=await s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'Owner',deviceLabel:'Tablet',profileId:owner.userId});
+    assert.equal(forbidden.status,403);
+    assert.equal((await s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'Otro',deviceLabel:'Tablet',profileId:crypto.randomUUID()})).status,403);
+    const other=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Otra iglesia',displayName:'Otra dueña',password});assert.equal(other.status,200);
+    assert.equal((await s.request('/admin/reinforce','POST',other.body.session,{password})).status,200);
+    const foreign=await s.request('/members','POST',other.body.session,{displayName:'Perfil de otra iglesia'},{'Idempotency-Key':crypto.randomUUID()});assert.equal(foreign.status,200);
+    assert.equal((await s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'Otro',deviceLabel:'Tablet',profileId:foreign.body.userId})).status,403);
+    const accepted=await s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'John Doe',deviceLabel:'Tablet',profileId:user});
+    assert.equal(accepted.status,200);assert.equal(accepted.body.userId,user);
+    assert.equal((await s.request('/profile','GET',accepted.body.session)).body.userId,user);
+    assert.equal((await s.request('/devices/link','POST',accepted.body.session,{})).status,403);
+    assert.equal((await s.request(`/members/${user}`,'PATCH',owner.session,{role:'admin',expectedVersion:1})).status,200);
+    assert.equal((await s.request('/profile','GET',accepted.body.session)).status,401);
+    assert.equal((await s.request('/invitations/profiles','POST',undefined,{token:inv.token})).status,401);
+    assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM users WHERE id=?',args:[user]})).rows[0].n,1);
+    const expired=await invite(s,owner,group);await s.g.db.execute({sql:'UPDATE invitations SET expires_at=1 WHERE token_hash=?',args:[sha(expired.token)]});
+    assert.equal((await s.request('/invitations/profiles','POST',undefined,{token:expired.token})).status,401);
+    const second=await s.request('/members','POST',owner.session,{displayName:'Miembro dos'},{'Idempotency-Key':crypto.randomUUID()});assert.equal(second.status,200);
+    assert.equal((await s.request(`/bands/${group}/members`,'POST',owner.session,{userId:second.body.userId})).status,200);
+    const secondInvite=await invite(s,owner,group);
+    const secondSession=await s.request('/invitations/accept','POST',undefined,{token:secondInvite.token,displayName:'Miembro dos',deviceLabel:'Otro',profileId:second.body.userId});assert.equal(secondSession.status,200);
+    assert.equal((await s.request(`/bands/${group}/members/${second.body.userId}`,'PATCH',owner.session,{role:'director',expectedVersion:1})).status,200);
+    assert.equal((await s.request('/profile','GET',secondSession.body.session)).status,401);
+  }finally{await s.close();}
+});
+
 test('workerd: invitation races, expiration, revocation and transactional rollback preserve recoverability',async()=>{
   const s=await setup();
   try{

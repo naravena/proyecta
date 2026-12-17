@@ -107,6 +107,26 @@
         }
       }
     },
+    "/invitations/profiles": {
+      "post": {
+        "operationId": "post_invitation_profiles",
+        "x-phase": 3,
+        "summary": "List selectable non-privileged profiles using a valid church invitation",
+        "security": [],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["token"], "properties": {"token": {"type": "string", "pattern": "^[a-f0-9]{64}$", "writeOnly": true}}}}}},
+        "responses": {"200": {"description": "Selectable profiles scoped to the invitation"}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
+      }
+    },
+    "/members": {
+      "post": {
+        "operationId": "post_member",
+        "x-phase": 3,
+        "summary": "Create a non-privileged church profile without a device",
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["displayName"], "properties": {"displayName": {"type": "string", "minLength": 1, "maxLength": 100}}}}}},
+        "responses": {"200": {"description": "Profile created"}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
+      }
+    },
     "/invitations/accept": {
       "post": {
         "operationId": "post_invitations_accept",
@@ -1591,6 +1611,8 @@
             "minLength": 1,
             "maxLength": 100
           },
+          "profileId": {"type": "string", "format": "uuid", "description": "Existing selectable non-privileged profile."},
+          "linkExisting": {"type": "boolean"},
           "deviceLabel": {
             "type": "string",
             "minLength": 1,

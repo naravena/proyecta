@@ -22,12 +22,13 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
   mf=new Miniflare(convertV4MiniflareOptions({modules:true,routes:['api.synthetic.test/*'],script:await readFile(join(scratch,'entry.js'),'utf8'),compatibilityDate:'2026-12-09',compatibilityFlags:['nodejs_compat'],bindings:{TURSO_DATABASE_URL:'https://synthetic.turso.io',TURSO_AUTH_TOKEN:secret(),BOOTSTRAP_TOKEN:bootstrap,RATE_LIMIT_KEY:secret(),ALLOWED_ORIGIN:'https://proyecta.test',RP_ID:'proyecta.test'},outboundService:req=>g.fetch(req)}));
   const worker=await mf.getWorker();let nextIp=1;
   async function api(path,method='GET',token,body){
-   const response=await worker.fetch('https://api.synthetic.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${nextIp++}`,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+   const response=await worker.fetch('https://api.synthetic.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${nextIp++}`,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{}),...(path==='/members' && method==='POST'?{'Idempotency-Key':crypto.randomUUID()}:{})},body:body?JSON.stringify(body):undefined});
    return {status:response.status,body:await response.json()};
   }
   const password='contraseña sintética administrativa';
   const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Administración sintética',workspaceName:'Iglesia sintética',password});assert.equal(boot.status,200);
   const owner=boot.body;assert.equal((await api('/admin/reinforce','POST',owner.session,{password})).status,200);
+  const member=await api('/members','POST',owner.session,{displayName:'Miembro sintético'});assert.equal(member.status,200);
   const invitation=await api('/invitations','POST',owner.session,{});assert.equal(invitation.status,200);
   server=await startPwaServer(resolve('apps/ensayo/web'),()=>0);
   browser=await chromium.launch();const context=await browser.newContext({serviceWorkers:'block'});let offline=false;
@@ -39,13 +40,17 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
    await route.fulfill({status:response.status,headers:Object.fromEntries(forwarded),body:await response.text()});
   });
   const page=await context.newPage();await page.goto(server.baseUrl);
-  await page.evaluate(async token=>{
+  const linkedId=await page.evaluate(async ({token,userId})=>{
    const {dispatch}=await import('/adapters/collaboration.js');
    await dispatch({action:'openLocal'});
-   const linked=await dispatch({action:'link',base:'https://api.synthetic.test/v1',token,name:'Miembro sintético',label:'Navegador'});
+   const available=await dispatch({action:'invitationProfiles',base:'https://api.synthetic.test/v1',token});
+   if (!available.profiles.some(p=>p.userId===userId)) throw new Error('Perfil precreado no disponible');
+   const linked=await dispatch({action:'link',base:'https://api.synthetic.test/v1',token,name:'Miembro sintético',label:'Navegador',profileId:userId});
    await dispatch({action:'activate',id:linked.profiles[0].id,band:null});await dispatch({action:'reconnect'});
    const wasm=await import('/wasm/proyecta_ensayo_web.js');await wasm.default();
-  },invitation.body.token);
+   return linked.profiles[0].userId;
+  },{token:invitation.body.token,userId:member.body.userId});
+  assert.equal(linkedId,member.body.userId);
   offline=true;await context.setOffline(true);
   const local=await page.evaluate(async ()=>{
    const {dispatch}=await import('/adapters/collaboration.js');const {invoke}=await import('/adapters/web.js');

@@ -1,5 +1,7 @@
 # Estado
 
+- 2026-12-17: perfiles de iglesia precreados sin dispositivo y selección al usar una invitación general; API, Desktop y PWA locales. El acceso sigue requiriendo invitación de iglesia; perfiles admin/director no son seleccionables sin autenticación. Las sesiones creadas por selección se revocan al promover el perfil; no se hacen cambios en servicios remotos. Migración nueva 0007 necesaria antes de desplegar la API. Siguiente paso: validar CI y aceptación; desplegar solo con autorización correspondiente.
+
 - 2026-12-17: backoffice de Ensayo desplegado y consulta real comprobada (HTTP 200); API Supabase actualizada, migración 0006 aplicada en `proyecta-ecosystem` y copia `proyecta-ecosystem-backoffice-20261217` creada previamente. Secretos configurados en Pages/API y acceso local cifrado para el usuario Windows. La protección adicional MFA/Access no está configurada; no se ha ejecutado ningún reset real.
 
 - 2026-12-17: adaptación local del backoffice a Pages Functions de Ensayo y exclusión de `/admin` del service worker; pruebas concretas de sesión y caché, más regresión PWA y compilación local con Wrangler. Cloudflare `proyecta-ensayo` no tenía secretos configurados; API identificada en documentación apunta a `proyecta-staging`, pendiente confirmar destino y migración Turso antes de alterar servicios reales. No desplegado ni configurado en la nube.

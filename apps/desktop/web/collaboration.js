@@ -489,6 +489,17 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     const selectedUser = () => state.profiles.find((item) => item.id === profile.value)?.userId;
     const isChurchAdmin = () => rosterCache?.members?.some(member => member.userId === selectedUser() && member.role === "admin");
     button(roster, "Cargar integrantes y roles de la iglesia", loadRoster);
+    const newMember = field(roster, "Nombre del nuevo integrante");
+    button(roster, "Crear integrante", async () => {
+      const name = newMember.value.trim();
+      if (!name) throw new Error("Introduce el nombre del integrante.");
+      const id=requireProfile(),key=JSON.stringify(["member",id,name]);
+      if(!bandOperations.has(key))bandOperations.set(key,crypto.randomUUID());
+      await send({action:"account",id,operation:{kind:"createMember",name,operation:bandOperations.get(key)}});
+      bandOperations.delete(key);
+      newMember.value = "";
+      await loadRoster();
+    });
     function showMembers() {
       members.replaceChildren();
       const selectedBand = state.profiles.find((p) => p.id === profile.value)
@@ -785,7 +796,16 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     );
     const name = field(linking, "Nombre visible");
     const label = field(linking, "Nombre de este dispositivo", "Proyecta");
+    const inviteProfile = select(linking, "Perfil existente", [["", "Crear identidad nueva"]]);
+    button(linking, "Consultar perfiles de la iglesia", async () => {
+      const {server,secret}=parseInviteInput(code.value,base.value,token.value);
+      const result=await send({action:"invitationProfiles",base:server,token:secret});
+      inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
+      for (const p of result.profiles) inviteProfile.add(new Option(p.displayName,p.userId));
+    });
+    inviteProfile.onchange = () => { if (inviteProfile.value) name.value=inviteProfile.selectedOptions[0].textContent || ""; };
     button(linking, "Vincular", async () => {
+      if (identityLink?.value && inviteProfile.value) throw new Error("Elige un perfil de la iglesia o una identidad vinculada, no ambos.");
       const invitation = code.value;
       const advancedToken = token.value;
       code.value = "";
@@ -802,6 +822,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         name: name.value,
         label: label.value,
         ...(identityLink?.value ? { existingProfileId: identityLink.value } : {}),
+        ...(inviteProfile.value ? { profileId: inviteProfile.value } : {}),
       });
     });
     const adminAccess = document.createElement("details");

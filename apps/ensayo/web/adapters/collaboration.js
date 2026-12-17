@@ -208,11 +208,12 @@ export async function dispatch(r) {
     case 'lock': generation++;key=null;localOpen=false;profiles=[];active=null;return status();
     case 'status':
     case 'syncStatus':return status();
+    case 'invitationProfiles': return request({base:r.base},'/invitations/profiles',{token:r.token});
     case 'link': {
       if (!key && !localOpen) throw new Error('Abre perfiles');
       const epoch=generation;
       const existing = r.existingProfileId ? profile(r.existingProfileId) : null;
-      const result=await request({base:r.base,session:existing?.session},'/invitations/accept',{token:r.token,displayName:r.name,deviceLabel:r.label,...(existing?{linkExisting:true}:{})});
+      const result=await request({base:r.base,session:existing?.session},'/invitations/accept',{token:r.token,displayName:r.name,deviceLabel:r.label,...(existing?{linkExisting:true}:{}),...(r.profileId?{profileId:r.profileId}:{})});
       if (generation!==epoch) throw new Error('El perfil cambió');
       return saveAuthProfile(r.base, r.name, result);
     }
@@ -330,6 +331,7 @@ export async function dispatch(r) {
       if(op.kind==='invitation') return request(p,'/invitations',op.band?{bandId:op.band}:{});
       if(op.kind==='createBand') return request(p,'/bands',{name:op.name},'POST',op.operation);
       if(op.kind==='members') return request(p,'/members');
+      if(op.kind==='createMember') return request(p,'/members',{displayName:op.name},undefined,op.operation);
       if(op.kind==='addBandMember') return request(p,`/bands/${op.band}/members`,{userId:op.user});
       if(op.kind==='setBandMemberRole') return request(p,`/bands/${op.band}/members/${op.user}`,{role:op.role,expectedVersion:op.expectedVersion},'PATCH');
       if(op.kind==='setMemberRole') return request(p,`/members/${op.user}`,{role:op.role,expectedVersion:op.expectedVersion},'PATCH');

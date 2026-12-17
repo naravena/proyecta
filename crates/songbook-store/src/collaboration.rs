@@ -365,16 +365,23 @@ pub async fn link_profile(
     name: String,
     label: String,
     existing_session: Option<String>,
+    profile_id: Option<Uuid>,
 ) -> Result<Profile, String> {
-    let response =
-        ApiClient::link_with_session(&base, &token, &name, &label, existing_session.as_deref())
-            .await
-            .map_err(|e| match e {
-                proyecta_turso_sync::api::ApiFailure::Conflict => {
-                    "Esta identidad ya pertenece a esa iglesia o grupo".to_owned()
-                }
-                _ => "No se pudo vincular el dispositivo; revisa invitación y conexión".to_owned(),
-            })?;
+    let response = ApiClient::link_with_session(
+        &base,
+        &token,
+        &name,
+        &label,
+        existing_session.as_deref(),
+        profile_id,
+    )
+    .await
+    .map_err(|e| match e {
+        proyecta_turso_sync::api::ApiFailure::Conflict => {
+            "Esta identidad ya pertenece a esa iglesia o grupo".to_owned()
+        }
+        _ => "No se pudo vincular el dispositivo; revisa invitación y conexión".to_owned(),
+    })?;
     profile_from_auth(base, name, response)
 }
 
@@ -448,6 +455,16 @@ pub enum Command {
             deserialize_with = "parse_optional_uuid"
         )]
         existing_profile_id: Option<Uuid>,
+        #[serde(
+            default,
+            rename = "profileId",
+            deserialize_with = "parse_optional_uuid"
+        )]
+        profile_id: Option<Uuid>,
+    },
+    InvitationProfiles {
+        base: String,
+        token: String,
     },
     CreateWorkspace {
         base: String,
@@ -576,6 +593,11 @@ pub enum AccountCommand {
         operation: Uuid,
     },
     Members,
+    CreateMember {
+        name: String,
+        #[serde(deserialize_with = "parse_required_uuid")]
+        operation: Uuid,
+    },
     AddBandMember {
         #[serde(deserialize_with = "parse_required_uuid")]
         band: Uuid,
@@ -640,6 +662,9 @@ pub async fn dispatch(
                     client.create_band(name, operation).await
                 }
                 AccountCommand::Members => client.members().await,
+                AccountCommand::CreateMember { name, operation } => {
+                    client.create_member(&name, operation).await
+                }
                 AccountCommand::AddBandMember { band, user } => {
                     client.add_band_member(band, user).await
                 }
@@ -713,12 +738,18 @@ pub async fn dispatch(
                     _ => "No se completó la recuperación. Comprueba los datos, la conexión o vuelve a intentarlo más tarde".into(),
                 })
         }
+        Command::InvitationProfiles { base, token } => {
+            ApiClient::invitation_profiles(&base, &token)
+                .await
+                .map_err(|_| "No se pudieron consultar perfiles; revisa la invitación".into())
+        }
         Command::Link {
             base,
             token,
             name,
             label,
             existing_profile_id,
+            profile_id,
         } => {
             let (generation, existing_session) = {
                 let state = lock()?;
@@ -731,8 +762,15 @@ pub async fn dispatch(
                 };
                 (state.generation, session)
             };
-            let profile =
-                link_profile(base, Zeroizing::new(token), name, label, existing_session).await?;
+            let profile = link_profile(
+                base,
+                Zeroizing::new(token),
+                name,
+                label,
+                existing_session,
+                profile_id,
+            )
+            .await?;
             let mut state = lock()?;
             if state.generation != generation {
                 return Err("El perfil cambió durante la vinculación".into());
@@ -1062,6 +1100,26 @@ pub async fn dispatch(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn selected_profile_commands_require_uuid_and_idempotency() {
+        use super::{AccountCommand, Command};
+        let valid = serde_json::json!({"action":"link","base":"https://api.example/v1","token":"token","name":"John","label":"PC","profileId":"a35dff07-88ee-45a3-b7ef-02a208c1c151"});
+        assert!(matches!(
+            serde_json::from_value::<Command>(valid.clone()),
+            Ok(Command::Link {
+                profile_id: Some(_),
+                ..
+            })
+        ));
+        let mut invalid = valid;
+        invalid["profileId"] = serde_json::json!("not-a-uuid");
+        assert!(serde_json::from_value::<Command>(invalid).is_err());
+        assert!(serde_json::from_value::<AccountCommand>(
+            serde_json::json!({"kind":"createMember","name":"John"})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<AccountCommand>(serde_json::json!({"kind":"createMember","name":"John","operation":"a35dff07-88ee-45a3-b7ef-02a208c1c151"})).is_ok());
+    }
     use super::*;
     #[test]
     fn device_profiles_open_without_phrase_and_preserve_existing_vaults() {
