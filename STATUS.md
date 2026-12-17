@@ -1,5 +1,7 @@
 # Estado
 
+- 2026-12-17: backoffice de Ensayo desplegado y consulta real comprobada (HTTP 200); API Supabase actualizada, migración 0006 aplicada en `proyecta-ecosystem` y copia `proyecta-ecosystem-backoffice-20261217` creada previamente. Secretos configurados en Pages/API y acceso local cifrado para el usuario Windows. La protección adicional MFA/Access no está configurada; no se ha ejecutado ningún reset real.
+
 - 2026-12-17: adaptación local del backoffice a Pages Functions de Ensayo y exclusión de `/admin` del service worker; pruebas concretas de sesión y caché, más regresión PWA y compilación local con Wrangler. Cloudflare `proyecta-ensayo` no tenía secretos configurados; API identificada en documentación apunta a `proyecta-staging`, pendiente confirmar destino y migración Turso antes de alterar servicios reales. No desplegado ni configurado en la nube.
 
 - Visor/control web: interfaz y transporte LAN web implementados; suite TDD optativa con iPhone WebKit 5/5 tras 0/4 inicial. PWA 8/8 y smoke Rust/SQLite 7/7. La intercepción no acredita HTTPS/HTTP, CORS, permisos, servidor real ni conectividad física; pendiente integrar la suite en CI y verificar Safari/iPhone real.

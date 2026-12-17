@@ -70,6 +70,7 @@ Característica: Portal web de Proyecta
     # Entorno: Bun local, servidor y API sintéticos; no acredita configuración Cloudflare
     # Prueba: apps/ensayo/tests/backoffice.test.ts :: backoffice de Ensayo exige sesión y restringe las rutas
     # Prueba: apps/ensayo/tests/backoffice.test.ts :: service worker no intercepta rutas administrativas
+    # Prueba: apps/ensayo/tests/backoffice.test.ts :: Pages habilita el rechazo seguro de redirecciones
     Dada la aplicación web de Ensayo
     Cuando se consulta el backoffice sin sesión o una ruta administrativa no admitida
     Entonces se exige identificación o se rechaza la ruta

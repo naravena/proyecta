@@ -2,6 +2,10 @@ import { expect, test } from 'bun:test';
 import { handleAdmin } from '../functions/admin/[[path]]';
 import { passwordHash } from '../../website/src/auth';
 
+test('Pages habilita el rechazo seguro de redirecciones', async () => {
+  expect(await Bun.file('apps/ensayo/wrangler.toml').text()).toContain('fetch_redirect_error');
+});
+
 test('backoffice de Ensayo exige sesión y restringe las rutas', async () => {
   const env = { ADMIN_USER: 'owner', ADMIN_PASSWORD_HASH: await passwordHash('a'.repeat(48)), SESSION_SECRET: 'b'.repeat(64), PLATFORM_ADMIN_TOKEN: 'c'.repeat(64), PLATFORM_API_BASE: 'https://api.example/v1' };
   const request = (path: string, init?: RequestInit) => new Request('https://ensayo.example' + path, init);

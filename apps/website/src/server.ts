@@ -120,7 +120,7 @@ export async function handle(request: Request, env: Env, fetcher = fetch): Promi
       }
       if (path !== '/admin/churches' || request.method !== 'GET') return problem(405,'Método no permitido');
       const response=await fetcher(base.href+'/platform/workspaces',{headers,redirect:'error'});
-      if (!response.ok) return problem(502,'No se pudieron consultar las iglesias');
+      if (!response.ok) { console.error('Backoffice API status:', response.status); return problem(502,'No se pudieron consultar las iglesias'); }
       const data=await response.json() as {total:number,workspaces:Array<{id:string,name:string,status:string,members:Array<{userId:string,name:string,role:string,status:string}>}>};
       if (!Array.isArray(data.workspaces)) return problem(502,'Respuesta no válida');
       const churches=data.workspaces.map(w=>`<section><h2>${esc(w.name)}</h2><p>${esc(w.id)} · ${esc(w.status)}</p><ul>${w.members.map(m=>`<li>${esc(m.name)} · ${esc(m.userId)} · ${esc(m.role)} · ${esc(m.status)}${m.role==='admin' && m.status==='active' && w.status==='active' ? `<form method="post" action="/admin/churches/reset"><input type="hidden" name="workspaceId" value="${esc(w.id)}"><input type="hidden" name="userId" value="${esc(m.userId)}"><input type="hidden" name="operationId" value="${crypto.randomUUID()}"><button>Generar contraseña temporal</button></form>`:''}</li>`).join('')}</ul></section>`).join('');
@@ -165,7 +165,8 @@ export async function handle(request: Request, env: Env, fetcher = fetch): Promi
       }
     }
     return result ? html(result) : problem(404, 'Página no encontrada');
-  } catch {
+  } catch (error) {
+    console.error('Error de backoffice:', error instanceof Error ? error.name : 'unknown');
     return problem(502, 'No se pudo consultar la fuente de GitHub');
   }
 }
