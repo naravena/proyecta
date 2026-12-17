@@ -91,6 +91,18 @@ Característica: Offline
       | Chromium |
       | WebKit |
 
+  @QA-OFF-011 @P1 @sistema @automatizada
+  Escenario: Visor y control PWA con red simulada en iPhone WebKit
+    # Entorno: WebKit emulado; HTTP interceptado, no Safari ni LAN física
+    # Prueba: apps/ensayo/tests/pwa-lan-acceptance.mjs :: iPhone WebKit: rechaza enlaces públicos o alterados sin enviar solicitudes
+    # Prueba: apps/ensayo/tests/pwa-lan-acceptance.mjs :: iPhone WebKit: control avanza y restaura pantalla negra
+    # Prueba: apps/ensayo/tests/pwa-lan-acceptance.mjs :: iPhone WebKit: visor escenario muestra acordes y no envía órdenes
+    # Prueba: apps/ensayo/tests/pwa-lan-acceptance.mjs :: iPhone WebKit: visor no pierde contenido al cambiar orientación y tema
+    # Prueba: apps/ensayo/tests/pwa-lan-acceptance.mjs :: iPhone WebKit: conexión interrumpida informa y recupera
+    Dado un dispositivo emulado y una conexión sintética
+    Cuando se usan el visor y el control o se interrumpe la conexión
+    Entonces se respeta el rol, se muestra la proyección y se informa de la desconexión
+
   @QA-OFF-008 @P0 @aceptación @pendiente
   Escenario: PWA instalada en Safari sin conexión
     # Entorno: iPhone físico

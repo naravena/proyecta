@@ -10,6 +10,7 @@ Reutiliza `apps/ensayo/web` y `apps/shared-web`; no frontend alternativo ni bund
 - `bun tools/build-ensayo-web.mjs` genera bindings, WASM, copia el icono existente y calcula la lista pública/hash de caché. Los generados están ignorados; servir el directorio web completo después del build.
 - `cargo build -p proyecta-ensayo-web --example music_bridge --locked`; `bun apps/ensayo/tests/wasm.mjs` comprueba paridad nativa/WASM.
 - `bunx playwright install chromium webkit`; `bun apps/ensayo/tests/web.mjs` valida UI, almacenamiento, offline, actualización SW y transporte sintético. No prueba Safari físico ni staging.
+- Suite de visor/control: `bun apps/ensayo/tests/pwa-lan-acceptance.mjs`. Emula iPhone con WebKit e intercepta HTTP con datos sintéticos. No se incluye todavía en CI ni acredita CORS, contenido mixto, LAN física o Safari real.
 
 ## Publicación automática
 
@@ -24,6 +25,8 @@ iPhone/iPad: Compartir → Añadir a pantalla de inicio. Otros navegadores: Inst
 El navegador puede eliminar datos por cuota, configuración o desinstalación. Los errores de escritura no confirman guardado. Exportar canciones con regularidad (el formato existente no incluye repertorios ni sesiones). Nunca limpiar el sitio para resolver un conflicto con cambios pendientes. Los perfiles nuevos no requieren clave local: la sesión solo permanece en memoria y, al reabrir, la biblioteca descargada se puede consultar sin conexión; para enviar cambios se debe iniciar sesión o volver a vincular el dispositivo. Para migrar un almacén anterior se necesita su clave original y se conserva la copia cifrada. Una sesión revocada detiene envíos, pero no se promete borrar remotamente datos offline.
 
 LAN funciona solo en la red local, no por Internet: abrir por separado la página HTTP/QR de Escenario existente e importar el cancionero exportado. Para acceso remoto se usa la PWA HTTPS con la API de la iglesia. El botón «Sincronizar cancionero» pide confirmar la iglesia activa y encola canciones locales nuevas y ediciones; las colisiones o revisiones obsoletas requieren revisión y no borran los borradores. No se intentan saltar mixed content, CORS ni restricciones de Safari.
+
+LAN: el visor y control web pueden intentar conectar con un enlace HTTP de IP privada, pero el navegador y el servidor pueden bloquearlo por contenido mixto, permisos de red local o CORS. La comunicación real aún no está acreditada; si falla, abre por separado la página HTTP/QR del PC. Importar canciones sigue siendo mediante archivo; no se eluden las restricciones del navegador.
 
 ## Puertas de distribución
 

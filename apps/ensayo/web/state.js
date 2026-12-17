@@ -6,6 +6,9 @@ export const preference = {
 export const state = {
   library: { songs: [], setlists: [] },
   tab: 'library',
+  lanSession: null,
+  remote: { snapshot: null, error: '', connectionState: 'connected' },
+  viewer: { snapshot: null, error: '', output: 'projector', clean: false },
   query: '',
   reader: null,
   readerRequest: 0,

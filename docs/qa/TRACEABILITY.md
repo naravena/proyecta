@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (167):** automatizada: 157, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (168):** automatizada: 158, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -88,6 +88,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-OFF-007 | [Actualizar Android sin perder el estado](features/offline.feature) | P0 | aceptación | — | manual |
 | QA-OFF-009 | [Conexión y aviso web adaptados al diseño en &lt;motor&gt;](features/offline.feature) | P1 | sistema | [`chromium: conexión web y aviso de actualización respetan el diseño`](../../apps/ensayo/tests/web.mjs)<br>[`webkit: conexión web y aviso de actualización respetan el diseño`](../../apps/ensayo/tests/web.mjs) | automatizada |
 | QA-OFF-010 | [Barra de transposición del lector en &lt;motor&gt;](features/offline.feature) | P1 | sistema | [`chromium: lector adapta la barra de transposición a móvil y tablet`](../../apps/ensayo/tests/web.mjs)<br>[`webkit: lector adapta la barra de transposición a móvil y tablet`](../../apps/ensayo/tests/web.mjs) | automatizada |
+| QA-OFF-011 | [Visor y control PWA con red simulada en iPhone WebKit](features/offline.feature) | P1 | sistema | [`iPhone WebKit: rechaza enlaces públicos o alterados sin enviar solicitudes`](../../apps/ensayo/tests/pwa-lan-acceptance.mjs)<br>[`iPhone WebKit: control avanza y restaura pantalla negra`](../../apps/ensayo/tests/pwa-lan-acceptance.mjs)<br>[`iPhone WebKit: visor escenario muestra acordes y no envía órdenes`](../../apps/ensayo/tests/pwa-lan-acceptance.mjs)<br>[`iPhone WebKit: visor no pierde contenido al cambiar orientación y tema`](../../apps/ensayo/tests/pwa-lan-acceptance.mjs)<br>[`iPhone WebKit: conexión interrumpida informa y recupera`](../../apps/ensayo/tests/pwa-lan-acceptance.mjs) | automatizada |
 | QA-OFF-008 | [PWA instalada en Safari sin conexión](features/offline.feature) | P0 | aceptación | — | pendiente |
 | QA-PER-001 | [Conservar propietario y último administrador](features/permisos.feature) | P0 | integración | [`owner and last admin survive demotion, removal and soft deletion`](../../tools/turso/test/ecosystem.test.mjs) | automatizada |
 | QA-PER-002 | [Un miembro no hereda privilegios del director](features/permisos.feature) | P0 | integración de sistemas | [`workerd: band member collaboration does not grant director, global key, administration or foreign church access`](../../apps/api/tests/runtime.test.mjs) | automatizada |
