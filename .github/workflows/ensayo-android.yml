@@ -34,7 +34,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
-      - run: python apps/ensayo/tests/test_android_config.py
+      - run: cargo test -p proyecta-ci-tools --locked
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium
       - run: |
@@ -86,8 +86,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - run: bun install --frozen-lockfile
       - run: bun run --cwd apps/ensayo android:init
-      - run: python apps/ensayo/scripts/configure-android.py
-      - run: python .github/scripts/retry_maven.py bun run --cwd apps/ensayo android:apk
+      - run: cargo run -p proyecta-ci-tools --locked -- configure-android
+      - run: cargo run -p proyecta-ci-tools --locked -- retry-maven -- bun run --cwd apps/ensayo android:apk
       # Deliberately no upload-artifact or release step. Unsigned output is validation only.
       - name: Confirm no signed APK was produced
         run: |

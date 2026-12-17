@@ -66,8 +66,8 @@ jobs:
           mkdir -p "$HOME/.android"
           printf '%s' "$ORIGINAL_KEYSTORE" | base64 --decode > "$HOME/.android/proyecta-ensayo-preview.jks"
           chmod 600 "$HOME/.android/proyecta-ensayo-preview.jks"
-      - run: python apps/ensayo/scripts/configure-android.py
-      - run: python .github/scripts/retry_maven.py bun run --cwd apps/ensayo android:apk --config "$ENSAYO_ANDROID_CONFIG"
+      - run: cargo run -p proyecta-ci-tools --locked -- configure-android
+      - run: cargo run -p proyecta-ci-tools --locked -- retry-maven -- bun run --cwd apps/ensayo android:apk --config "$ENSAYO_ANDROID_CONFIG"
       - name: Verify signature and checksum
         run: |
           python - <<'PYCODE'

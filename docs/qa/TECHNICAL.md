@@ -15,12 +15,12 @@ Comprobaciones automatizadas de infraestructura, contratos y adaptadores que no 
 | QA-TEC-009 | Validación OpenAPI y reserva del transporte colaborativo | `tools/turso/test/contracts.test.mjs :: OpenAPI validates and reserves collaborative transport for F4` | contrato · Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto |
 | QA-TEC-010 | Paridad de respuestas WASM y Rust nativo | `apps/ensayo/tests/wasm.mjs :: Adaptadores WASM y Rust nativo: todos los tonos soportados y valores fuera de rango` | contrato · PWA; WASM real y puente Rust local según el caso |
 | QA-TEC-011 | Fixtures de límites de canción en workerd | `apps/api/tests/runtime.test.mjs :: workerd: shared Rust/TS song boundary fixtures` | contrato · API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado |
-| QA-TEC-012 | Guards de selección Git o reintentos Maven | `.github/scripts/test_validation.py :: test_real_push_and_pr_diffs_select_transitive_consumers` | componente · verificación de tooling local |
-| QA-TEC-013 | Guards de selección Git o reintentos Maven | `.github/scripts/test_validation.py :: test_fallback_and_regression_do_not_imply_packaging` | componente · verificación de tooling local |
-| QA-TEC-014 | Guards de selección Git o reintentos Maven | `.github/scripts/test_validation.py :: test_only_maven_downloads_retry` | componente · verificación de tooling local |
-| QA-TEC-015 | Guards de selección Git o reintentos Maven | `.github/scripts/test_validation.py :: test_bounded_retries_preserve_exit` | componente · verificación de tooling local |
-| QA-TEC-016 | Reglas de configuración y firma Android | `apps/ensayo/tests/test_android_config.py :: test_validation_is_unsigned_and_idempotent` | componente · verificación de tooling local |
-| QA-TEC-017 | Reglas de configuración y firma Android | `apps/ensayo/tests/test_android_config.py :: test_distribution_without_original_key_fails_closed` | componente · verificación de tooling local |
+| QA-TEC-012 | Guards de selección Git o reintentos Maven | `crates/ci-tools/src/scope.rs :: test_real_push_and_pr_diffs_select_transitive_consumers` | componente · verificación de tooling local |
+| QA-TEC-013 | Guards de selección Git o reintentos Maven | `crates/ci-tools/src/scope.rs :: test_fallback_and_regression_do_not_imply_packaging` | componente · verificación de tooling local |
+| QA-TEC-014 | Guards de selección Git o reintentos Maven | `crates/ci-tools/src/retry_maven.rs :: test_only_maven_downloads_retry` | componente · verificación de tooling local |
+| QA-TEC-015 | Guards de selección Git o reintentos Maven | `crates/ci-tools/src/retry_maven.rs :: test_bounded_retries_preserve_exit` | componente · verificación de tooling local |
+| QA-TEC-016 | Reglas de configuración y firma Android | `crates/ci-tools/src/configure_android.rs :: test_validation_is_unsigned_and_idempotent` | componente · verificación de tooling local |
+| QA-TEC-017 | Reglas de configuración y firma Android | `crates/ci-tools/src/configure_android.rs :: test_distribution_without_original_key_fails_closed` | componente · verificación de tooling local |
 | QA-TEC-018 | Resultado, ciclo de vida y diagnósticos del runner | `apps/ensayo/tests/runner.test.mjs :: cleanup continues in reverse order and preserves both failures` | componente · verificación de tooling local |
 | QA-TEC-019 | Resultado, ciclo de vida y diagnósticos del runner | `apps/ensayo/tests/runner.test.mjs :: artifact write failure preserves the original error and stops tracing` | componente · verificación de tooling local |
 | QA-TEC-020 | Resultado, ciclo de vida y diagnósticos del runner | `apps/ensayo/tests/runner.test.mjs :: runner exit and JUnit: empty` | componente · verificación de tooling local |
@@ -33,4 +33,4 @@ Comprobaciones automatizadas de infraestructura, contratos y adaptadores que no 
 | QA-TEC-027 | CDP abre la ventana del operador en un perfil temporal antes de ejecutar la suite Desktop | `apps/desktop/tests/e2e.mjs :: Desktop: el operador responde por CDP con WebView2` | sistema · Windows WebView2 |
 | QA-TEC-028 | Trabajadores concurrentes, fallo original y orden de JUnit | `apps/ensayo/tests/runner.test.mjs :: runner exit and JUnit: parallel` | componente · Bun local |
 | QA-TEC-029 | Socket LAN aceptado espera petición diferida | `apps/desktop/src-tauri/src/lan.rs :: accepted_socket_waits_for_delayed_request` | componente · Windows; TCP local, sin aceptación física |
-| QA-TEC-030 | Despliegue web condicionado a validación | `.github/scripts/test_validation.py :: test_web_production_deploy_requires_validated_main_push` | componente · verificación de tooling local |
+| QA-TEC-030 | Despliegue web condicionado a validación | `crates/ci-tools/src/lib.rs :: test_web_production_deploy_requires_validated_main_push` | componente · verificación de tooling local |

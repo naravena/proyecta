@@ -4,7 +4,7 @@ const ensayo = [bun, 'run', '--cwd', 'apps/ensayo'];
 const product = Bun.argv.includes('--dev') ? [...ensayo, 'tauri', 'android', 'dev'] : [...ensayo, 'android:apk'];
 for (const command of [
   [...ensayo, 'android:init'],
-  [process.platform === 'win32' ? 'python' : 'python3', 'apps/ensayo/scripts/configure-android.py'],
+  ['cargo', 'run', '-p', 'proyecta-ci-tools', '--locked', '--', 'configure-android'],
   product,
 ]) {
   const status = await Bun.spawn(command, { env, stdout: 'inherit', stderr: 'inherit' }).exited;
