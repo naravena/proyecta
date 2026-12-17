@@ -43,6 +43,7 @@ let displaysHost = null;
 let displaysCleanup = null;
 let sharedHost = null;
 let sharedCleanup = null;
+let sharedSyncSummary = null;
 const defaultLayoutPrefs = { sidebarCollapsed: false, sidebarWidth: 204, railWidth: 320, serviceSplit: 0.44 };
 let layoutPrefs = loadLayoutPrefs();
 
@@ -744,7 +745,8 @@ function renderOperator() {
     '<main class="v0-main ' + (isIntegrated ? "is-integrated-main" : "") + '" data-workspace="' + workspace + '"><div class="v0-page ' + (workspace === "service" ? "v0-service-page" : workspace === "bible" ? "v0-bible-page" : "v0-content-page") + '">' + page + '</div></main>' +
     (!isIntegrated ? '<div class="win-resizer" data-resize="rail" role="separator" aria-orientation="vertical" aria-label="Redimensionar panel de proyección" aria-valuemin="240" aria-valuemax="460" aria-valuenow="' + layoutPrefs.railWidth + '" tabindex="0"></div>' + renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) : '') +
     '</div>' + renderControlDock(previewEntry, previewSlide, liveEntry) +
-    '<footer class="v0-statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin Internet</span><span>' + state.songs.length + ' canciones · ' + state.service.length + ' elementos</span></footer></div>';
+    '<footer class="v0-statusbar"><span><i class="status-dot"></i>Guardado local en este PC · Sin Internet</span><span class="win-statusbar-sync" data-shared-statusbar></span><span>' + state.songs.length + ' canciones · ' + state.service.length + ' elementos</span></footer></div>';
+  updateSharedStatusbar();
 
   if (workspace === "displays" && displaysHost) {
     app.querySelector(".v0-main")?.replaceChildren(displaysHost);
@@ -1437,20 +1439,60 @@ async function start() {
 }
 start();
 
+function updateSharedStatusbar() {
+  const host = app.querySelector("[data-shared-statusbar]");
+  if (!host) return;
+  const active = sharedSyncSummary?.active;
+  if (!active) { host.replaceChildren(); return; }
+  const syncing = ["authentication", "download", "apply"].includes(active.phase);
+  if (syncing) {
+    const label = document.createElement("span");
+    const known = Number.isInteger(active.totalSongs) && active.totalSongs > 0 && Number.isInteger(active.downloadedSongs);
+    label.textContent = known ? `Descargando cancionero: ${active.downloadedSongs} de ${active.totalSongs}` : (active.connection || "Descargando cancionero…");
+    const bar = document.createElement("progress");
+    bar.className = "win-statusbar-progress";
+    bar.setAttribute("aria-label", "Progreso de descarga del cancionero");
+    if (known) {
+      bar.max = active.totalSongs;
+      bar.value = Math.min(active.downloadedSongs, active.totalSongs);
+    }
+    host.replaceChildren(label, bar);
+    return;
+  }
+  if (active.needsAuthentication || active.phase === "reauthorize") {
+    host.textContent = "Sesión compartida revocada · vuelve a iniciar sesión";
+    return;
+  }
+  if (active.phase === "error") {
+    host.textContent = "Error al descargar cancionero · copia local conservada";
+    return;
+  }
+  host.replaceChildren();
+}
+
 if (view === 'operator') {
   const sharedSignal = request => invoke('shared_action', {request}).catch(() => {});
   window.addEventListener('online', () => sharedSignal({action:'reconnect'}));
   document.addEventListener('visibilitychange', () => sharedSignal({action:'foreground',active:!document.hidden}));
 }
 if (view === 'operator') {
-  setInterval(async () => {
-    if (document.hidden) return;
-    try {
-      const report = await invoke('shared_action', {request:{action:'status'}});
-      const control = document.querySelector('[data-action="shared-library"]');
-      if (control) control.textContent = report.newPublicationAvailable ? 'Nueva revisión disponible · directo sin cambios' : 'Biblioteca compartida';
-    } catch { /* Local projection never depends on collaboration. */ }
-  }, 30000);
+  let sharedPollTimer = null;
+  const pollSharedStatus = async () => {
+    clearTimeout(sharedPollTimer);
+    let nextDelay = 30000;
+    if (!document.hidden) {
+      try {
+        const report = await invoke('shared_action', {request:{action:'status'}});
+        sharedSyncSummary = report;
+        updateSharedStatusbar();
+        const control = document.querySelector('[data-action="shared-library"]');
+        if (control) control.textContent = report.newPublicationAvailable ? 'Nueva revisión disponible · directo sin cambios' : 'Biblioteca compartida';
+        if (["authentication", "download", "apply"].includes(report?.active?.phase)) nextDelay = 1200;
+      } catch { /* Local projection never depends on collaboration. */ }
+    }
+    sharedPollTimer = setTimeout(pollSharedStatus, nextDelay);
+  };
+  sharedPollTimer = setTimeout(pollSharedStatus, 3000);
 
   document.addEventListener("pointerdown", (event) => {
     const resizer = event.target.closest("[data-resize]");

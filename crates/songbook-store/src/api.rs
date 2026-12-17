@@ -502,6 +502,18 @@ impl SongbookStore {
             .map_err(error)
     }
 
+    pub fn api_snapshot_song_count(&self, scope: &str) -> Result<u64, String> {
+        self.connection
+            .query_row(
+                "SELECT COUNT(*) FROM api_snapshot WHERE scope=? AND kind='song'
+                 AND COALESCE(json_extract(document,'$.document.deleted'),0)=0
+                 AND json_type(document,'$.document.song')='object'",
+                params![scope],
+                |row| row.get(0),
+            )
+            .map_err(error)
+    }
+
     /// Explicit manual choice. Original drafts are never erased, including when
     /// selecting the remote version (replacement=None). Rebase uses a new UUID.
     pub fn resolve_api_pending(
@@ -689,6 +701,31 @@ pub struct SyncReport {
     pub phase: &'static str,
     pub message: String,
     pub last_sync_ms: Option<u64>,
+    pub downloaded_songs: Option<u64>,
+    pub total_songs: Option<u64>,
+    pub needs_authentication: bool,
+}
+
+impl SyncReport {
+    pub fn download_message(downloaded_songs: Option<u64>, total_songs: Option<u64>) -> String {
+        match (downloaded_songs, total_songs) {
+            (Some(downloaded), Some(total)) if total > 0 => {
+                format!("Descargando cancionero: {downloaded} de {total} canciones")
+            }
+            _ => "Descargando cancionero y repertorios".into(),
+        }
+    }
+}
+
+enum CycleError {
+    Reauthorize,
+    Message(String),
+}
+
+impl From<String> for CycleError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
 }
 
 pub type ApiSyncTask = (
@@ -730,14 +767,21 @@ impl ApiSync {
             phase: "waiting",
             message: "Esperando sincronización".into(),
             last_sync_ms: None,
+            downloaded_songs: None,
+            total_songs: None,
+            needs_authentication: false,
         });
         let task = tokio::spawn(async move {
             let mut store = SongbookStore::open(&path)?;
             let previous_sync = store.api_last_sync(&self.scope())?;
             status.send_modify(|current| current.last_sync_ms = previous_sync);
             let mut foreground = foreground;
-            self.report_cycle(&mut store, SyncTrigger::Open, foreground, &status)
-                .await;
+            if self
+                .report_cycle(&mut store, SyncTrigger::Open, foreground, &status)
+                .await
+            {
+                return Ok(());
+            }
             let mut timer = tokio::time::interval(FOREGROUND_INTERVAL);
             timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
@@ -751,8 +795,12 @@ impl ApiSync {
                     },
                     _=timer.tick()=>SyncTrigger::ForegroundTick,
                 };
-                self.report_cycle(&mut store, trigger, foreground, &status)
-                    .await;
+                if self
+                    .report_cycle(&mut store, trigger, foreground, &status)
+                    .await
+                {
+                    return Ok(());
+                }
             }
         });
         (sender, reports, task)
@@ -772,38 +820,77 @@ impl ApiSync {
         trigger: SyncTrigger,
         foreground: bool,
         status: &tokio::sync::watch::Sender<SyncReport>,
-    ) {
-        let update = |phase, message: &str| {
+    ) -> bool {
+        let update = |phase,
+                      message: &str,
+                      downloaded_songs: Option<u64>,
+                      total_songs: Option<u64>,
+                      needs_authentication: bool| {
             status.send_modify(|current| {
                 current.phase = phase;
                 current.message = message.to_owned();
+                current.downloaded_songs = downloaded_songs;
+                current.total_songs = total_songs;
+                current.needs_authentication = needs_authentication;
             });
         };
         match self.trigger(store, trigger, foreground, &update).await {
-            Ok(None) if !foreground => update(
-                "offline",
-                "Trabajo local sin sincronización en segundo plano",
-            ),
-            Ok(None) => {}
-            Ok(Some(false)) => update("download", "Descargando cancionero y repertorios"),
-            Ok(Some(true)) => {
+            Ok(None) if !foreground => {
+                update(
+                    "offline",
+                    "Trabajo local sin sincronización en segundo plano",
+                    None,
+                    None,
+                    false,
+                );
+                false
+            }
+            Ok(None) => false,
+            Ok(Some((false, downloaded, total))) => {
+                update(
+                    "download",
+                    &SyncReport::download_message(downloaded, total),
+                    downloaded,
+                    total,
+                    false,
+                );
+                false
+            }
+            Ok(Some((true, downloaded, _total))) => {
                 let timestamp = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .ok()
                     .and_then(|time| u64::try_from(time.as_millis()).ok());
                 if let Some(time) = timestamp {
                     if let Err(error) = store.set_api_last_sync(&self.scope(), time) {
-                        update("error", &error);
-                        return;
+                        update("error", &error, None, None, false);
+                        return false;
                     }
                 }
                 status.send_modify(|current| {
                     current.phase = "complete";
                     current.message = "Sincronizado".into();
                     current.last_sync_ms = timestamp;
+                    current.downloaded_songs = downloaded;
+                    current.total_songs = None;
+                    current.needs_authentication = false;
                 });
+                false
             }
-            Err(error) => update("error", &error),
+            Err(CycleError::Reauthorize) => {
+                update(
+                    "reauthorize",
+                    "Sesión revocada o caducada; vuelve a iniciar sesión",
+                    None,
+                    None,
+                    true,
+                );
+                true
+            }
+            Err(CycleError::Message(error)) => {
+                update("error", &error, None, None, false);
+                false
+            }
         }
     }
 
@@ -812,8 +899,8 @@ impl ApiSync {
         store: &mut SongbookStore,
         trigger: SyncTrigger,
         foreground: bool,
-        update: &(impl Fn(&'static str, &str) + Sync),
-    ) -> Result<Option<bool>, String> {
+        update: &(impl Fn(&'static str, &str, Option<u64>, Option<u64>, bool) + Sync),
+    ) -> Result<Option<(bool, Option<u64>, Option<u64>)>, CycleError> {
         if !foreground {
             return Ok(None);
         }
@@ -821,10 +908,9 @@ impl ApiSync {
             return Ok(None);
         };
         {
-            let schedule = self
-                .schedule
-                .lock()
-                .map_err(|_| "Estado de sincronización no disponible")?;
+            let schedule = self.schedule.lock().map_err(|_| {
+                CycleError::Message("Estado de sincronización no disponible".into())
+            })?;
             if Instant::now() < schedule.0
                 && (schedule.1 > 0 || matches!(trigger, SyncTrigger::ForegroundTick))
             {
@@ -835,7 +921,7 @@ impl ApiSync {
         let mut schedule = self
             .schedule
             .lock()
-            .map_err(|_| "Estado de sincronización no disponible")?;
+            .map_err(|_| CycleError::Message("Estado de sincronización no disponible".into()))?;
         if result.is_ok() {
             *schedule = (Instant::now() + FOREGROUND_INTERVAL, 0);
         } else {
@@ -848,42 +934,56 @@ impl ApiSync {
     async fn cycle(
         &self,
         store: &mut SongbookStore,
-        update: &(impl Fn(&'static str, &str) + Sync),
-    ) -> Result<bool, String> {
-        let failure = |_: ApiFailure| {
-            "Sincronización pendiente; revisa conexión y autorización sin descartar borradores"
-                .to_owned()
+        update: &(impl Fn(&'static str, &str, Option<u64>, Option<u64>, bool) + Sync),
+    ) -> Result<(bool, Option<u64>, Option<u64>), CycleError> {
+        let map_api_failure = |err: ApiFailure, download: bool| match err {
+            ApiFailure::Reauthorize => CycleError::Reauthorize,
+            _ if download => CycleError::Message(
+                "Error al descargar el cancionero; se conserva la copia local".to_owned(),
+            ),
+            _ => CycleError::Message(
+                "Sincronización pendiente; revisa conexión y autorización sin descartar borradores"
+                    .to_owned(),
+            ),
         };
-        update("authentication", "Verificando sesión");
-        let actor = self.client.profile().await.map_err(failure)?;
+        update("authentication", "Verificando sesión", None, None, false);
+        let actor = self
+            .client
+            .profile()
+            .await
+            .map_err(|e| map_api_failure(e, false))?;
         if actor["userId"].as_str() != Some(self.user.to_string().as_str())
             || actor["workspaceId"].as_str() != Some(self.workspace.to_string().as_str())
         {
-            return Err("La sesión no corresponde a esta cola local".into());
+            return Err(CycleError::Message(
+                "La sesión no corresponde a esta cola local".into(),
+            ));
         }
         let scope = self.scope();
         let operations = store.api_pending(&scope)?;
         let mut conflict = false;
         let mut rejected: Option<ApiFailure> = None;
         if !operations.is_empty() {
-            update("apply", "Enviando cambios locales");
+            update("apply", "Enviando cambios locales", None, None, false);
             match self.client.push(&operations).await {
                 Ok(result) => {
-                    let results = result["results"]
-                        .as_array()
-                        .ok_or("Confirmación incompleta; conserva la cola")?;
+                    let results = result["results"].as_array().ok_or_else(|| {
+                        CycleError::Message("Confirmación incompleta; conserva la cola".into())
+                    })?;
                     if results.len() != operations.len() {
-                        return Err("Confirmación incompleta; conserva la cola".into());
+                        return Err(CycleError::Message(
+                            "Confirmación incompleta; conserva la cola".into(),
+                        ));
                     }
                     for (operation, result) in operations.iter().zip(results) {
                         if result["entityId"].as_str()
                             != Some(operation.entity_id.to_string().as_str())
                             || result["version"].as_u64().is_none()
                         {
-                            return Err(
+                            return Err(CycleError::Message(
                                 "Confirmación no corresponde a la cola; conserva los borradores"
                                     .into(),
-                            );
+                            ));
                         }
                     }
                     store.acknowledge_api_results(&scope, &operations, results)?;
@@ -894,46 +994,75 @@ impl ApiSync {
                 ) => {
                     rejected = Some(e);
                 }
-                Err(e) => return Err(failure(e)),
+                Err(e) => return Err(map_api_failure(e, false)),
             }
         }
         // A rejected write must not prevent downloading the remote state needed
         // for manual reconciliation. The original operation/draft remain intact.
         // Bounded cycle: persisted pages resume after interruption/reopening.
         let mut complete = false;
-        for _ in 0..2 {
+        let mut last_downloaded: Option<u64> = None;
+        let mut last_total: Option<u64> = None;
+        let max_pages = if store.api_position(&scope)?.1 {
+            100
+        } else {
+            20
+        };
+        for _ in 0..max_pages {
             let (cursor, snapshot) = store.api_position(&scope)?;
-            update("download", "Descargando cancionero y repertorios");
+            let message = SyncReport::download_message(last_downloaded, last_total);
+            update("download", &message, last_downloaded, last_total, false);
             match self
                 .client
                 .pull(self.band, cursor.as_deref(), snapshot)
                 .await
             {
                 Ok(page) => {
-                    update("apply", "Aplicando página a la biblioteca local");
+                    let total_songs = page["totalSongs"].as_u64().filter(|&n| n > 0);
                     store.accept_api_page(&scope, &page, snapshot)?;
-                    if page["complete"] == true {
+                    let page_complete = page["complete"] == true;
+                    let downloaded = if snapshot {
+                        if page_complete {
+                            Some(store.api_song_count(&scope)?)
+                        } else {
+                            Some(store.api_snapshot_song_count(&scope)?)
+                        }
+                    } else {
+                        None
+                    };
+                    last_downloaded = downloaded;
+                    last_total = total_songs;
+                    let msg = SyncReport::download_message(downloaded, total_songs);
+                    update("download", &msg, downloaded, total_songs, false);
+                    if page_complete {
                         complete = true;
                         break;
                     }
                 }
                 Err(ApiFailure::Conflict) => {
                     store.reset_api_snapshot(&scope)?;
-                    return Err("Visibilidad o snapshot cambiado; recuperación pendiente".into());
+                    return Err(CycleError::Message(
+                        "Visibilidad o snapshot cambiado; recuperación pendiente".into(),
+                    ));
                 }
-                Err(e) => return Err(failure(e)),
+                Err(e) => return Err(map_api_failure(e, true)),
             }
         }
         if conflict {
-            return Err("Conflicto pendiente de resolución manual; estado remoto descargado sin descartar el borrador".into());
+            return Err(CycleError::Message("Conflicto pendiente de resolución manual; estado remoto descargado sin descartar el borrador".into()));
         }
         if let Some(reason) = rejected {
-            return Err(match reason {
+            return Err(CycleError::Message(match reason {
                 ApiFailure::Forbidden => "Operación pendiente rechazada por permisos o refuerzo requerido; estado remoto actualizado y borrador conservado".into(),
                 _ => "Operación pendiente rechazada por datos inválidos; revisa Pendientes sin perder el borrador".into(),
-            });
+            }));
         }
-        Ok(complete)
+        let available = if complete {
+            Some(store.api_song_count(&scope)?)
+        } else {
+            last_downloaded
+        };
+        Ok((complete, available, last_total))
     }
 }
 
@@ -1314,5 +1443,77 @@ mod product_batch_tests {
         assert_eq!(db.api_pending("scope").unwrap()[0].id, publish.id);
         db.acknowledge_api("scope", &[publish]).unwrap();
         assert_eq!(db.api_pending("scope").unwrap()[0].id, confirm.id);
+    }
+    #[test]
+    fn snapshot_progress_tracks_downloaded_songs_and_handles_missing_total() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let song1 = Uuid::new_v4();
+        let song2 = Uuid::new_v4();
+        let page1 = serde_json::json!({
+            "cursor": "c1",
+            "complete": false,
+            "totalSongs": 2,
+            "documents": [{
+                "entityType": "song",
+                "document": { "id": song1, "deleted": false, "song": { "id": song1, "title": "Uno" } }
+            }, {
+                "entityType": "song",
+                "document": { "id": Uuid::new_v4(), "deleted": true, "song": { "id": Uuid::new_v4(), "title": "Borrada" } }
+            }]
+        });
+        db.accept_api_page("scope", &page1, true).unwrap();
+        assert_eq!(db.api_snapshot_song_count("scope").unwrap(), 1);
+        assert_eq!(
+            SyncReport::download_message(Some(1), page1["totalSongs"].as_u64()),
+            "Descargando cancionero: 1 de 2 canciones"
+        );
+        let without_total = serde_json::json!({"cursor": "c2", "complete": false, "documents": []});
+        assert_eq!(
+            SyncReport::download_message(Some(1), without_total["totalSongs"].as_u64()),
+            "Descargando cancionero y repertorios"
+        );
+        let page2 = serde_json::json!({
+            "cursor": "c3",
+            "complete": true,
+            "totalSongs": 2,
+            "documents": [{
+                "entityType": "song",
+                "document": { "id": song2, "deleted": false, "song": { "id": song2, "title": "Dos" } }
+            }]
+        });
+        db.accept_api_page("scope", &page2, true).unwrap();
+        assert_eq!(db.api_song_count("scope").unwrap(), 2);
+        assert_eq!(db.api_snapshot_song_count("scope").unwrap(), 0);
+    }
+    #[test]
+    fn interrupted_snapshot_preserves_existing_songbook_cache_for_offline_use() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let existing_id = Uuid::new_v4();
+        let existing = serde_json::json!({
+            "cursor": "done",
+            "complete": true,
+            "documents": [{
+                "entityType": "song",
+                "document": { "id": existing_id, "version": 1, "revision": 1, "deleted": false, "song": { "id": existing_id, "title": "Existente" } }
+            }]
+        });
+        db.accept_api_page("scope", &existing, true).unwrap();
+        assert_eq!(db.api_song_count("scope").unwrap(), 1);
+        let partial = serde_json::json!({
+            "cursor": "next-1",
+            "complete": false,
+            "documents": [{
+                "entityType": "song",
+                "document": { "id": Uuid::new_v4(), "version": 1, "revision": 1, "deleted": false, "song": { "id": Uuid::new_v4(), "title": "Parcial" } }
+            }]
+        });
+        db.accept_api_page("scope", &partial, true).unwrap();
+        assert_eq!(db.api_song_count("scope").unwrap(), 1);
+        assert_eq!(
+            db.read_api_documents("scope", "song", "", 10).unwrap()[0]["document"]["id"],
+            existing_id.to_string()
+        );
+        db.reset_api_snapshot("scope").unwrap();
+        assert_eq!(db.api_song_count("scope").unwrap(), 1);
     }
 }

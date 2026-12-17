@@ -24,3 +24,11 @@ Característica: Permisos
     Dada una iglesia con administración heredada y miembros
     Cuando se intenta eliminar al último administrador, modificar con versión obsoleta y operar tras revocación
     Entonces se conserva el administrador y se rechazan versiones, permisos y entradas inválidos
+
+  @QA-PER-004 @P0 @integración_de_sistemas @automatizada
+  Escenario: Administrador crea integrantes sin refuerzo repetido; miembro sin permisos o de otra iglesia es rechazado
+    # Entorno: API para Desktop, Android y PWA; workerd y libSQL locales
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: admin creates members without repeated step-up while non-admins, foreign churches and revoked sessions are rejected
+    Dadas dos iglesias con administradores tras login y un miembro sin permisos administrativos
+    Cuando el administrador crea integrantes sin refuerzo adicional y luego intentan hacerlo un miembro, un administrador de otra iglesia y una sesión revocada
+    Entonces solo el administrador vigente crea integrantes en su propia iglesia y los demás intentos reciben rechazo del servidor

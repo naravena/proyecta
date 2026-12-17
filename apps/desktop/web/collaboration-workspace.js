@@ -66,6 +66,9 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   const windowsVault = (request) => invoke("windows_vault", { request });
   let windowsVaultState = null;
   let windowsAutoTried = false;
+  let windowsAutoFailed = false;
+  let reloginTarget = null;
+  let syncTimer = null;
 
   root.innerHTML = `<div class="shared-workspace" aria-label="Biblioteca compartida">
     <header class="win-workspace-header shared-header">
@@ -83,6 +86,20 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     </header>
     <p class="shared-error" role="alert" tabindex="-1" hidden></p>
     <p class="shared-status-banner" role="status" hidden></p>
+    <div class="shared-sync-progress" data-shared="progress-box" hidden>
+      <div class="shared-sync-progress-head">
+        <span data-shared="progress-label">Descargando cancionero…</span>
+        <span data-shared="progress-meta"></span>
+      </div>
+      <progress class="shared-progress" aria-label="Progreso de descarga del cancionero"></progress>
+    </div>
+    <div class="shared-reauth-banner" data-shared="reauth-banner" hidden>
+      <div>
+        <strong>Sesión revocada o caducada</strong>
+        <p>Tu sesión dejó de ser válida en el servidor. Los datos locales se conservan, pero debes volver a iniciar sesión.</p>
+      </div>
+      <button type="button" class="btn primary" data-shared="relogin">Volver a iniciar sesión</button>
+    </div>
     <div class="shared-workspace-body">
       <nav class="shared-sidenav" aria-label="Secciones de biblioteca compartida">
         ${NAV_ITEMS.map((item) => `<button type="button" class="shared-nav-item" data-shared-nav="${item.id}"><span>${item.icon}</span><span>${item.label}</span></button>`).join("")}
@@ -95,6 +112,11 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   const connEl = root.querySelector('[data-shared="connection"]');
   const errorEl = root.querySelector(".shared-error");
   const statusEl = root.querySelector(".shared-status-banner");
+  const progressBox = root.querySelector('[data-shared="progress-box"]');
+  const progressLabelEl = root.querySelector('[data-shared="progress-label"]');
+  const progressMetaEl = root.querySelector('[data-shared="progress-meta"]');
+  const progressEl = root.querySelector("progress.shared-progress");
+  const reauthBanner = root.querySelector('[data-shared="reauth-banner"]');
   const contentEl = root.querySelector('[data-shared="content"]');
   const saveBtn = root.querySelector('[data-shared="save"]');
   const lockBtn = root.querySelector('[data-shared="lock"]');
@@ -130,7 +152,13 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     setError("");
     setBusy(1);
     try { await fn(); }
-    catch (err) { setError(err); }
+    catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || "");
+      if (/caducad|revocad|iniciar sesi/i.test(msg)) {
+        try { await refresh(); } catch { /* keep error visible */ }
+      }
+      setError(err);
+    }
     finally { setBusy(-1); }
   };
 
@@ -173,8 +201,12 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       windowsAutoTried = true;
       try {
         winState = await windowsVault({ action: winState.remembered ? "unlock" : "create" });
+        windowsAutoFailed = false;
         report = await send({ action: "status" });
-      } catch (error) { setError(error); }
+      } catch (error) {
+        windowsAutoFailed = true;
+        setError(error);
+      }
     }
     state = report;
     windowsVaultState = winState;
@@ -205,6 +237,72 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     }
     onStateChange?.();
     renderWorkspace();
+    scheduleSyncPoll();
+  }
+
+  function applySyncProgress(active) {
+    const syncing = Boolean(active && ["authentication", "download", "apply"].includes(active.phase));
+    progressBox.hidden = !syncing;
+    progressEl.hidden = !syncing;
+    if (syncing) {
+      const knownTotal = Number.isInteger(active.totalSongs) && active.totalSongs > 0 && Number.isInteger(active.downloadedSongs);
+      if (knownTotal) {
+        progressEl.max = active.totalSongs;
+        progressEl.value = Math.min(active.downloadedSongs, active.totalSongs);
+        progressLabelEl.textContent = active.connection || `Descargando cancionero: ${active.downloadedSongs} de ${active.totalSongs} canciones`;
+        progressMetaEl.textContent = `${active.downloadedSongs} de ${active.totalSongs} canciones`;
+      } else {
+        progressEl.removeAttribute("value");
+        progressEl.removeAttribute("max");
+        progressLabelEl.textContent = active.connection || "Descargando cancionero y repertorios";
+        progressMetaEl.textContent = Number.isInteger(active.availableSongs) && active.availableSongs > 0
+          ? `${active.availableSongs} canciones en copia local`
+          : "";
+      }
+    }
+    const syncTextEl = contentEl.querySelector("#sh-sync-status-text");
+    if (syncTextEl && active) {
+      const pendingCount = active.pending?.length || 0;
+      const songCount = Number.isInteger(active.availableSongs) ? active.availableSongs : songs.length;
+      const last = active.lastSyncMs ? ` · Última sincronización: ${new Date(active.lastSyncMs).toLocaleString()}` : "";
+      syncTextEl.textContent = `${active.connection} · ${songCount} canciones disponibles · ${publications.length} repertorios publicados · ${pendingCount} pendiente(s)${last}`;
+    }
+  }
+
+  function scheduleSyncPoll() {
+    clearTimeout(syncTimer);
+    if (stopped || !state?.unlocked || !state?.active) return;
+    const active = state.active;
+    if (active.needsAuthentication || active.phase === "reauthorize") return;
+    const syncing = ["authentication", "download", "apply"].includes(active.phase);
+    const delay = syncing ? 450 : 1200;
+    syncTimer = setTimeout(async () => {
+      if (stopped || !state?.unlocked || !state?.active || busy > 0) {
+        scheduleSyncPoll();
+        return;
+      }
+      const prevPhase = state.active.phase;
+      const prevScope = state.active.scope;
+      try {
+        const nextReport = await send({ action: "syncStatus" });
+        if (stopped || !state?.active || nextReport?.active?.scope !== prevScope) return;
+        state = { ...state, ...nextReport };
+        updateHeader();
+        applySyncProgress(state.active);
+        if (state.active.needsAuthentication || state.active.phase === "reauthorize") {
+          renderWorkspace();
+          return;
+        }
+        if (prevPhase !== "complete" && state.active.phase === "complete") {
+          onStateChange?.();
+          if (!activeEditor) {
+            await refresh();
+            return;
+          }
+        }
+      } catch { /* Refresh remains available. */ }
+      scheduleSyncPoll();
+    }, delay);
   }
 
   function updateHeader() {
@@ -218,21 +316,31 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       subtitleEl.textContent = "Bóveda local bloqueada";
       connEl.textContent = "Bloqueada";
       connEl.className = "win-status-pill is-warn";
+      progressBox.hidden = true;
+      reauthBanner.hidden = true;
       return;
     }
     const active = state.active;
-    const prof = state.profiles?.find((p) => p.id === active?.id);
+    const prof = state.profiles?.find((p) => p.id === (active?.id || selectedProfileId));
     const band = prof?.bands?.find((b) => b.id === active?.bandId);
     subtitleEl.textContent = prof
       ? `${prof.displayName} · ${prof.workspaceName || prof.workspaceId}${band ? ` · ${band.name}` : " · Biblioteca de la iglesia"}`
       : "Sin perfil activo";
+    const revoked = Boolean(active?.needsAuthentication || active?.phase === "reauthorize" || prof?.needsAuthentication);
+    reauthBanner.hidden = !revoked;
+    applySyncProgress(active);
     if (!active) {
-      connEl.textContent = state.profiles?.length ? "Sin sesión activa" : "Sin vínculos";
-      connEl.className = "win-status-pill";
+      connEl.textContent = revoked ? "Sesión revocada · vuelve a iniciar sesión" : state.profiles?.length ? "Sin sesión activa" : "Sin vínculos";
+      connEl.className = revoked ? "win-status-pill is-warn" : "win-status-pill";
+    } else if (revoked) {
+      connEl.textContent = "Sesión revocada · vuelve a iniciar sesión";
+      connEl.className = "win-status-pill is-warn";
     } else {
       const pending = active.pending?.length || 0;
+      const isError = active.phase === "error";
+      const isSyncing = ["authentication", "download", "apply"].includes(active.phase);
       connEl.textContent = pending ? `${active.connection} · ${pending} pendiente(s)` : active.connection;
-      connEl.className = `win-status-pill ${active.connection?.toLowerCase().includes("conect") || !pending ? "is-ok" : "is-warn"}`;
+      connEl.className = `win-status-pill ${isError || isSyncing || pending ? "is-warn" : "is-ok"}`;
     }
   }
 
@@ -262,33 +370,44 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   function renderLockedView() {
     setSaveAvailability(false);
     const w = windowsVaultState;
+    const legacyVault = Boolean(w && w.hasVault && !w.remembered);
+    const showLegacyForm = !w || legacyVault || (w.remembered && windowsAutoFailed);
+    const manualForm = showLegacyForm ? `<form class="win-form-stack" id="shared-unlock-form">
+        <label>${legacyVault ? "Clave local anterior (mínimo 12 caracteres)" : "Clave local (mínimo 12 caracteres)"} <input class="field" type="password" id="shared-vault-phrase" autocomplete="off" minlength="12" required /></label>
+        ${w ? `<label><input type="checkbox" id="shared-win-remember" ${legacyVault ? "checked" : ""} /> Asociar esta clave a mi cuenta de Windows</label>` : ""}
+        <div class="win-actions-row"><button type="submit" class="btn ${legacyVault || !w ? "primary" : ""}">Desbloquear almacén anterior</button></div>
+      </form>` : "";
+    const manualBlock = !manualForm ? "" : (w?.remembered && windowsAutoFailed)
+      ? `<details><summary class="btn">Desbloquear con clave local anterior (solo bóvedas heredadas)</summary>${manualForm}</details>`
+      : manualForm;
     const winSection = w?.remembered
-      ? `<div class="win-actions-row"><button type="button" class="btn primary" id="shared-win-unlock">Desbloquear con Windows</button></div>`
+      ? `<p class="subheading">Tus perfiles están protegidos con tu cuenta de Windows.</p><div class="win-actions-row"><button type="button" class="btn primary" id="shared-win-unlock">Desbloquear con Windows</button></div>`
       : w && !w.hasVault
-        ? `<p class="subheading">Puedes proteger una nueva bóveda con tu cuenta de Windows. Si pierdes esa cuenta, podrás solicitar una nueva vinculación para recuperar lo sincronizado.</p><div class="win-actions-row"><button type="button" class="btn primary" id="shared-win-create">Proteger con mi cuenta de Windows</button></div>`
-        : "";
+        ? `<p class="subheading">Proyecta protege los perfiles automáticamente con tu cuenta de Windows sin pedir una contraseña local.</p><div class="win-actions-row"><button type="button" class="btn primary" id="shared-win-create">Abrir perfiles con Windows</button></div>`
+        : legacyVault
+          ? `<p class="subheading">Se encontró una bóveda anterior protegida con clave local. Introdúcela una vez para conservar tus perfiles y asociarlos a tu cuenta de Windows.</p>`
+          : "";
     contentEl.innerHTML = `<div class="win-card shared-narrow-card">
-      <h3>Desbloquear bóveda local</h3>
-      <p class="subheading">La biblioteca de este equipo sigue disponible sin desbloquear las sesiones de la iglesia.</p>
+      <h3>${legacyVault ? "Desbloquear bóveda anterior" : "Perfiles de iglesia"}</h3>
+      <p class="subheading">La biblioteca local y la proyección de este equipo siguen disponibles sin conexión ni desbloquear perfiles.</p>
       ${winSection}
-      <form class="win-form-stack" id="shared-unlock-form">
-        <label>Clave local (mínimo 12 caracteres) <input class="field" type="password" id="shared-vault-phrase" autocomplete="off" minlength="12" required /></label>
-        ${w ? `<label><input type="checkbox" id="shared-win-remember" /> Asociar esta clave a mi cuenta de Windows</label>` : ""}
-        <div class="win-actions-row"><button type="submit" class="btn ${w?.remembered || (w && !w.hasVault) ? "" : "primary"}">Desbloquear / crear almacén</button></div>
-      </form>
+      ${manualBlock}
     </div>${recoveryCard(true)}`;
     bindRecovery("#sh-rec-base");
     contentEl.querySelector("#shared-win-unlock")?.addEventListener("click", runSafe(async () => {
       await windowsVault({ action: "unlock" });
+      windowsAutoFailed = false;
       setStatus("Almacén desbloqueado con Windows.");
       await refresh();
     }));
     contentEl.querySelector("#shared-win-create")?.addEventListener("click", runSafe(async () => {
       await windowsVault({ action: "create" });
-      setStatus("Bóveda protegida con tu cuenta de Windows.");
+      windowsAutoFailed = false;
+      setStatus("Perfiles listos con tu cuenta de Windows.");
       await refresh();
     }));
-    contentEl.querySelector("#shared-unlock-form").onsubmit = (e) => {
+    const unlockForm = contentEl.querySelector("#shared-unlock-form");
+    if (unlockForm) unlockForm.onsubmit = (e) => {
       e.preventDefault();
       runSafe(async () => {
         const input = contentEl.querySelector("#shared-vault-phrase");
@@ -297,6 +416,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         input.value = "";
         if (remember) await windowsVault({ action: "remember", phrase });
         else await send({ action: "unlock", phrase });
+        windowsAutoFailed = false;
         setStatus("Almacén desbloqueado localmente.");
         await refresh();
       })();
@@ -311,12 +431,17 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     const selectedProfile = profiles.find((p) => p.id === selectedProfileId);
     const bands = selectedProfile?.bands || [];
 
+    const selectedRevoked = Boolean(selectedProfile?.needsAuthentication || (hasActive && state.active?.id === selectedProfileId && state.active?.needsAuthentication));
+    const statusBadge = selectedRevoked
+      ? `<span class="win-badge is-warn">Sesión revocada o caducada</span>`
+      : `<span class="win-badge">${hasActive ? "Sesión activa" : "En espera"}</span>`;
+
     const activePanel = hasProfiles ? `<div class="win-card">
-      <div class="win-card-head"><h3>Perfil e iglesia activos</h3><span class="win-badge">${hasActive ? "Sesión activa" : "En espera"}</span></div>
+      <div class="win-card-head"><h3>Perfil e iglesia activos</h3>${statusBadge}</div>
       <div class="win-form-grid">
         <label>Perfil vinculado
           <select class="field" id="shared-profile-select">
-            ${profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === selectedProfileId ? "selected" : ""}>${esc(p.displayName)} · ${esc(p.workspaceName || p.workspaceId)}</option>`).join("")}
+            ${profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === selectedProfileId ? "selected" : ""}>${esc(p.displayName)} · ${esc(p.workspaceName || p.workspaceId)}${p.needsAuthentication ? " · vuelve a iniciar sesión" : ""}</option>`).join("")}
           </select>
         </label>
         <label>Ámbito / banda
@@ -394,7 +519,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       const raw = codeInput.value;
       codeInput.value = "";
       const { server, secret } = parseInviteInput(raw, "", "");
-      await send({
+      const linked = await send({
         action: "link",
         base: server,
         token: secret,
@@ -403,6 +528,10 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         ...(existingProfileId ? { existingProfileId } : {}),
         ...(linkHost.querySelector('#shared-invite-profile').value ? {profileId:linkHost.querySelector('#shared-invite-profile').value} : {}),
       });
+      if (linked?.linkedProfileId) {
+        selectedProfileId = linked.linkedProfileId;
+        await send({ action: "activate", id: linked.linkedProfileId, band: null });
+      }
       setStatus("Dispositivo vinculado correctamente.");
       await refresh();
     });
@@ -502,7 +631,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     const syncBanner = `<div class="win-card shared-sync-banner">
       <div>
         <strong>Estado de sincronización</strong>
-        <p class="subheading">${esc(state.active.connection)} · ${songs.length} canciones oficiales · ${publications.length} repertorios publicados · ${pending.length} pendiente(s)</p>
+        <p class="subheading" id="sh-sync-status-text">${esc(state.active.connection)} · ${Number.isInteger(state.active.availableSongs) ? state.active.availableSongs : songs.length} canciones disponibles · ${publications.length} repertorios publicados · ${pending.length} pendiente(s)</p>
       </div>
       <div class="win-actions-row">
         <button type="button" class="btn primary" id="sh-sync-now">Sincronizar cancionero</button>
@@ -931,8 +1060,9 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         <div class="win-actions-row"><button type="button" class="btn" id="sh-lock-vault">Bloquear perfiles ahora</button></div>
       </div>
       ${prof ? `<div class="win-card">
-        <div class="win-card-head"><h3>Sesión y refuerzo administrativo</h3><span class="win-badge">Administración</span></div>
-        <label>Contraseña administrativa (refuerzo de 5 min) <input class="field" id="sh-stepup-pw" type="password" autocomplete="off" /></label>
+        <div class="win-card-head"><h3>Sesión y cambios de seguridad</h3><span class="win-badge">Administración</span></div>
+        <p class="subheading">Las operaciones habituales (como crear integrantes, grupos o invitaciones) no piden reforzar sesión. Solo los cambios de seguridad piden contraseña de refuerzo.</p>
+        <label>Contraseña administrativa (refuerzo de 5 min para cambios de seguridad) <input class="field" id="sh-stepup-pw" type="password" autocomplete="off" /></label>
         <div class="win-actions-row">
           <button type="button" class="btn primary" id="sh-reinforce-btn">Reforzar sesión</button>
           <button type="button" class="btn danger" id="sh-revoke-self-btn">Revocar sesión actual</button>
@@ -963,15 +1093,19 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
 
   function renderAdvancedSection() {
     setSaveAvailability(false);
+    const prof = reloginTarget || state.profiles?.find((p) => p.id === selectedProfileId);
+    const defaultChurch = reloginTarget?.workspaceName || prof?.workspaceName || "Atelier";
+    const defaultName = reloginTarget?.displayName || "";
+    const defaultBase = reloginTarget?.base || prof?.base || DEFAULT_API_BASE;
     contentEl.innerHTML = `<div class="shared-columns">
       <div class="win-card">
         <div class="win-card-head"><h3>Acceso como propietario o administrador</h3><span class="win-badge">Avanzado</span></div>
         <div class="win-form-stack">
-          <label>Iglesia (nombre) <input class="field" id="sh-adm-church" value="Atelier" /></label>
-          <label>Nombre visible (opcional si único admin) <input class="field" id="sh-adm-name" /></label>
+          <label>Iglesia (nombre) <input class="field" id="sh-adm-church" value="${esc(defaultChurch)}" /></label>
+          <label>Nombre visible (opcional si único admin) <input class="field" id="sh-adm-name" value="${esc(defaultName)}" /></label>
           <label>Contraseña del administrador <input class="field" id="sh-adm-pw" type="password" autocomplete="off" /></label>
           <label>Nombre del dispositivo <input class="field" id="sh-adm-label" value="Proyecta" /></label>
-          <label>Servidor API HTTPS <input class="field" id="sh-adm-base" value="${esc(DEFAULT_API_BASE)}" /></label>
+          <label>Servidor API HTTPS <input class="field" id="sh-adm-base" value="${esc(defaultBase)}" /></label>
           <div class="win-actions-row"><button type="button" class="btn primary" id="sh-adm-submit">Entrar como administrador</button></div>
         </div>
       </div>
@@ -993,7 +1127,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       const pwEl = contentEl.querySelector("#sh-adm-pw");
       const pw = pwEl.value;
       pwEl.value = "";
-      await send({
+      const loginRes = await send({
         action: "adminLogin",
         base: contentEl.querySelector("#sh-adm-base").value.trim() || DEFAULT_API_BASE,
         workspaceName: contentEl.querySelector("#sh-adm-church").value.trim(),
@@ -1001,6 +1135,11 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         password: pw,
         label: contentEl.querySelector("#sh-adm-label").value.trim() || "Proyecta",
       });
+      reloginTarget = null;
+      if (loginRes?.linkedProfileId) {
+        selectedProfileId = loginRes.linkedProfileId;
+        await send({ action: "activate", id: loginRes.linkedProfileId, band: selectedBandId || null });
+      }
       setStatus("Sesión administrativa iniciada.");
       activeSection = "profile";
       await refresh();
@@ -1057,10 +1196,19 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     const act = e.target.closest("[data-shared]")?.dataset.shared;
     if (act === "close") { onClose?.(); return; }
     if (act === "refresh") { runSafe(refresh)(); return; }
+    if (act === "relogin") {
+      const prof = state?.profiles?.find((p) => p.id === (state?.active?.id || selectedProfileId));
+      reloginTarget = prof ? { workspaceName: prof.workspaceName || "", displayName: prof.displayName || "", base: prof.base || DEFAULT_API_BASE } : {};
+      activeSection = "advanced";
+      localStorage.setItem("proyecta-shared-section", activeSection);
+      renderWorkspace();
+      contentEl.querySelector("#sh-adm-pw")?.focus();
+      return;
+    }
     if (act === "lock") { runSafe(async () => { await send({ action: "lock" }); setStatus("Perfiles bloqueados."); await refresh(); })(); return; }
     if (act === "save" && saveCurrentAction) { saveCurrentAction(); return; }
   });
 
   runSafe(refresh)();
-  return () => { stopped = true; };
+  return () => { stopped = true; clearTimeout(syncTimer); };
 }

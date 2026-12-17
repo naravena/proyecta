@@ -6,7 +6,7 @@ use crate::{
 };
 use proyecta_turso_sync::api::{ApiClient, ApiOperation};
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -16,6 +16,7 @@ pub struct Collaboration {
     vault: Option<Vault>,
     generation: u64,
     active: Option<(Uuid, Option<Uuid>, String, PathBuf, ApiSyncTask)>,
+    revoked_profiles: HashSet<Uuid>,
 }
 impl Collaboration {
     pub fn has_active(&self) -> bool {
@@ -27,6 +28,15 @@ impl Collaboration {
             vault: None,
             active: None,
             generation: 0,
+            revoked_profiles: HashSet::new(),
+        }
+    }
+    pub fn mark_session_revoked(&mut self, id: Uuid) {
+        self.revoked_profiles.insert(id);
+        if let Some((active_id, _, _, _, (_, _, task))) = &self.active {
+            if *active_id == id {
+                task.abort();
+            }
         }
     }
     pub fn unlock(&mut self, phrase: String) -> Result<Value, String> {
@@ -132,6 +142,7 @@ impl Collaboration {
         if let Some((_, _, _, _, (_, _, task))) = self.active.take() {
             task.abort();
         }
+        self.revoked_profiles.clear();
         self.vault = None;
     }
     pub fn profile(&self, id: Uuid) -> Result<Profile, String> {
@@ -164,6 +175,7 @@ impl Collaboration {
                 }
             }
             let id = vault.profiles[index].id;
+            self.revoked_profiles.remove(&id);
             return self.linked_profile_status(id);
         }
         let id = profile.id;
@@ -172,6 +184,7 @@ impl Collaboration {
             vault.profiles.pop();
             return Err(e);
         }
+        self.revoked_profiles.remove(&id);
         self.linked_profile_status(id)
     }
     fn linked_profile_status(&self, id: Uuid) -> Result<Value, String> {
@@ -190,6 +203,9 @@ impl Collaboration {
         foreground: bool,
     ) -> Result<Value, String> {
         let profile = self.profile(id)?;
+        if self.revoked_profiles.contains(&id) {
+            return Err("Sesión caducada o revocada; vuelve a iniciar sesión".into());
+        }
         if band.is_some_and(|id| {
             !profile
                 .bands
@@ -223,16 +239,34 @@ impl Collaboration {
         }
     }
     pub fn status(&self) -> Result<Value, String> {
-        let profiles:Vec<_>=self.vault.as_ref().map(|v|v.profiles.iter().map(|p|json!({"id":p.id,"displayName":p.display_name,"workspaceId":p.workspace_id,"workspaceName":p.workspace_name,"userId":p.user_id,"base":p.base,"bands":p.bands})).collect()).unwrap_or_default();
+        let active_revoked = self
+            .active
+            .as_ref()
+            .and_then(|(aid, _, _, _, (_, reports, _))| {
+                reports.borrow().needs_authentication.then_some(*aid)
+            });
+        let profiles:Vec<_>=self.vault.as_ref().map(|v|v.profiles.iter().map(|p|{
+            let needs_auth = self.revoked_profiles.contains(&p.id) || active_revoked == Some(p.id);
+            json!({"id":p.id,"displayName":p.display_name,"workspaceId":p.workspace_id,"workspaceName":p.workspace_name,"userId":p.user_id,"base":p.base,"bands":p.bands,"needsAuthentication":needs_auth})
+        }).collect()).unwrap_or_default();
         let mut result = json!({"unlocked":self.vault.is_some(),"profiles":profiles,"active":null});
         if let Some((id, band, scope, path, (_, reports, task))) = &self.active {
             let store = SongbookStore::open(path)?;
             let report = reports.borrow().clone();
+            let revoked = report.needs_authentication || self.revoked_profiles.contains(id);
+            let phase = if revoked { "reauthorize" } else { report.phase };
+            let connection = if revoked {
+                "Sesión revocada o caducada; vuelve a iniciar sesión".to_owned()
+            } else {
+                report.message
+            };
             result["active"] = json!({
                 "id": id, "bandId": band, "scope": format!("{id}:{scope}"),
-                "connection": report.message, "phase": report.phase, "lastSyncMs": report.last_sync_ms,
+                "connection": connection, "phase": phase, "lastSyncMs": report.last_sync_ms,
+                "downloadedSongs": report.downloaded_songs, "totalSongs": report.total_songs,
+                "needsAuthentication": revoked,
                 "availableSongs": store.api_song_count(scope)?,
-                "stopped": task.is_finished(), "pending": store.api_pending(scope)?
+                "stopped": revoked || task.is_finished(), "pending": store.api_pending(scope)?
             });
         }
         Ok(result)
@@ -653,7 +687,13 @@ pub async fn dispatch(
     // HTTPS never holds the editor/store mutex.
     match command {
         Command::Account { id, operation } => {
-            let profile = { lock()?.profile(id)? };
+            let profile = {
+                let state = lock()?;
+                if state.revoked_profiles.contains(&id) {
+                    return Err("Sesión caducada o revocada; vuelve a iniciar sesión".into());
+                }
+                state.profile(id)?
+            };
             let client = ApiClient::new(&profile.base, profile.session.clone())
                 .map_err(|_| "Sesión no válida")?;
             let result = match operation {
@@ -699,8 +739,10 @@ pub async fn dispatch(
             };
             result.map_err(|e| match e {
                 proyecta_turso_sync::api::ApiFailure::Reauthorize => {
-                    "Sesión caducada o credenciales incorrectas; vuelve a vincular o verificar"
-                        .into()
+                    if let Ok(mut state) = lock() {
+                        state.mark_session_revoked(id);
+                    }
+                    "Sesión caducada o revocada; vuelve a iniciar sesión".into()
                 }
                 proyecta_turso_sync::api::ApiFailure::Forbidden => {
                     "Requiere permiso suficiente o reforzar sesión administrativa (5 min)".into()
@@ -865,14 +907,23 @@ pub async fn dispatch(
         Command::Bands { id } => {
             let (profile, generation) = {
                 let state = lock()?;
+                if state.revoked_profiles.contains(&id) {
+                    return Err("Sesión caducada o revocada; vuelve a iniciar sesión".into());
+                }
                 (state.profile(id)?, state.generation)
             };
             let client = ApiClient::new(&profile.base, profile.session.clone())
                 .map_err(|_| "Sesión no válida")?;
-            let bands = client
-                .bands()
-                .await
-                .map_err(|_| "Revisa conexión o autorización; se conserva la caché")?["bands"]
+            let bands = client.bands().await.map_err(|e| {
+                if matches!(e, proyecta_turso_sync::api::ApiFailure::Reauthorize) {
+                    if let Ok(mut state) = lock() {
+                        state.mark_session_revoked(id);
+                    }
+                    "Sesión caducada o revocada; vuelve a iniciar sesión".to_owned()
+                } else {
+                    "Revisa conexión o autorización; se conserva la caché".to_owned()
+                }
+            })?["bands"]
                 .as_array()
                 .ok_or("Bandas no válidas")?
                 .clone();
@@ -1081,6 +1132,15 @@ pub async fn dispatch(
                     Ok(Value::Null)
                 }
                 Command::Reconnect => {
+                    if let Some((active_id, _, _, _, (_, reports, _))) = &state.active {
+                        if reports.borrow().needs_authentication
+                            || state.revoked_profiles.contains(active_id)
+                        {
+                            return Err(
+                                "Sesión caducada o revocada; vuelve a iniciar sesión".into()
+                            );
+                        }
+                    }
                     state.signal(SyncSignal::Reconnect);
                     state.status()
                 }
@@ -1468,6 +1528,83 @@ mod tests {
         tokio::task::yield_now().await;
         drop(mutex);
         drop(reopened);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn revoked_session_stops_sync_and_requires_relogin_preserving_local_data() {
+        let root = std::env::temp_dir().join(format!("collaboration-revoked-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let mut state = Collaboration::new(root.clone());
+        let phrase = "synthetic local unlock phrase";
+        state.unlock(phrase.into()).unwrap();
+        let profile_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        let workspace_id = Uuid::new_v4();
+        state
+            .add_profile(Profile {
+                id: profile_id,
+                base: "https://synthetic.invalid/v1".into(),
+                user_id,
+                workspace_id,
+                workspace_name: "Iglesia".into(),
+                display_name: "Admin".into(),
+                session: "a".repeat(64),
+                bands: vec![],
+            })
+            .unwrap();
+        state.activate_foreground(profile_id, None, false).unwrap();
+        let (_, _, scope, path, _) = state.active.as_ref().unwrap();
+        let song = lumenstage_core::rehearsal::parse_chordpro(
+            "{title: Guardada}\n{key: C}\n[C]Texto",
+            "saved.cho",
+        )
+        .unwrap();
+        SongbookStore::open(path)
+            .unwrap()
+            .accept_api_page(
+                scope,
+                &json!({"cursor":"c1","complete":true,"documents":[{"entityType":"song","document":{"id":song.id,"version":1,"revision":1,"deleted":false,"song":song}}]}),
+                true,
+            )
+            .unwrap();
+        state.mark_session_revoked(profile_id);
+        let status = state.status().unwrap();
+        assert_eq!(status["profiles"][0]["needsAuthentication"], true);
+        assert_eq!(status["active"]["needsAuthentication"], true);
+        assert_eq!(status["active"]["phase"], "reauthorize");
+        assert_eq!(status["active"]["stopped"], true);
+        assert_eq!(state.official_songs().unwrap().len(), 1);
+        let mutex = std::sync::Mutex::new(state);
+        assert!(dispatch(
+            &mutex,
+            Command::Account {
+                id: profile_id,
+                operation: AccountCommand::Members,
+            }
+        )
+        .await
+        .is_err());
+        assert!(mutex
+            .lock()
+            .unwrap()
+            .activate_foreground(profile_id, None, false)
+            .is_err());
+        let mut relinked = mutex.lock().unwrap().profile(profile_id).unwrap();
+        relinked.id = Uuid::new_v4();
+        relinked.session = "b".repeat(64);
+        mutex.lock().unwrap().add_profile(relinked).unwrap();
+        let restored = mutex.lock().unwrap().status().unwrap();
+        assert_eq!(restored["profiles"][0]["needsAuthentication"], false);
+        assert_eq!(mutex.lock().unwrap().official_songs().unwrap().len(), 0);
+        mutex
+            .lock()
+            .unwrap()
+            .activate_foreground(profile_id, None, false)
+            .unwrap();
+        assert_eq!(mutex.lock().unwrap().official_songs().unwrap().len(), 1);
+        mutex.lock().unwrap().lock();
+        drop(mutex);
+        tokio::task::yield_now().await;
         std::fs::remove_dir_all(root).unwrap();
     }
 }

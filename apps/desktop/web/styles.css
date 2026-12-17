@@ -476,6 +476,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .shared-subtitle { color: var(--muted); font-size: 12px; }
 .shared-error { margin: 8px 14px 0; padding: 8px 12px; border: 1px solid var(--danger-fg); border-radius: var(--radius-sm); background: var(--danger-bg); color: var(--danger-fg); font-weight: 600; }
 .shared-status-banner { margin: 8px 14px 0; padding: 7px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--ok-bg); color: var(--ok-fg); font-size: 12px; }
+.shared-sync-progress { margin: 8px 14px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.shared-sync-progress[hidden], .shared-reauth-banner[hidden] { display: none; }
+.shared-sync-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 600; }
+.shared-progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.shared-reauth-banner { margin: 8px 14px 0; padding: 10px 12px; border: 1px solid var(--warn-fg); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn-fg); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.shared-reauth-banner p { margin: 2px 0 0; }
+.win-status-pill.is-ok { background: var(--ok-bg); color: var(--ok-fg); }
+.win-status-pill.is-warn { background: var(--warn-bg); color: var(--warn-fg); }
+.win-statusbar-sync { display: inline-flex; align-items: center; gap: 8px; }
+.win-statusbar-progress { width: 110px; height: 6px; accent-color: var(--accent); }
 .shared-mini-pre, .shared-reader-pre {
   margin: 6px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
   background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit;

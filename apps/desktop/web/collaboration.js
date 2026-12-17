@@ -130,7 +130,17 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       pending ? `${pending} cambios pendientes` : "",
       last ? `Última sincronización: ${new Date(last).toLocaleString()}` : "",
     ].filter(Boolean).join(" · ");
-    progress.hidden = !loading && !["authentication", "download", "apply"].includes(active?.phase);
+    const syncing = loading || ["authentication", "download", "apply"].includes(active?.phase);
+    progress.hidden = !syncing;
+    if (syncing) {
+      if (Number.isInteger(active?.totalSongs) && active.totalSongs > 0 && Number.isInteger(active?.downloadedSongs)) {
+        progress.max = active.totalSongs;
+        progress.value = Math.min(active.downloadedSongs, active.totalSongs);
+      } else {
+        progress.removeAttribute("value");
+        progress.removeAttribute("max");
+      }
+    }
   }
   const statusTimer = desktop ? setInterval(async () => {
     const scope = state?.active?.scope;
@@ -324,40 +334,39 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
           await refresh();
         });
       } else if (windows && !windows.hasVault) {
-        text(profiles, "Puedes proteger una nueva bóveda con tu cuenta de Windows. Si pierdes esa cuenta, podrás solicitar una nueva vinculación para recuperar lo sincronizado, pero Windows no podrá abrir la bóveda anterior.");
+        text(profiles, "Proyecta protege una nueva bóveda automáticamente con tu cuenta de Windows sin pedir clave local.");
         button(profiles, "Proteger con mi cuenta de Windows", async () => {
           await windowsVault({ action: "create" });
           await refresh();
         });
       }
-      const manual = windows && !windows.hasVault ? document.createElement("details") : profiles;
-      if (manual !== profiles) {
-        text(manual, "Usar una clave local independiente", "summary");
-        profiles.append(manual);
-      }
-      text(manual, "La clave local (mínimo 12 caracteres) no es tu contraseña administrativa y nunca se envía al servidor. Conserva la clave para volver a abrir la bóveda cifrada.");
-      const phrase = field(manual, "Clave local", "", "password");
-      phrase.autocomplete = "off";
-      let remember;
-      if (windows) {
-        const label = text(manual, "", "label");
-        remember = document.createElement("input");
-        remember.type = "checkbox";
-        label.append(remember, " Asociar esta clave a mi cuenta de Windows");
-      }
-      button(manual, "Desbloquear / crear almacén", async () => {
-        const value = phrase.value;
-        phrase.value = "";
-        if (remember?.checked) await windowsVault({ action: "remember", phrase: value });
-        else {
-          if (deviceLocal) await send({ action: "migrateDeviceProfiles", phrase: value });
-          else {
-            await send({ action: "unlock", phrase: value });
-            if (webLocal) await send({ action: "migrateLocal" });
-          }
+      if (!windows || (windows.hasVault && !windows.remembered)) {
+        const manual = profiles;
+        text(manual, "La clave local (mínimo 12 caracteres) no es tu contraseña administrativa y nunca se envía al servidor. Conserva la clave para volver a abrir la bóveda cifrada.");
+        const phrase = field(manual, "Clave local", "", "password");
+        phrase.autocomplete = "off";
+        let remember;
+        if (windows) {
+          const label = text(manual, "", "label");
+          remember = document.createElement("input");
+          remember.type = "checkbox";
+          remember.checked = true;
+          label.append(remember, " Asociar esta clave a mi cuenta de Windows");
         }
-        await refresh();
-      });
+        button(manual, "Desbloquear / crear almacén", async () => {
+          const value = phrase.value;
+          phrase.value = "";
+          if (remember?.checked) await windowsVault({ action: "remember", phrase: value });
+          else {
+            if (deviceLocal) await send({ action: "migrateDeviceProfiles", phrase: value });
+            else {
+              await send({ action: "unlock", phrase: value });
+              if (webLocal) await send({ action: "migrateLocal" });
+            }
+          }
+          await refresh();
+        });
+      }
       const support = document.createElement("details");
       text(support,"Recuperar cuenta con soporte","summary");
       profiles.append(support);

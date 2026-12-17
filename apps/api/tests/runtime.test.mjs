@@ -50,6 +50,7 @@ test('workerd: owner bootstraps before the initial songbook reaches the snapshot
     for(let page=0;page<10;page++){
       const {status,body}=await s.request(path,'GET',owner.session);
       assert.equal(status,200);
+      assert.equal(body.totalSongs,87);
       for(const entry of body.documents){
         if(entry.entityType!=='song')continue;
         const {id,song}=entry.document;
@@ -84,7 +85,8 @@ test('workerd: one-time bootstrap, explicit step-up, profile, secret-free errors
     assert.equal((await s.request('/sessions/current','DELETE',a.session)).status,200);
     assert.equal((await s.request('/profile','GET',a.session)).status,401);
     const login=await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password,deviceLabel:'New device'});assert.equal(login.status,200,JSON.stringify(login.body));
-    assert.equal((await s.request('/bands','POST',login.body.session,{name:'Needs stepup'})).body.code,'REAUTH_REQUIRED');
+    assert.equal((await s.request('/bands','POST',login.body.session,{name:'Allowed without stepup'})).status,200);
+    assert.equal((await s.request('/devices/link','POST',login.body.session,{})).body.code,'REAUTH_REQUIRED');
   }finally{await s.close();}
 });
 
@@ -710,5 +712,31 @@ test('workerd backoffice: bootstrap credential cannot be reused as platform admi
  const s=await setup({samePlatformToken:true});try{
   await s.owner();
   assert.equal((await s.request('/platform/workspaces','GET',s.bootstrap)).status,403);
+ }finally{await s.close();}
+});
+
+test('workerd: admin creates members without repeated step-up while non-admins, foreign churches and revoked sessions are rejected',async()=>{
+ const s=await setup();try{
+  const a=await s.owner();
+  const login=await s.request('/admin/login','POST',undefined,{workspaceName:'Synthetic',password,deviceLabel:'Desktop Admin'});
+  assert.equal(login.status,200,JSON.stringify(login.body));
+  const m1=await s.request('/members','POST',login.body.session,{displayName:'Integrante Uno'},{'Idempotency-Key':crypto.randomUUID()});
+  assert.equal(m1.status,200);
+  const m2=await s.request('/members','POST',login.body.session,{displayName:'Integrante Dos'},{'Idempotency-Key':crypto.randomUUID()});
+  assert.equal(m2.status,200);
+  const g=await s.request('/bands','POST',login.body.session,{name:'Alabanza'});assert.equal(g.status,200);
+  assert.equal((await s.request(`/bands/${g.body.bandId}/members`,'POST',login.body.session,{userId:m1.body.userId})).status,200);
+  const inv=await s.request('/invitations','POST',login.body.session,{});assert.equal(inv.status,200);
+  const member=(await accept(s,inv.body)).body;
+  assert.equal((await s.request('/members','POST',member.session,{displayName:'No autorizado'},{'Idempotency-Key':crypto.randomUUID()})).status,403);
+  const other=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Segunda Iglesia',displayName:'Admin Dos',password});assert.equal(other.status,200);
+  const otherLogin=await s.request('/admin/login','POST',undefined,{workspaceName:'Segunda Iglesia',password,deviceLabel:'Desktop Dos'});assert.equal(otherLogin.status,200);
+  const foreignMember=await s.request('/members','POST',otherLogin.body.session,{displayName:'Solo Segunda'},{'Idempotency-Key':crypto.randomUUID()});assert.equal(foreignMember.status,200);
+  const otherList=await s.request('/members','GET',otherLogin.body.session);
+  assert(!otherList.body.members.some(m=>m.userId===m1.body.userId));
+  assert.equal((await s.request(`/members/${m1.body.userId}`,'PATCH',otherLogin.body.session,{role:'editor',expectedVersion:1})).status,404);
+  assert.equal((await s.request(`/bands/${g.body.bandId}/members`,'POST',otherLogin.body.session,{userId:foreignMember.body.userId})).status,404);
+  assert.equal((await s.request('/sessions/current','DELETE',login.body.session)).status,200);
+  assert.equal((await s.request('/members','POST',login.body.session,{displayName:'Tras revocar'},{'Idempotency-Key':crypto.randomUUID()})).status,401);
  }finally{await s.close();}
 });

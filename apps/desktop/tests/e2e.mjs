@@ -764,6 +764,7 @@ await runSuite(suiteName, smokeOnly ? [{
         await ws.getByRole('button', {name:'Bloquear perfiles'}).waitFor();
         await ws.getByRole('button', {name:'Bloquear perfiles'}).click();
         await ws.getByRole('button', {name:'Desbloquear con Windows'}).waitFor();
+        assert.equal(await ws.getByLabel('Clave local', {exact:false}).count(), 0);
         assert.equal((await desktopInvoke(operator, 'shared_action', {request:{action:'status'}})).unlocked, false);
         assert.ok((await readFile(join(dataDir, 'profiles.windows-key'))).length > 32);
         await ws.locator('[data-shared="close"]').click();

@@ -211,3 +211,20 @@ Característica: Sincronización
     Dado un perfil de miembro creado antes de tener dispositivo
     Cuando se selecciona al vincular la PWA y sincroniza canciones
     Entonces conserva su identidad y sus cambios no cruzan a otra iglesia
+
+  @QA-SIN-026 @P0 @integración @automatizada
+  Escenario: Descarga del cancionero informa avance real cuando conoce el total o progreso indeterminado sin bloquear
+    # Entorno: Rust/SQLite local (api.rs), workerd (/sync/snapshot) y Chromium integrado
+    # Prueba: crates/songbook-store/src/api.rs :: snapshot_progress_tracks_downloaded_songs_and_handles_missing_total
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado: barra de progreso real, indeterminada, finalización y error sin bloquear
+    Dado un cancionero remoto en descarga paginada con o sin total conocido
+    Cuando progresa la descarga, finaliza o se produce un error
+    Entonces se muestra progreso real cuando el total es conocido, indeterminado sin porcentajes inventados cuando no lo es, y la interfaz sigue utilizable
+
+  @QA-SIN-027 @P0 @integración @automatizada
+  Escenario: Descarga fallida o interrumpida conserva el cancionero local y no altera la proyección activa
+    # Entorno: Rust/SQLite local (api.rs)
+    # Prueba: crates/songbook-store/src/api.rs :: interrupted_snapshot_preserves_existing_songbook_cache_for_offline_use
+    Dada una copia local previa del cancionero en caché
+    Cuando se inicia una descarga nueva y falla o se interrumpe antes de completarse
+    Entonces la copia local anterior permanece íntegra y disponible offline

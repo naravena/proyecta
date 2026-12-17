@@ -18,12 +18,12 @@ Característica: Autenticación
     Entonces el propietario puede paginar las 87 canciones del fixture y cada ID aparece una sola vez tras repetir la carga
 
   @QA-AUT-003 @P0 @integración_de_sistemas @automatizada
-  Escenario: Bootstrap de un solo uso y refuerzo de sesión
+  Escenario: Bootstrap de un solo uso, refuerzo de seguridad y revocación de sesión
     # Entorno: API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd: one-time bootstrap, explicit step-up, profile, secret-free errors and session revocation
     Dada una instalación nueva con bootstrap sintético
-    Cuando se repite el alta, se refuerza el acceso y luego se revoca la sesión
-    Entonces el alta no se repite, la sesión revocada no sirve y el error no expone secretos
+    Cuando se repite el alta, se ejecutan operaciones habituales tras login, se exige refuerzo en acciones de seguridad y se revoca la sesión
+    Entonces el alta no se repite, las operaciones habituales no piden refuerzo, las acciones sensibles exigen refuerzo y la sesión revocada no sirve
 
   @QA-AUT-004 @P0 @integración_de_sistemas @automatizada
   Escenario: Límites de contraseña y protección de administradores
@@ -209,3 +209,20 @@ Característica: Autenticación
     Dada la administración de una iglesia
     Cuando se crea un integrante y se consulta un acceso de iglesia
     Entonces se puede seleccionar el perfil existente al vincular el dispositivo
+
+  @QA-AUT-026 @P0 @integración @automatizada
+  Escenario: Sesión revocada detiene la sincronización, informa al usuario y permite reautenticar
+    # Entorno: Rust local (collaboration.rs) y Chromium integrado; API workerd verificada en QA-AUT-003 y QA-PER-004
+    # Prueba: crates/songbook-store/src/collaboration.rs :: revoked_session_stops_sync_and_requires_relogin_preserving_local_data
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado: sesión revocada informa al usuario y permite volver a iniciar sesión
+    Dada una sesión administrativa activa en Windows con copia y borradores locales
+    Cuando el servidor revoca o invalida la sesión
+    Entonces se informa al usuario, no se simula autenticación vigente, se rechazan nuevas operaciones y se permite volver a iniciar sesión conservando los datos locales
+
+  @QA-AUT-027 @P0 @integración @automatizada
+  Escenario: Instalación nueva en Windows oculta el desbloqueo manual y mantiene biblioteca y proyección offline
+    # Entorno: Chromium y transporte Windows simulado; WebView2 offline en QA-AUT-009 y QA-PRO-007
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado: instalación nueva oculta clave local incluso tras bloquear
+    Dado un equipo Windows nuevo sin almacén previo
+    Cuando se abre la biblioteca compartida y aunque luego se bloquee el perfil
+    Entonces no se muestra el formulario manual de clave local y la biblioteca y proyección offline siguen funcionando

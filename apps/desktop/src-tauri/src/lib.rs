@@ -1408,6 +1408,7 @@ async fn shared_action(
     let refresh_library = matches!(
         &request,
         proyecta_songbook_store::collaboration::Command::Status
+            | proyecta_songbook_store::collaboration::Command::SyncStatus
             | proyecta_songbook_store::collaboration::Command::Activate { .. }
             | proyecta_songbook_store::collaboration::Command::Lock
             | proyecta_songbook_store::collaboration::Command::Reconnect

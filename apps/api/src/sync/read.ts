@@ -66,6 +66,7 @@ export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:st
     const documents:unknown[]=[];let bytes=0;
     if(path==='/sync/snapshot'){
       ensure(c.mode==='snapshot' && c.watermark===end,409,'CURSOR_RESET');const tables=band?[...bandTables,churchTables[0]]:churchTables;
+      const totalSongs=Number((await row(tx,'SELECT count(*) AS n FROM songs WHERE workspace_id=? AND deleted_at IS NULL',a.workspace))?.n ?? 0);
       while(c.table<tables.length && documents.length<PAGE){
         const table=tables[c.table];
         const args=band && table.type!=='song'?[a.workspace,band,c.after,PAGE-documents.length]:[a.workspace,c.after,PAGE-documents.length];
@@ -83,7 +84,7 @@ export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:st
       }
       const complete=c.table===tables.length;
       if(complete){c.mode='changes';c.after=c.watermark;c.table=0;}
-      return {documents,complete,cursor:encode(env,c)};
+      return {documents,complete,cursor:encode(env,c),totalSongs};
     }
     ensure(c.mode==='changes' && /^\d+$/.test(c.after),409,'CURSOR_RESET');
     const changes=(await tx.execute(statement(`SELECT CAST(sequence AS TEXT) AS seq,entity_type,entity_id,entity_version,action,document_json FROM sync_changes WHERE workspace_id=? AND sequence>CAST(? AS INTEGER) ORDER BY sequence LIMIT ?`,a.workspace,c.after,PAGE))).rows;

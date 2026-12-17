@@ -67,7 +67,7 @@
     "/invitations": {
       "post": {
         "operationId": "post_invitations",
-        "summary": "Create temporary invitation; reinforced admin or band member",
+        "summary": "Create temporary invitation; active admin or band member",
         "x-phase": 3,
         "responses": {
           "200": {

@@ -211,6 +211,152 @@ let browser;
       },
     },
     {
+      name: 'Desktop integrado: instalación nueva oculta clave local incluso tras bloquear',
+      fn: async () => {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(3000);
+        try {
+          let unlocked = false;
+          let hasVault = false;
+          await page.exposeFunction('invokeShared', (/** @type {string} */ command, /** @type {any} */ { request }) => {
+            if (command === 'windows_vault') {
+              if (request.action === 'create') { unlocked = true; hasVault = true; }
+              if (request.action === 'unlock') unlocked = true;
+              return { remembered: hasVault, hasVault };
+            }
+            if (request.action === 'lock') unlocked = false;
+            return { unlocked, profiles: [], active: null };
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const { mountSharedWorkspace } = await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body, { invoke: /** @type {any} */ (window).invokeShared });
+          });
+          await page.getByText('No hay iglesias vinculadas', { exact: false }).waitFor();
+          assert.equal(await page.getByLabel('Clave local', { exact: false }).count(), 0);
+          await page.getByRole('button', { name: 'Bloquear perfiles' }).first().click();
+          await page.getByRole('button', { name: 'Desbloquear con Windows' }).waitFor();
+          assert.equal(await page.getByLabel('Clave local', { exact: false }).count(), 0);
+        } finally { await page.close(); }
+      },
+    },
+    {
+      name: 'Desktop integrado: sesión revocada informa al usuario y permite volver a iniciar sesión',
+      fn: async () => {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(3000);
+        try {
+          const owner = 'cee12d71-5fee-435d-ac73-c46035ddbec1';
+          let revoked = true;
+          /** @type {any[]} */ const actions = [];
+          await page.exposeFunction('invokeShared', (/** @type {string} */ command, /** @type {any} */ { request }) => {
+            if (command === 'windows_vault') return { remembered: true, hasVault: true };
+            actions.push(request);
+            if (request.action === 'documents' || request.action === 'drafts') return [];
+            if (request.action === 'adminLogin') {
+              revoked = false;
+              return { linkedProfileId: owner };
+            }
+            return {
+              unlocked: true,
+              profiles: [{ id: owner, userId: owner, displayName: 'Admin', workspaceName: 'Iglesia', needsAuthentication: revoked, bands: [] }],
+              active: {
+                id: owner,
+                scope: 'scope',
+                phase: revoked ? 'reauthorize' : 'complete',
+                needsAuthentication: revoked,
+                stopped: revoked,
+                connection: revoked ? 'Sesión revocada o caducada; vuelve a iniciar sesión' : 'Sincronizado',
+                pending: [],
+              },
+            };
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const { mountSharedWorkspace } = await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body, { invoke: /** @type {any} */ (window).invokeShared });
+          });
+          await page.getByText('Sesión revocada o caducada', { exact: false }).first().waitFor();
+          const pill = page.locator('[data-shared="connection"]');
+          assert.equal(await pill.evaluate(n => n.classList.contains('is-ok')), false);
+          await page.getByRole('button', { name: 'Volver a iniciar sesión' }).click();
+          await page.getByLabel('Contraseña del administrador', { exact: true }).fill('contraseña sintética larga');
+          await page.getByRole('button', { name: 'Entrar como administrador' }).click();
+          await page.getByText('Sincronizado', { exact: false }).first().waitFor();
+          assert(actions.some(a => a.action === 'adminLogin'));
+        } finally { await page.close(); }
+      },
+    },
+    {
+      name: 'Desktop integrado: barra de progreso real, indeterminada, finalización y error sin bloquear',
+      fn: async () => {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(4000);
+        try {
+          const owner = 'cee12d71-5fee-435d-ac73-c46035ddbec1';
+          let phase = 'download';
+          /** @type {number | null} */ let downloadedSongs = 12;
+          /** @type {number | null} */ let totalSongs = 87;
+          let connection = 'Descargando cancionero: 12 de 87 canciones';
+          await page.exposeFunction('invokeShared', (/** @type {string} */ command, /** @type {any} */ { request }) => {
+            if (command === 'windows_vault') return { remembered: true, hasVault: true };
+            if (request.action === 'documents' || request.action === 'drafts') return [];
+            return {
+              unlocked: true,
+              profiles: [{ id: owner, userId: owner, displayName: 'Admin', workspaceName: 'Iglesia', needsAuthentication: false, bands: [] }],
+              active: {
+                id: owner,
+                scope: 'scope',
+                phase,
+                connection,
+                downloadedSongs,
+                totalSongs,
+                availableSongs: phase === 'complete' ? 87 : 5,
+                lastSyncMs: phase === 'complete' ? 1700000000000 : null,
+                pending: [],
+              },
+            };
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const { mountSharedWorkspace } = await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body, { invoke: /** @type {any} */ (window).invokeShared });
+          });
+          await page.getByRole('button', { name: 'Biblioteca y sincronización' }).click();
+          const progress = page.locator('progress.shared-progress');
+          await progress.waitFor();
+          assert.equal(await progress.getAttribute('value'), '12');
+          assert.equal(await progress.getAttribute('max'), '87');
+          await page.getByText('12 de 87 canciones', { exact: false }).first().waitFor();
+          // UI remains interactive while downloading
+          await page.getByRole('button', { name: '+ Nueva propuesta' }).click();
+          await page.getByRole('button', { name: '← Volver' }).click();
+          // Unknown total -> indeterminate progress, no invented percentages
+          downloadedSongs = null;
+          totalSongs = null;
+          connection = 'Descargando cancionero y repertorios';
+          await page.waitForFunction(() => {
+            const p = document.querySelector('progress.shared-progress');
+            return p && !p.hasAttribute('value') && !p.hasAttribute('max');
+          });
+          // Error state preserves usability and informs clearly
+          phase = 'error';
+          connection = 'Error al descargar el cancionero; se conserva la copia local';
+          await progress.waitFor({ state: 'hidden', timeout: 4000 });
+          await page.getByText('Error al descargar el cancionero', { exact: false }).first().waitFor();
+          // Completion state
+          phase = 'complete';
+          downloadedSongs = 87;
+          totalSongs = 87;
+          connection = 'Sincronizado';
+          await page.getByText('87 canciones', { exact: false }).first().waitFor();
+        } finally { await page.close(); }
+      },
+    },
+    {
       name: 'Primer arranque sin iglesias y parseo de código de invitación',
       fn: async (caseName) => {
         await withCleanup(async (defer) => {
