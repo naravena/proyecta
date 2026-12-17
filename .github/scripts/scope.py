@@ -11,7 +11,7 @@ DOCS = ('AGENTS.md', 'README.md', '.gitattributes', '.gitignore', '.graphifyigno
 def classify(paths, full=False, package_android=False):
     selected = set()
     for path in paths:
-        if path.startswith('apps/website/src/') or path in ('apps/website/package.json', 'apps/website/bun.lock'):
+        if path.startswith('apps/website/src/') or path in ('apps/website/package.json', 'apps/website/bun.lock', 'apps/website/public/assets/site.css'):
             selected.add('web')
             continue
         if path.startswith('apps/website/') or path in (

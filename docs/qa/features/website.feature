@@ -71,6 +71,7 @@ Característica: Portal web de Proyecta
     # Prueba: apps/ensayo/tests/backoffice.test.ts :: backoffice de Ensayo exige sesión y restringe las rutas
     # Prueba: apps/ensayo/tests/backoffice.test.ts :: service worker no intercepta rutas administrativas
     # Prueba: apps/ensayo/tests/backoffice.test.ts :: Pages habilita el rechazo seguro de redirecciones
+    # Prueba: apps/ensayo/tests/backoffice.test.ts :: el estilo del backoffice se incluye en la web compilada
     Dada la aplicación web de Ensayo
     Cuando se consulta el backoffice sin sesión o una ruta administrativa no admitida
     Entonces se exige identificación o se rechaza la ruta

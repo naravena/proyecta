@@ -2,6 +2,8 @@
 /apps/ensayo/web/wasm/
 /apps/ensayo/web/public-assets.js
 /apps/ensayo/web/icon.png
+/apps/ensayo/web/assets/site.css
+/apps/ensayo/.wrangler/
 /.cargo-home
 /apps/desktop/node_modules
 /apps/desktop/dist

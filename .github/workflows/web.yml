@@ -34,7 +34,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --cwd apps/website --frozen-lockfile
       - run: bun run check:tests
-      - run: bun test apps/ensayo/tests/backoffice.test.ts
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
@@ -49,6 +48,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy -p proyecta-ensayo-web --all-targets --locked -- -D warnings
       - run: bun tools/build-ensayo-web.mjs
+      - run: bun test apps/ensayo/tests/backoffice.test.ts
       - run: cargo build -p proyecta-ensayo-web --example music_bridge --locked
       - run: bun run test:wasm
         env:

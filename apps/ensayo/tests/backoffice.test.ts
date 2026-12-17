@@ -2,6 +2,10 @@ import { expect, test } from 'bun:test';
 import { handleAdmin } from '../functions/admin/[[path]]';
 import { passwordHash } from '../../website/src/auth';
 
+test('el estilo del backoffice se incluye en la web compilada', async () => {
+  expect(await Bun.file('apps/ensayo/web/assets/site.css').text()).toBe(await Bun.file('apps/website/public/assets/site.css').text());
+});
+
 test('Pages habilita el rechazo seguro de redirecciones', async () => {
   expect(await Bun.file('apps/ensayo/wrangler.toml').text()).toContain('fetch_redirect_error');
 });

@@ -8,6 +8,8 @@ await run(['cargo','build','-p','proyecta-ensayo-web','--target','wasm32-unknown
 await mkdir('apps/ensayo/web/wasm',{recursive:true});
 await run([process.env.WASM_BINDGEN || 'wasm-bindgen','target/wasm32-unknown-unknown/release/proyecta_ensayo_web.wasm','--target','web','--out-dir','apps/ensayo/web/wasm']);
 await copyFile('apps/ensayo/src-tauri/icons/icon.png','apps/ensayo/web/icon.png');
+await mkdir('apps/ensayo/web/assets',{recursive:true});
+await copyFile('apps/website/public/assets/site.css','apps/ensayo/web/assets/site.css');
 const root='apps/ensayo/web';
 const assets=[];
 for await(const path of new Bun.Glob('**/*').scan(root)) if(/\.(js|css|html|wasm|png|webmanifest)$/.test(path) && !['sw.js','public-assets.js'].includes(path)) assets.push('./'+path.replaceAll('\\','/'));
