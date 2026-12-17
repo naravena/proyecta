@@ -222,6 +222,7 @@ async function withIsolatedApp(caseName, body, options = {}) {
           );
           assert.equal(await page.locator('.reader').count(), 0);
           await page.getByRole('heading', { name: 'Conecta tu cancionero', exact: true }).waitFor();
+          assert.equal(await page.getByRole('button',{name:'Sincronizar cancionero'}).count(),1);
         }),
     },
 

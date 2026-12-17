@@ -35,3 +35,21 @@ export async function update(key, change) {
     tx.onabort = tx.onerror = () => reject(failure || new Error('Guardado no confirmado: cuota o almacenamiento no disponible. Exporta una copia; no borres los datos.'));
   });
 }
+// Read the legacy revision and create the new profile index in one transaction.
+export async function migrateProfiles(expectedRevision, profiles) {
+  const db=await openStore();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('records','readwrite'),store=tx.objectStore('records');
+    const source=store.get('vault'),destination=store.get('local-profiles');
+    let remaining=2,failure,result;
+    const verify=()=>{
+      if(--remaining) return;
+      if(!source.result || (source.result.revision || 0)!==expectedRevision){failure=new Error('Los perfiles anteriores cambiaron en otra pestaña. Vuelve a abrirlos antes de migrar.');tx.abort();return;}
+      if(destination.result){failure=new Error('Ya existen perfiles locales; no se han sobrescrito.');tx.abort();return;}
+      result={revision:1,profiles};store.put(result,'local-profiles');
+    };
+    source.onsuccess=verify;destination.onsuccess=verify;
+    tx.oncomplete=()=>resolve(result);
+    tx.onabort=tx.onerror=()=>reject(failure || new Error('No se pudo migrar; se conserva el almacén anterior.'));
+  });
+}

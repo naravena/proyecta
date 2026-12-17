@@ -61,7 +61,7 @@ function parseInviteInput(invitation, advancedBase, advancedToken) {
   return { server, secret };
 }
 
-export async function openCollaboration(invoke, openPublication, onChange, { desktop = false } = {}) {
+export async function openCollaboration(invoke, openPublication, onChange, { desktop = false, webLocal = false, deviceLocal = false } = {}) {
   let pendingInviteCode = consumeInviteFromLocation();
   const dialog = document.createElement("dialog");
   dialog.className = desktop ? "shared-dialog shared-dialog-desktop" : "shared-dialog";
@@ -306,6 +306,15 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     }
     const profiles = section("Perfiles y dispositivo", "profile");
     if (!state.unlocked) {
+      if (webLocal || deviceLocal) {
+        try {
+          await send({action:webLocal ? "openLocal" : "openDeviceProfiles"});
+          if (version === renderVersion) await refresh();
+          return;
+        } catch (error) {
+          text(profiles, error instanceof Error ? error.message : "No se pudieron abrir los perfiles locales.");
+        }
+      }
       const windows = desktop ? await windowsVault({ action: "status" }).catch(() => null) : null;
       if (version !== renderVersion) return;
       text(profiles, "La biblioteca de este equipo sigue disponible sin desbloquear las sesiones de la iglesia.");
@@ -340,8 +349,31 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         const value = phrase.value;
         phrase.value = "";
         if (remember?.checked) await windowsVault({ action: "remember", phrase: value });
-        else await send({ action: "unlock", phrase: value });
+        else {
+          if (deviceLocal) await send({ action: "migrateDeviceProfiles", phrase: value });
+          else {
+            await send({ action: "unlock", phrase: value });
+            if (webLocal) await send({ action: "migrateLocal" });
+          }
+        }
         await refresh();
+      });
+      const support = document.createElement("details");
+      text(support,"Recuperar cuenta con soporte","summary");
+      profiles.append(support);
+      text(support,"Esta operación cambia la contraseña de la cuenta en la nube; no desbloquea el almacén anterior.");
+      const supportBase=field(support,"Servidor API HTTPS",DEFAULT_API_BASE);
+      const supportUser=field(support,"Identificador de usuario");
+      const supportWorkspace=field(support,"Identificador de iglesia");
+      const supportCode=field(support,"Contraseña temporal de soporte","","password");
+      const supportPassword=field(support,"Nueva contraseña definitiva","","password");
+      supportCode.autocomplete="off";supportPassword.autocomplete="new-password";
+      button(support,"Cambiar contraseña temporal",async()=>{
+        const userId=supportUser.value.trim(),workspaceId=supportWorkspace.value.trim(),temporaryPassword=supportCode.value.trim(),password=supportPassword.value;
+        if(!userId || !workspaceId || !/^\d{15}$/.test(temporaryPassword) || password.length<15) throw new Error("Introduce los identificadores, la clave temporal y una contraseña de al menos 15 caracteres.");
+        supportCode.value="";supportPassword.value="";
+        await send({action:"recoverTemporary",base:supportBase.value.trim() || DEFAULT_API_BASE,userId,workspaceId,temporaryPassword,password});
+        message.textContent="Contraseña restablecida. Entra de nuevo como administrador.";
       });
       return;
     }
@@ -366,7 +398,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       "Perfil",
       state.profiles.map((p) => [
         p.id,
-        `${p.displayName} · ${p.workspaceName || p.workspaceId}`,
+        `${p.displayName} · ${p.workspaceName || p.workspaceId}${p.needsAuthentication ? " · vuelve a iniciar sesión" : ""}`,
       ]),
     );
     if (state.profiles.some((p) => p.id === state.active?.id)) {
@@ -837,6 +869,21 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       message.textContent = "Contraseña restablecida. Entra de nuevo como administrador.";
       if (desktop) showSection("profile");
     });
+    text(recover, "Si soporte te dio una contraseña temporal, solicita también los identificadores de iglesia y usuario. No desbloquea la bóveda local.");
+    const temporaryWorkspace = field(recover, "Identificador de iglesia");
+    const temporaryCode = field(recover, "Contraseña temporal de soporte", "", "password");
+    const temporaryPassword = field(recover, "Nueva contraseña definitiva", "", "password");
+    temporaryCode.autocomplete = "off";
+    temporaryPassword.autocomplete = "new-password";
+    button(recover, "Cambiar contraseña temporal", async () => {
+      const workspaceId = temporaryWorkspace.value.trim(), userId = recoveryId.value.trim();
+      const temporary = temporaryCode.value.trim(), password = temporaryPassword.value;
+      if (!workspaceId || !userId || !/^\d{15}$/.test(temporary) || password.length < 15) throw new Error("Introduce ambos identificadores, la clave temporal de 15 dígitos y una nueva contraseña de al menos 15 caracteres.");
+      temporaryCode.value = ""; temporaryPassword.value = "";
+      await send({action:"recoverTemporary",base:loginBase.value.trim() || DEFAULT_API_BASE,workspaceId,userId,temporaryPassword:temporary,password});
+      message.textContent = "Contraseña restablecida. Entra de nuevo como administrador.";
+      if (desktop) showSection("profile");
+    });
     const createChurch = document.createElement("details");
     text(createChurch, "Crear iglesia adicional (autorización de plataforma)", "summary");
     (panes.get("advanced") || linking).append(createChurch);
@@ -958,8 +1005,8 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
           id: crypto.randomUUID(),
           baseVersion: remote.version,
         };
-        if (operation.action === "song.propose") {
-          replacement.entityId = crypto.randomUUID();
+        if (operation.action === "song.propose" || operation.action === "song.sync") {
+          if (operation.action === "song.propose") replacement.entityId = crypto.randomUUID();
           replacement.document = {
             ...operation.document,
             baseRevision: remote.revision,

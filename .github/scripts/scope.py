@@ -54,7 +54,7 @@ def classify(paths, full=False, package_android=False):
             selected.update(('desktop', 'ensayo', 'web'))
         elif path.startswith('apps/ensayo/web/'):
             selected.update(('ensayo', 'web'))
-        elif path in ('apps/ensayo/tests/web.mjs', 'apps/ensayo/tests/wasm.mjs'):
+        elif path in ('apps/ensayo/tests/web.mjs', 'apps/ensayo/tests/wasm.mjs', 'apps/ensayo/tests/local-api.test.mjs'):
             selected.add('web')
         elif path.startswith('apps/ensayo/tests/'):
             selected.add('ensayo')

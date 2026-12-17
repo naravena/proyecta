@@ -33,3 +33,4 @@ Comprobaciones automatizadas de infraestructura, contratos y adaptadores que no 
 | QA-TEC-027 | CDP abre la ventana del operador en un perfil temporal antes de ejecutar la suite Desktop | `apps/desktop/tests/e2e.mjs :: Desktop: el operador responde por CDP con WebView2` | sistema · Windows WebView2 |
 | QA-TEC-028 | Trabajadores concurrentes, fallo original y orden de JUnit | `apps/ensayo/tests/runner.test.mjs :: runner exit and JUnit: parallel` | componente · Bun local |
 | QA-TEC-029 | Socket LAN aceptado espera petición diferida | `apps/desktop/src-tauri/src/lan.rs :: accepted_socket_waits_for_delayed_request` | componente · Windows; TCP local, sin aceptación física |
+| QA-TEC-030 | Despliegue web condicionado a validación | `.github/scripts/test_validation.py :: test_web_production_deploy_requires_validated_main_push` | componente · verificación de tooling local |

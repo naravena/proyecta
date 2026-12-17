@@ -65,6 +65,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   const send = (request) => invoke("shared_action", { request });
   const windowsVault = (request) => invoke("windows_vault", { request });
   let windowsVaultState = null;
+  let windowsAutoTried = false;
 
   root.innerHTML = `<div class="shared-workspace" aria-label="Biblioteca compartida">
     <header class="win-workspace-header shared-header">
@@ -163,11 +164,18 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
 
   async function refresh() {
     if (stopped) return;
-    const [report, winState] = await Promise.all([
+    let [report, winState] = await Promise.all([
       send({ action: "status" }),
       windowsVault({ action: "status" }).catch(() => null),
     ]);
     if (stopped) return;
+    if (!report.unlocked && winState && !windowsAutoTried && (winState.remembered || !winState.hasVault)) {
+      windowsAutoTried = true;
+      try {
+        winState = await windowsVault({ action: winState.remembered ? "unlock" : "create" });
+        report = await send({ action: "status" });
+      } catch (error) { setError(error); }
+    }
     state = report;
     windowsVaultState = winState;
     if (!selectedProfileId || !state.profiles?.some((p) => p.id === selectedProfileId)) {
@@ -228,6 +236,29 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     }
   }
 
+  function recoveryCard(includeBase = false) {
+    return `<div class="win-card"><div class="win-card-head"><h3>Recuperar acceso con soporte</h3></div>
+      <p>Solicita a soporte los identificadores y la contraseña temporal. Esto no desbloquea la bóveda local.</p>
+      <div class="win-form-stack">
+        ${includeBase ? `<label>Servidor API HTTPS <input class="field" id="sh-rec-base" value="${esc(DEFAULT_API_BASE)}" /></label>` : ""}
+        <label>Identificador de usuario <input class="field" id="sh-rec-user" /></label>
+        <label>Identificador de iglesia <input class="field" id="sh-rec-workspace" /></label>
+        <label>Contraseña temporal de soporte <input class="field" id="sh-rec-temp" type="password" autocomplete="off" /></label>
+        <label>Nueva contraseña definitiva <input class="field" id="sh-rec-password" type="password" autocomplete="new-password" /></label>
+        <button type="button" class="btn primary" id="sh-rec-submit">Cambiar contraseña temporal</button>
+      </div></div>`;
+  }
+  function bindRecovery(baseSelector) {
+    contentEl.querySelector("#sh-rec-submit").onclick = runSafe(async () => {
+      const tempEl=contentEl.querySelector("#sh-rec-temp"), passwordEl=contentEl.querySelector("#sh-rec-password");
+      const temporaryPassword=tempEl.value, password=passwordEl.value;
+      const userId=contentEl.querySelector("#sh-rec-user").value.trim(), workspaceId=contentEl.querySelector("#sh-rec-workspace").value.trim();
+      if (!userId || !workspaceId || !/^\d{15}$/.test(temporaryPassword) || password.length<15) throw new Error("Introduce los identificadores, la clave temporal y una contraseña de al menos 15 caracteres.");
+      tempEl.value=""; passwordEl.value="";
+      await send({action:"recoverTemporary",base:contentEl.querySelector(baseSelector).value.trim() || DEFAULT_API_BASE,userId,workspaceId,temporaryPassword,password});
+      setStatus("Contraseña restablecida. Entra de nuevo como administrador.");
+    });
+  }
   function renderLockedView() {
     setSaveAvailability(false);
     const w = windowsVaultState;
@@ -245,7 +276,8 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         ${w ? `<label><input type="checkbox" id="shared-win-remember" /> Asociar esta clave a mi cuenta de Windows</label>` : ""}
         <div class="win-actions-row"><button type="submit" class="btn ${w?.remembered || (w && !w.hasVault) ? "" : "primary"}">Desbloquear / crear almacén</button></div>
       </form>
-    </div>`;
+    </div>${recoveryCard(true)}`;
+    bindRecovery("#sh-rec-base");
     contentEl.querySelector("#shared-win-unlock")?.addEventListener("click", runSafe(async () => {
       await windowsVault({ action: "unlock" });
       setStatus("Almacén desbloqueado con Windows.");
@@ -397,7 +429,10 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         source: source || recovered?.source || null,
       });
       const saveLocal = runSafe(async () => {
-        await send({ action: "saveDraft", scope: state.active.scope, id: draftId, draft: getDraft() });
+        const draft=getDraft(), original=source || recovered?.source || null;
+        await send({ action: "saveDraft", scope: state.active.scope, id: draftId, draft });
+        const song=await send({action:"prepareSong",title:draft.title,key:draft.key,chart:draft.chart,id:original?.id || draftId,original:original?.song || null});
+        await send({action:"stageSong",scope:state.active.scope,song,baseVersion:original?.version || 0,baseRevision:original?.revision || null});
         setStatus("Borrador guardado localmente.");
         setSaveAvailability(false);
       });
@@ -459,7 +494,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         <p class="subheading">${esc(state.active.connection)} · ${songs.length} canciones oficiales · ${publications.length} repertorios publicados · ${pending.length} pendiente(s)</p>
       </div>
       <div class="win-actions-row">
-        <button type="button" class="btn primary" id="sh-sync-now">Sincronizar</button>
+        <button type="button" class="btn primary" id="sh-sync-now">Sincronizar cancionero</button>
         <button type="button" class="btn" id="sh-new-song">+ Nueva propuesta</button>
       </div>
     </div>`;
@@ -588,8 +623,10 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     });
 
     contentEl.querySelector("#sh-sync-now").onclick = runSafe(async () => {
-      await send({ action: "reconnect" });
-      setStatus("Sincronización solicitada.");
+      const profile=state.profiles.find(p=>p.id===state.active.id);
+      if(!confirm(`¿Sincronizar las canciones locales con ${profile?.workspaceName || profile?.workspaceId || "la iglesia activa"}?`)) return;
+      const result=await send({ action: "syncLocalSongbook", scope:state.active.scope });
+      setStatus(`${result.queued} cambio(s) preparado(s); revisa los pendientes y conflictos.`);
       await refresh();
     });
     contentEl.querySelector("#sh-new-song").onclick = () => { activeEditor = { kind: "song", source: null }; renderWorkspace(); };
@@ -635,8 +672,8 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         if (!remote) throw new Error("No hay revisión remota para rebasar.");
         if (!confirm("Reenviar tu borrador sobre la revisión remota descargada.")) return;
         const replacement = { ...op, id: crypto.randomUUID(), baseVersion: remote.version };
-        if (op.action === "song.propose") {
-          replacement.entityId = crypto.randomUUID();
+        if (op.action === "song.propose" || op.action === "song.sync") {
+          if (op.action === "song.propose") replacement.entityId = crypto.randomUUID();
           replacement.document = { ...op.document, baseRevision: remote.revision };
         }
         await send({ action: "resolve", scope: state.active.scope, id: op.id, replacement, draft: replacement.document });
@@ -917,6 +954,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
           <div class="win-actions-row"><button type="button" class="btn primary" id="sh-adm-submit">Entrar como administrador</button></div>
         </div>
       </div>
+      ${recoveryCard()}
       <div class="win-card">
         <div class="win-card-head"><h3>Crear iglesia adicional</h3><span class="win-badge">Plataforma</span></div>
         <div class="win-form-stack">
@@ -946,6 +984,8 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       activeSection = "profile";
       await refresh();
     });
+
+    bindRecovery("#sh-adm-base");
 
     contentEl.querySelector("#sh-cw-submit").onclick = runSafe(async () => {
       const tokEl = contentEl.querySelector("#sh-cw-token");

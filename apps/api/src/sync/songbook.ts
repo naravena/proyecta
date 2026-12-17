@@ -1,9 +1,22 @@
 import type {Transaction} from '@libsql/client/web';
 import {row,statement,audit,type Identity} from '../database';
-import {ensure,now} from '../security';
+import {ensure,now,id} from '../security';
 import {object,validateSong,feed,type Operation} from './operations';
 
 export async function songbook(tx:Transaction,a:Identity,op:Operation){
+  if(op.action==='song.sync'){
+    const d=object(op.document,['song','baseRevision']);
+    const song=validateSong(d.song),songId=id(song.id);ensure(songId===op.entityId);
+    ensure(!await row(tx,"SELECT 1 FROM sync_changes WHERE workspace_id=? AND entity_type='song' AND entity_id=? AND json_extract(document_json,'$.purged')=1 LIMIT 1",a.workspace,songId),409,'HISTORY_PROTECTED');
+    const current=await row(tx,'SELECT * FROM songs WHERE workspace_id=? AND id=?',a.workspace,songId);
+    ensure((current?Number(current.version):0)===op.baseVersion && (current?.current_revision??null)===d.baseRevision && (!current || current.deleted_at===null),409,'CONFLICT');
+    const revision=Number(current?.current_revision??0)+1,version=Number(current?.version??0)+1;
+    if(current)await tx.execute(statement("UPDATE songs SET current_revision=?,version=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=? AND id=?",revision,version,a.workspace,songId));
+    else await tx.execute(statement('INSERT INTO songs(workspace_id,id,current_revision,version) VALUES (?,?,?,?)',a.workspace,songId,revision,version));
+    await tx.execute(statement('INSERT INTO song_revisions(workspace_id,song_id,revision,song_json,created_by) VALUES (?,?,?,?,?)',a.workspace,songId,revision,JSON.stringify(song),a.user));
+    await feed(tx,a,op,'song',songId,version,{id:songId,version,revision,deleted:false,song});
+    await audit(tx,a,'song.sync',songId);return {entityId:songId,version,revision};
+  }
   if(op.action==='proposal.decide'){
     const d=object(op.document,['decision','autoApprove']);ensure(['approve','reject','return'].includes(String(d.decision)) && typeof d.autoApprove==='boolean');
     const proposal=await row(tx,'SELECT * FROM song_proposals WHERE workspace_id=? AND id=?',a.workspace,op.entityId);ensure(proposal,404,'NOT_FOUND');

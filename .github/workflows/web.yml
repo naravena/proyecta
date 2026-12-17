@@ -55,6 +55,7 @@ jobs:
       - run: bun run test:pwa
         env:
           PROYECTA_TEST_ARTIFACTS_DIR: ${{ github.workspace }}/test-results
+      - run: bun run test:pwa-api --reporter=junit --reporter-outfile=${{ github.workspace }}/test-results/pwa-api.junit.xml
       - name: Upload validated web build
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7.0.2

@@ -7,6 +7,8 @@ import { esc, layout } from './view';
 export interface Env extends AuthEnv {
   WEBSITE_GITHUB_TOKEN?: string;
   ALLOW_QA_EVIDENCE?: string;
+  PLATFORM_API_BASE?: string;
+  PLATFORM_ADMIN_TOKEN?: string;
 }
 
 const security = {
@@ -101,6 +103,29 @@ export async function handle(request: Request, env: Env, fetcher = fetch): Promi
       return redirect('/admin/login?' + new URLSearchParams({ next: destination(path + url.search) }));
     }
     if (path === '/admin/logout' && request.method === 'POST') return redirect('/admin/login', endSession());
+    if (path === '/admin/churches' || path === '/admin/churches/reset') {
+      if (!env.PLATFORM_API_BASE || !/^[a-f0-9]{64}$/.test(env.PLATFORM_ADMIN_TOKEN || '')) return problem(503, 'Backoffice no configurado');
+      let base: URL;
+      try { base = new URL(env.PLATFORM_API_BASE); } catch { return problem(503, 'Backoffice no configurado'); }
+      if (base.protocol !== 'https:' || !['/v1','/functions/v1/proyecta/v1'].includes(base.pathname) || base.search || base.hash || base.username || base.password) return problem(503, 'Backoffice no configurado');
+      const headers = { Authorization: `Bearer ${env.PLATFORM_ADMIN_TOKEN}`, 'Content-Type': 'application/json' };
+      if (path === '/admin/churches/reset' && request.method === 'POST') {
+        const form=await smallForm(request), workspaceId=form?.get('workspaceId'),userId=form?.get('userId'),operationId=form?.get('operationId');
+        if (!workspaceId || !userId || !operationId || !/^[a-f0-9-]{36}$/i.test(workspaceId) || !/^[a-f0-9-]{36}$/i.test(userId) || !/^[a-f0-9-]{36}$/i.test(operationId)) return problem(400,'Solicitud no válida');
+        const response=await fetcher(base.href+'/platform/reset',{method:'POST',headers:{...headers,'Idempotency-Key':operationId},body:JSON.stringify({workspaceId,userId}),redirect:'error'});
+        if (!response.ok) return problem(502,'No se pudo restablecer la cuenta');
+        const data=await response.json() as {temporaryPassword?:unknown};
+        if (typeof data.temporaryPassword !== 'string' || !/^\d{15}$/.test(data.temporaryPassword)) return problem(502,'Respuesta no válida');
+        return html(layout('Contraseña temporal',`<p>Comunica esta contraseña de 15 dígitos por un canal seguro. Se muestra una sola vez y caduca en 15 minutos.</p><p><strong>${esc(data.temporaryPassword)}</strong></p><p>La contraseña de la bóveda local no cambia.</p><p><a href="/admin/churches">Volver a iglesias</a></p>`));
+      }
+      if (path !== '/admin/churches' || request.method !== 'GET') return problem(405,'Método no permitido');
+      const response=await fetcher(base.href+'/platform/workspaces',{headers,redirect:'error'});
+      if (!response.ok) return problem(502,'No se pudieron consultar las iglesias');
+      const data=await response.json() as {total:number,workspaces:Array<{id:string,name:string,status:string,members:Array<{userId:string,name:string,role:string,status:string}>}>};
+      if (!Array.isArray(data.workspaces)) return problem(502,'Respuesta no válida');
+      const churches=data.workspaces.map(w=>`<section><h2>${esc(w.name)}</h2><p>${esc(w.id)} · ${esc(w.status)}</p><ul>${w.members.map(m=>`<li>${esc(m.name)} · ${esc(m.userId)} · ${esc(m.role)} · ${esc(m.status)}${m.role==='admin' && m.status==='active' && w.status==='active' ? `<form method="post" action="/admin/churches/reset"><input type="hidden" name="workspaceId" value="${esc(w.id)}"><input type="hidden" name="userId" value="${esc(m.userId)}"><input type="hidden" name="operationId" value="${crypto.randomUUID()}"><button>Generar contraseña temporal</button></form>`:''}</li>`).join('')}</ul></section>`).join('');
+      return html(layout('Iglesias',`<p>Total: ${esc(data.total)}</p><p>Comprueba la identidad de la persona antes de restablecer su acceso. Este reset no desbloquea la bóveda local.</p>${churches}`));
+    }
     if (request.method === 'HEAD') return new Response(null, { headers: privateHeaders });
     if (request.method !== 'GET') return problem(405, 'Método no permitido');
     if (!env.WEBSITE_GITHUB_TOKEN) return problem(503, 'Fuentes de GitHub no configuradas');

@@ -56,3 +56,11 @@ Característica: Portal web de Proyecta
     Dada una sesión de administración y documentos y escenarios en la misma revisión
     Cuando se busca un término y se abren las secciones de documentación, trazabilidad, informes y roadmap
     Entonces aparecen enlaces y resultados privados sin incorporarlos a las páginas públicas
+
+  @QA-WEB-108 @P0 @componente @automatizada
+  Escenario: Backoffice privado de iglesias y clave temporal
+    # Entorno: Bun; API sintética sin red externa
+    # Prueba: apps/website/tests/website.test.ts :: Backoffice privado consulta iglesias y entrega la clave temporal solo en la respuesta del reset
+    Dada una sesión de administrador de plataforma
+    Cuando se consultan iglesias y se restablece una cuenta
+    Entonces solo la sesión autorizada accede y la clave temporal aparece exclusivamente en la respuesta privada

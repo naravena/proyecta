@@ -5,6 +5,7 @@ import {resources} from './resources';
 import {recovery} from './recovery';
 import {syncRead} from './sync/read';
 import {syncOperations} from './sync/operations';
+import {platformAdmin} from './platform';
 
 export async function handle(req:Request,env:Env,rateSubject?:string):Promise<Response>{
     const requestId=uuid();let db;
@@ -29,10 +30,10 @@ export async function handle(req:Request,env:Env,rateSubject?:string):Promise<Re
       await rate(db,env,'request',ip,120,60000);
       if(['/bootstrap','/workspaces','/admin/login','/admin/reinforce','/admin/password','/recovery/code','/recovery/passkey','/invitations/accept'].includes(path)) await rate(db,env,'credential',ip,20,900000);
       const bearer=req.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-      const publicPath=['/bootstrap','/workspaces','/admin/login','/invitations/accept','/recovery/options','/recovery/code','/recovery/passkey'].includes(path);
+      const publicPath=['/bootstrap','/workspaces','/admin/login','/invitations/accept','/recovery/options','/recovery/code','/recovery/passkey','/recovery/temporary'].includes(path);
       ensure(publicPath || bearer,401,'UNAUTHENTICATED');
       const hash=bearer?digest(bearer):'';
-      const result=await syncOperations(req,db,path,hash) ?? await syncRead(req,env,db,path,hash) ?? await accounts(req,env,db,path,hash) ?? await recovery(req,env,db,path,hash) ?? await resources(req,db,path,hash);
+      const result=await platformAdmin(req,env,db,path) ?? await syncOperations(req,db,path,hash) ?? await syncRead(req,env,db,path,hash) ?? await accounts(req,env,db,path,hash) ?? await recovery(req,env,db,path,hash) ?? await resources(req,db,path,hash);
       ensure(result!==undefined,404,'NOT_FOUND');
       return Response.json(result,{headers});
     }catch(error){

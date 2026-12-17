@@ -1,6 +1,6 @@
 import { openCollaboration } from './collaboration.js';
 import { state, preference } from './state.js';
-import { invoke } from './commands.js';
+import { invoke, hasTauri } from './commands.js';
 import { loading, message } from './components.js';
 import { shell } from './shell.js';
 import { notify, showActivity, applyTheme, showDialog, closeDialog, confirmDelete } from './feedback.js';
@@ -14,6 +14,8 @@ import { songEditorMarkup, songDraft, validateSongForm } from './song-form.js';
 import { importPanel, exportPanel, saveExport, importSelectedFile } from './song-files.js';
 const root = document.querySelector('#app');
 const modal = document.querySelector('#modal');
+let editingOriginal = null;
+let editingScope = 'local';
 
 async function refreshCloudStatus() { state.cloudStatus = await invoke('get_cloud_status'); }
 
@@ -63,7 +65,7 @@ function deleteSong(id) {
 function editSong(id) {
   const song = songById(id);
   if (!song) throw new Error('La canción ya no está disponible.');
-  songEditor(song);
+  return songEditor(song);
 }
 async function addToSetlist(context) {
   if (!context || !songById(context.id)) throw new Error('La canción ya no está disponible.');
@@ -74,7 +76,18 @@ async function addToSetlist(context) {
   showDialog(addToSetlistMarkup(), 'add-to-setlist');
 }
 const actions = {
-  'shared-library': async () => { await openCollaboration(invoke, null, async () => { state.library = await invoke('get_mobile_library'); render(); }); },
+  'shared-library': async () => { await openCollaboration(invoke, null, async () => { state.library = await invoke('get_mobile_library'); render(); }, {webLocal: !hasTauri,deviceLocal:hasTauri}); },
+  'sync-songbook': async () => {
+    try {
+      const status=await invoke('shared_action',{request:{action:'status'}}),active=status.active;
+      if(!active) throw new Error('Abre primero un perfil de la iglesia.');
+      const profile=status.profiles.find(p=>p.id===active.id);
+      if(!confirm(`¿Sincronizar las canciones locales con ${profile?.workspaceName || profile?.workspaceId || 'la iglesia activa'}?`)) return;
+      const result=await invoke('shared_action',{request:{action:'syncLocalSongbook',scope:active.scope}});
+      notify(result.needsAuthentication ? `${result.queued} cambio(s) guardado(s); inicia sesión para enviarlos.` : `${result.queued} cambio(s) preparado(s); revisa los pendientes y conflictos en colaboración.`);
+    }
+    catch(error){notify(error instanceof Error ? error.message : 'No se pudo sincronizar el cancionero.');}
+  },
   theme() { state.dark = !state.dark; preference.set('ensayo-dark', state.dark); render(); },
   async 'cloud-sync'() { await syncCloud(true); },
   async 'cloud-pull'() { await syncCloud(false); },
@@ -175,7 +188,7 @@ document.addEventListener('submit',async event=>{
       if (!validateSongForm(event.target)) return;
       event.target.querySelector('#form-error').textContent = '';
       result = await mutate('save_mobile_song', {
-        draft: songDraft(event.target, state.editingSongId), baseCloudVersion: state.editingCloudVersion,
+        draft: songDraft(event.target, state.editingSongId), baseCloudVersion: state.editingCloudVersion, original: editingOriginal, expectedScope: editingScope,
       });
     }
     else if (formId === 'add-to-setlist-form') {
@@ -240,7 +253,10 @@ async function renderReader() {
     if (!modal.open && focusAction) root.querySelector(`[data-action="${focusAction}"]`)?.focus({preventScroll:true});
   } catch (error) { if (state.reader === context && request === state.readerRequest) notify(String(error)); }
 }
-function songEditor(song = null) {
+async function songEditor(song = null) {
+  editingScope='local';
+  try {const status=await invoke('shared_action',{request:{action:'status'}});editingScope=status.active?.scope || 'local';} catch { /* Local editing remains available; adapters guard an active scope. */ }
+  editingOriginal = song ? structuredClone(song) : null;
   state.readerRequest++;
   state.readerReturn = state.reader ? { id: state.reader.id, entryId: state.reader.entryId, position: readPosition() } : null;
   state.editingSongId = song?.id ?? null;

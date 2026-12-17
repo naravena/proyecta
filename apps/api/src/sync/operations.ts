@@ -37,7 +37,7 @@ export async function feed(tx:Transaction,a:Identity,op:Operation,type:string,en
 }
 // Entity handlers are explicit. No arbitrary table, generic official upsert or client actor.
 export async function authorizeOperation(tx:Transaction,a:Identity,op:Operation){
-  if(op.action==='song.propose'){await authorizeMusic(tx,a,'propose');return;}
+  if(op.action==='song.propose' || op.action==='song.sync'){await authorizeMusic(tx,a,'propose');return;}
   if(['proposal.decide','song.trash','song.restore'].includes(op.action)){await authorizeMusic(tx,a,'approve');return;}
   if(op.action==='song.purge'){await authorizeMusic(tx,a,'purge');return;}
   if(['setlist.write','setlist.publish','event.write','performance.confirm','performance.void'].includes(op.action)){

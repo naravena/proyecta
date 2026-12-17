@@ -17,7 +17,7 @@ export function gateway(url){
     }
     if(/^COMMIT/i.test(sql)){await s.tx.commit();s.tx=undefined;s.release?.();s.release=undefined;return empty();}
     if(/^ROLLBACK/i.test(sql)){if(s.tx)await s.tx.rollback();s.tx=undefined;s.release?.();s.release=undefined;return empty();}
-    if(failAudit && sql.startsWith('INSERT INTO audit_events'))throw Object.assign(new Error('synthetic audit failure'),{code:'SQLITE_ERROR'});
+    if(failAudit && (sql.startsWith('INSERT INTO audit_events') || sql.startsWith('INSERT INTO platform_audit')))throw Object.assign(new Error('synthetic audit failure'),{code:'SQLITE_ERROR'});
     const release=s.tx?undefined:await lock();
     try{
       const target=s.tx??db;

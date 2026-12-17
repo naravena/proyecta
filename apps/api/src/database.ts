@@ -4,6 +4,7 @@ import {ApiError,ensure,now,bucket} from './security';
 export interface Env {
   TURSO_DATABASE_URL:string;TURSO_AUTH_TOKEN:string;BOOTSTRAP_TOKEN:string;RATE_LIMIT_KEY:string;
   ALLOWED_ORIGIN:string;RP_ID:string;
+  PLATFORM_ADMIN_TOKEN?:string;
 }
 export type DB=Pick<Client,'execute'>;
 export const statement=(sql:string,...args:InValue[])=>({sql,args});

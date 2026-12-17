@@ -761,7 +761,7 @@ await runSuite(suiteName, smokeOnly ? [{
         const { operator } = firstRun;
         await operator.locator('[data-action="shared-library"]').click();
         const ws = operator.locator('.shared-workspace');
-        await ws.getByRole('button', {name:'Proteger con mi cuenta de Windows'}).click();
+        await ws.getByRole('button', {name:'Bloquear perfiles'}).waitFor();
         await ws.getByRole('button', {name:'Bloquear perfiles'}).click();
         await ws.getByRole('button', {name:'Desbloquear con Windows'}).waitFor();
         assert.equal((await desktopInvoke(operator, 'shared_action', {request:{action:'status'}})).unlocked, false);
@@ -773,7 +773,6 @@ await runSuite(suiteName, smokeOnly ? [{
         const restarted = (await startApp()).operator;
         await restarted.locator('[data-action="shared-library"]').click();
         const reopened = restarted.locator('.shared-workspace');
-        await reopened.getByRole('button', {name:'Desbloquear con Windows'}).click();
         await reopened.getByRole('button', {name:'Bloquear perfiles'}).waitFor();
         assert.deepEqual((await desktopInvoke(restarted, 'shared_action', {request:{action:'status'}})).profiles, []);
       }),

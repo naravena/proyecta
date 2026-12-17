@@ -37,6 +37,96 @@ impl Collaboration {
         )?);
         self.status()
     }
+    fn device_key(&self) -> Result<Zeroizing<String>, String> {
+        use std::io::Write;
+        let key_path = self.root.join("profiles.device-key");
+        let phrase = match std::fs::read_to_string(&key_path) {
+            Ok(value) => Zeroizing::new(value),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let phrase = Zeroizing::new(Uuid::new_v4().simple().to_string());
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut file = options
+                    .open(&key_path)
+                    .map_err(|_| "No se puede crear la protección privada del dispositivo")?;
+                file.write_all(phrase.as_bytes())
+                    .and_then(|()| file.sync_all())
+                    .map_err(|_| "No se puede guardar la protección privada del dispositivo")?;
+                phrase
+            }
+            Err(_) => return Err("No se puede leer la protección privada del dispositivo".into()),
+        };
+        if phrase.len() != 32 || !phrase.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(
+                "La protección del dispositivo está dañada; conserva los archivos existentes"
+                    .into(),
+            );
+        }
+        Ok(phrase)
+    }
+    /// The caller must supply an application-private directory (Android sandbox).
+    pub fn open_device_profiles(&mut self) -> Result<Value, String> {
+        let destination = self.root.join("profiles.device-vault");
+        let key_path = self.root.join("profiles.device-key");
+        if !destination
+            .try_exists()
+            .map_err(|_| "No se puede comprobar el almacén del dispositivo")?
+            && self
+                .root
+                .join("profiles.vault")
+                .try_exists()
+                .map_err(|_| "No se puede comprobar el almacén anterior")?
+        {
+            return Err(
+                "Hay perfiles anteriores: desbloquéalos con su clave sin borrar el almacén".into(),
+            );
+        }
+        if destination
+            .try_exists()
+            .map_err(|_| "No se puede comprobar el almacén del dispositivo")?
+            && !key_path
+                .try_exists()
+                .map_err(|_| "No se puede comprobar la clave del dispositivo")?
+        {
+            return Err(
+                "Falta la protección del dispositivo; conserva los archivos existentes".into(),
+            );
+        }
+        let key = self.device_key()?;
+        self.lock();
+        self.vault = Some(Vault::open(&destination, key)?);
+        self.status()
+    }
+    pub fn migrate_device_profiles(&mut self, phrase: String) -> Result<Value, String> {
+        let destination = self.root.join("profiles.device-vault");
+        if destination
+            .try_exists()
+            .map_err(|_| "No se puede comprobar el almacén del dispositivo")?
+        {
+            return Err("Ya existe un almacén del dispositivo; no se ha sobrescrito".into());
+        }
+        if !self
+            .root
+            .join("profiles.vault")
+            .try_exists()
+            .map_err(|_| "No se puede comprobar el almacén anterior")?
+        {
+            return Err("No existe un almacén anterior para migrar".into());
+        }
+        let legacy = Vault::open(&self.root.join("profiles.vault"), Zeroizing::new(phrase))?;
+        let key = self.device_key()?;
+        let mut migrated = Vault::open(&destination, key)?;
+        migrated.profiles = legacy.profiles.clone();
+        migrated.save()?;
+        self.lock();
+        self.vault = Some(migrated);
+        self.status()
+    }
     pub fn lock(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         if let Some((_, _, _, _, (_, _, task))) = self.active.take() {
@@ -180,6 +270,15 @@ impl Collaboration {
             };
             after = next.to_owned();
         }
+        for value in store.shared_song_edits(scope)? {
+            let edit = serde_json::from_value::<lumenstage_core::Song>(value)
+                .map_err(|_| "Edición local no válida")?;
+            if let Some(existing) = songs.iter_mut().find(|song| song.id == edit.id) {
+                *existing = edit;
+            } else {
+                songs.push(edit);
+            }
+        }
         Ok(songs)
     }
     pub fn queue(&self, operation: &ApiOperation, draft: &Value) -> Result<(), String> {
@@ -197,6 +296,51 @@ impl Collaboration {
         SongbookStore::open(path)?.queue_api(scope, operation, draft)?;
         self.signal(SyncSignal::Save);
         Ok(())
+    }
+    pub fn sync_local_songbook(
+        &self,
+        songs: &[lumenstage_core::Song],
+        expected_scope: Option<&str>,
+    ) -> Result<Value, String> {
+        let (profile, _, scope, path, _) = self.active.as_ref().ok_or(LOCKED)?;
+        if expected_scope.is_some_and(|expected| expected != format!("{profile}:{scope}")) {
+            return Err("La iglesia activa cambió; revisa el destino antes de sincronizar".into());
+        }
+        let mut store = SongbookStore::open(path)?;
+        if store.api_position(scope)?.1 {
+            return Err("Primero descarga el cancionero de esta iglesia".into());
+        }
+        let songs = songs
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "Cancionero no válido")?;
+        let queued = store.queue_local_songbook(scope, &songs)?;
+        self.signal(SyncSignal::Reconnect);
+        Ok(json!({"queued":queued}))
+    }
+    pub fn stage_seen_song(
+        &self,
+        song: &lumenstage_core::Song,
+        original: Option<&lumenstage_core::Song>,
+        expected_scope: Option<&str>,
+    ) -> Result<bool, String> {
+        let Some((profile, _, scope, path, _)) = self.active.as_ref() else {
+            if expected_scope.is_some_and(|s| s != "local") {
+                return Err("La iglesia activa cambió mientras editabas; conserva el texto y vuelve a abrir la canción".into());
+            }
+            return Ok(false);
+        };
+        if expected_scope.is_some_and(|s| s != format!("{profile}:{scope}")) {
+            return Err("La iglesia activa cambió mientras editabas; conserva el texto y vuelve a abrir la canción".into());
+        }
+        let mut store = SongbookStore::open(path)?;
+        let song = serde_json::to_value(song).map_err(|_| "Canción no válida")?;
+        let original = original
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|_| "Canción original no válida")?;
+        store.stage_seen_shared_song(scope, &song, original.as_ref())
     }
     pub fn resolve(
         &self,
@@ -329,6 +473,20 @@ pub enum Command {
         code: String,
         password: String,
     },
+    RecoverTemporary {
+        base: String,
+        #[serde(rename = "userId", deserialize_with = "parse_required_uuid")]
+        user_id: Uuid,
+        #[serde(rename = "workspaceId", deserialize_with = "parse_required_uuid")]
+        workspace_id: Uuid,
+        #[serde(rename = "temporaryPassword")]
+        temporary_password: String,
+        password: String,
+    },
+    OpenDeviceProfiles,
+    MigrateDeviceProfiles {
+        phrase: String,
+    },
     Activate {
         #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
@@ -366,6 +524,18 @@ pub enum Command {
         #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
         draft: Value,
+    },
+    StageSong {
+        scope: String,
+        song: lumenstage_core::Song,
+        #[serde(rename = "baseVersion")]
+        base_version: u64,
+        #[serde(rename = "baseRevision")]
+        base_revision: Option<u64>,
+    },
+    SyncLocalSongbook {
+        #[serde(default)]
+        scope: Option<String>,
     },
     Drafts {
         after: String,
@@ -515,6 +685,18 @@ pub async fn dispatch(
                 }
                 _ => "Sin conexión o error de servidor; los datos locales se conservan".into(),
             })
+        }
+        Command::RecoverTemporary {
+            base,
+            user_id,
+            workspace_id,
+            temporary_password,
+            password,
+        } => {
+            let temporary_password = Zeroizing::new(temporary_password);
+            let password = Zeroizing::new(password);
+            ApiClient::recover_temporary(&base, user_id, workspace_id, &temporary_password, &password)
+                .await.map_err(|_| "No se completó la recuperación. Comprueba los datos, la conexión o vuelve a intentarlo más tarde".into())
         }
         Command::RecoverAdminCode {
             base,
@@ -685,6 +867,9 @@ pub async fn dispatch(
         other => {
             let mut state = lock()?;
             match other {
+                Command::OpenDeviceProfiles | Command::MigrateDeviceProfiles { .. } => {
+                    Err("Protección disponible solo en el dispositivo móvil".into())
+                }
                 Command::Unlock { phrase } => state.unlock(phrase),
                 Command::Lock => {
                     state.lock();
@@ -700,6 +885,53 @@ pub async fn dispatch(
                     }
                     SongbookStore::open(path)?.save_api_draft(current_scope, id, &draft)?;
                     Ok(Value::Null)
+                }
+                Command::StageSong {
+                    scope,
+                    song,
+                    base_version,
+                    base_revision,
+                } => {
+                    let (profile, _, current_scope, path, _) =
+                        state.active.as_ref().ok_or(LOCKED)?;
+                    if scope != format!("{profile}:{current_scope}") {
+                        return Err("El perfil o banda cambió; no se guardó en otro ámbito".into());
+                    }
+                    if (base_version == 0) != base_revision.is_none() {
+                        return Err("Revisión de origen no válida".into());
+                    }
+                    let value = serde_json::to_value(&song).map_err(|_| "Canción no válida")?;
+                    proyecta_turso_sync::api::validate_song(&value)
+                        .map_err(|_| "Canción no válida")?;
+                    SongbookStore::open(path)?.save_shared_song_edit(
+                        current_scope,
+                        song.id,
+                        &value,
+                        base_version,
+                        base_revision,
+                    )?;
+                    Ok(Value::Null)
+                }
+                Command::SyncLocalSongbook {
+                    scope: expected_scope,
+                } => {
+                    if let Some(expected) = expected_scope.as_deref() {
+                        let (profile, _, scope, _, _) = state.active.as_ref().ok_or(LOCKED)?;
+                        if expected != format!("{profile}:{scope}") {
+                            return Err(
+                                "La iglesia activa cambió; revisa el destino antes de sincronizar"
+                                    .into(),
+                            );
+                        }
+                    }
+                    let (_, _, scope, path, _) = state.active.as_ref().ok_or(LOCKED)?;
+                    let mut store = SongbookStore::open(path)?;
+                    if store.api_position(scope)?.1 {
+                        return Err("Primero descarga el cancionero de esta iglesia".into());
+                    }
+                    let queued = store.queue_shared_song_edits(scope)?;
+                    state.signal(SyncSignal::Reconnect);
+                    Ok(json!({"queued":queued}))
                 }
                 Command::Drafts { after } => {
                     let (_, _, scope, path, _) = state.active.as_ref().ok_or(LOCKED)?;
@@ -831,6 +1063,171 @@ pub async fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn device_profiles_open_without_phrase_and_preserve_existing_vaults() {
+        let root = std::env::temp_dir().join(format!("device-profiles-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let id = Uuid::new_v4();
+        let mut state = Collaboration::new(root.clone());
+        state.open_device_profiles().unwrap();
+        state
+            .add_profile(Profile {
+                id,
+                base: "https://synthetic.invalid/v1".into(),
+                user_id: Uuid::new_v4(),
+                workspace_id: Uuid::new_v4(),
+                workspace_name: "Synthetic".into(),
+                display_name: "Synthetic".into(),
+                session: "a".repeat(64),
+                bands: vec![],
+            })
+            .unwrap();
+        let key = std::fs::read(root.join("profiles.device-key")).unwrap();
+        assert!(!key.windows(64).any(|w| w == "a".repeat(64).as_bytes()));
+        state.lock();
+        drop(state);
+        let mut reopened = Collaboration::new(root.clone());
+        reopened.open_device_profiles().unwrap();
+        assert_eq!(reopened.profile(id).unwrap().id, id);
+        reopened.lock();
+        drop(reopened);
+        let prior = std::fs::read(root.join("profiles.device-vault")).unwrap();
+        std::fs::remove_file(root.join("profiles.device-key")).unwrap();
+        let mut orphan = Collaboration::new(root.clone());
+        assert!(orphan.open_device_profiles().is_err());
+        assert_eq!(
+            std::fs::read(root.join("profiles.device-vault")).unwrap(),
+            prior
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn migrating_device_profiles_keeps_original_vault_and_reopens_without_old_phrase() {
+        let root = std::env::temp_dir().join(format!("device-migrate-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let mut state = Collaboration::new(root.clone());
+        let id = Uuid::new_v4();
+        let phrase = "synthetic legacy phrase";
+        state.unlock(phrase.into()).unwrap();
+        state
+            .add_profile(Profile {
+                id,
+                base: "https://synthetic.invalid/v1".into(),
+                user_id: Uuid::new_v4(),
+                workspace_id: Uuid::new_v4(),
+                workspace_name: "Synthetic".into(),
+                display_name: "Synthetic".into(),
+                session: "a".repeat(64),
+                bands: vec![],
+            })
+            .unwrap();
+        state.lock();
+        let original = std::fs::read(root.join("profiles.vault")).unwrap();
+        assert!(state
+            .migrate_device_profiles("incorrect phrase for test".into())
+            .is_err());
+        assert!(!root.join("profiles.device-vault").exists());
+        state.migrate_device_profiles(phrase.into()).unwrap();
+        assert_eq!(state.profile(id).unwrap().id, id);
+        assert_eq!(
+            std::fs::read(root.join("profiles.vault")).unwrap(),
+            original
+        );
+        state.lock();
+        drop(state);
+        let mut reopened = Collaboration::new(root.clone());
+        reopened.open_device_profiles().unwrap();
+        assert_eq!(reopened.profile(id).unwrap().id, id);
+        assert_eq!(
+            std::fs::read(root.join("profiles.vault")).unwrap(),
+            original
+        );
+        drop(reopened);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn staged_song_command_queues_explicitly_without_network_and_survives_restart() {
+        let root = std::env::temp_dir().join(format!("collaboration-staged-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let mut state = Collaboration::new(root.clone());
+        let phrase = "synthetic local unlock phrase";
+        state.unlock(phrase.into()).unwrap();
+        let profile_id = Uuid::new_v4();
+        state
+            .add_profile(Profile {
+                id: profile_id,
+                base: "https://synthetic.invalid/v1".into(),
+                user_id: Uuid::new_v4(),
+                workspace_id: Uuid::new_v4(),
+                workspace_name: "Synthetic".into(),
+                display_name: "Synthetic".into(),
+                session: "a".repeat(64),
+                bands: vec![],
+            })
+            .unwrap();
+        state.activate_foreground(profile_id, None, false).unwrap();
+        let (_, _, scope, path, _) = state.active.as_ref().unwrap();
+        SongbookStore::open(path)
+            .unwrap()
+            .accept_api_page(
+                scope,
+                &json!({"cursor":"c","complete":true,"documents":[]}),
+                true,
+            )
+            .unwrap();
+        let scope = state.status().unwrap()["active"]["scope"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let song:lumenstage_core::Song=serde_json::from_value(json!({"id":Uuid::new_v4(),"title":"Synthetic","author":"","slides":[{"id":Uuid::new_v4(),"body":"Text"}],"chords":""})).unwrap();
+        let mutex = std::sync::Mutex::new(state);
+        assert!(mutex
+            .lock()
+            .unwrap()
+            .sync_local_songbook(&[], Some("otra-iglesia"))
+            .is_err());
+        assert!(mutex
+            .lock()
+            .unwrap()
+            .stage_seen_song(&song, Some(&song), Some("otra-iglesia"))
+            .is_err());
+        dispatch(
+            &mutex,
+            Command::StageSong {
+                scope,
+                song: song.clone(),
+                base_version: 0,
+                base_revision: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(mutex.lock().unwrap().status().unwrap()["active"]["pending"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            dispatch(&mutex, Command::SyncLocalSongbook { scope: None })
+                .await
+                .unwrap()["queued"],
+            1
+        );
+        mutex.lock().unwrap().lock();
+        drop(mutex);
+        tokio::task::yield_now().await;
+        let mut reopened = Collaboration::new(root.clone());
+        reopened.unlock(phrase.into()).unwrap();
+        reopened
+            .activate_foreground(profile_id, None, false)
+            .unwrap();
+        let pending = reopened.status().unwrap();
+        assert_eq!(pending["active"]["pending"][0]["action"], "song.sync");
+        assert_eq!(reopened.official_songs().unwrap()[0].id, song.id);
+        reopened.lock();
+        drop(reopened);
+        tokio::task::yield_now().await;
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[tokio::test]
     async fn switching_profiles_rejects_stale_saves_and_preserves_isolated_pending_drafts_after_restart(
     ) {

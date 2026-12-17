@@ -15,12 +15,264 @@ CREATE TABLE IF NOT EXISTS api_cache(scope TEXT NOT NULL,kind TEXT NOT NULL,id T
 CREATE TABLE IF NOT EXISTS api_snapshot(scope TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,document TEXT NOT NULL,PRIMARY KEY(scope,kind,id));
 CREATE TABLE IF NOT EXISTS api_cursors(scope TEXT PRIMARY KEY NOT NULL,cursor TEXT,snapshot INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS api_sync_times(scope TEXT PRIMARY KEY NOT NULL,completed_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS api_song_edits(scope TEXT NOT NULL,song_id TEXT NOT NULL,song TEXT NOT NULL,base_version INTEGER NOT NULL,base_revision INTEGER,PRIMARY KEY(scope,song_id));
+CREATE TABLE IF NOT EXISTS api_song_links(scope TEXT NOT NULL,song_id TEXT NOT NULL,version INTEGER NOT NULL,revision INTEGER NOT NULL,song TEXT NOT NULL,PRIMARY KEY(scope,song_id));
+CREATE TABLE IF NOT EXISTS api_local_song_ids(scope TEXT NOT NULL,song_id TEXT NOT NULL,PRIMARY KEY(scope,song_id));
+CREATE TABLE IF NOT EXISTS api_local_song_staged(scope TEXT NOT NULL,song_id TEXT NOT NULL,PRIMARY KEY(scope,song_id));
+CREATE TABLE IF NOT EXISTS api_local_song_queued(scope TEXT NOT NULL,operation_id TEXT NOT NULL,PRIMARY KEY(scope,operation_id));
+CREATE TABLE IF NOT EXISTS api_local_song_suppressed(scope TEXT NOT NULL,song_id TEXT NOT NULL,song TEXT NOT NULL,PRIMARY KEY(scope,song_id));
 ";
 fn error(_: rusqlite::Error) -> String {
     "No se pudo persistir la sincronización; conserva los datos locales".into()
 }
 
 impl SongbookStore {
+    pub fn stage_seen_shared_song(
+        &mut self,
+        scope: &str,
+        song: &Value,
+        original: Option<&Value>,
+    ) -> Result<bool, String> {
+        proyecta_turso_sync::api::validate_song(song).map_err(|_| "Canción no válida")?;
+        let id = song["id"].as_str().ok_or("Identificador no válido")?;
+        let tx = self.connection.transaction().map_err(error)?;
+        let edit: Option<String> = tx
+            .query_row(
+                "SELECT song FROM api_song_edits WHERE scope=? AND song_id=?",
+                params![scope, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(error)?;
+        let cached: Option<String> = tx
+            .query_row(
+                "SELECT document FROM api_cache WHERE scope=? AND kind='song' AND id=?",
+                params![scope, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(error)?;
+        if edit.is_none() && cached.is_none() {
+            return Ok(false);
+        }
+        let (seen, version, revision) = if let Some(raw) = edit {
+            let value: Value = serde_json::from_str(&raw).map_err(|_| "Edición no válida")?;
+            (value, 0, None)
+        } else {
+            let value: Value = serde_json::from_str(cached.as_deref().ok_or("Caché no válida")?)
+                .map_err(|_| "Caché no válida")?;
+            let doc = &value["document"];
+            if doc["deleted"] == true {
+                return Err("La canción compartida fue eliminada; conserva tu edición y revisa el conflicto".into());
+            }
+            (
+                doc["song"].clone(),
+                doc["version"].as_u64().ok_or("Versión no válida")?,
+                Some(doc["revision"].as_u64().ok_or("Revisión no válida")?),
+            )
+        };
+        let seen_song: lumenstage_core::Song =
+            serde_json::from_value(seen).map_err(|_| "Canción compartida no válida")?;
+        let original_song: Option<lumenstage_core::Song> = original
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| "Canción original no válida")?;
+        if original_song.as_ref() != Some(&seen_song) {
+            return Err("La canción compartida cambió mientras la editabas; conserva el texto y revisa la versión actual".into());
+        }
+        tx.execute("INSERT INTO api_song_edits(scope,song_id,song,base_version,base_revision) VALUES(?,?,?,?,?) ON CONFLICT(scope,song_id) DO UPDATE SET song=excluded.song",params![scope,id,song.to_string(),version,revision]).map_err(error)?;
+        tx.commit().map_err(error)?;
+        Ok(true)
+    }
+    pub fn save_shared_song_edit(
+        &mut self,
+        scope: &str,
+        song_id: Uuid,
+        song: &Value,
+        base_version: u64,
+        base_revision: Option<u64>,
+    ) -> Result<(), String> {
+        let encoded = serde_json::to_string(song).map_err(|_| "Canción no válida")?;
+        if encoded.len() > 15000 {
+            return Err("Canción demasiado grande".into());
+        }
+        self.connection.execute("INSERT INTO api_song_edits(scope,song_id,song,base_version,base_revision) VALUES(?,?,?,?,?) ON CONFLICT(scope,song_id) DO UPDATE SET song=excluded.song",params![scope,song_id.to_string(),encoded,base_version,base_revision]).map_err(error)?;
+        Ok(())
+    }
+    pub fn shared_song_edits(&self, scope: &str) -> Result<Vec<Value>, String> {
+        let mut query = self
+            .connection
+            .prepare("SELECT song FROM api_song_edits WHERE scope=? ORDER BY song_id")
+            .map_err(error)?;
+        let rows = query
+            .query_map([scope], |r| r.get::<_, String>(0))
+            .map_err(error)?;
+        rows.map(|row| {
+            serde_json::from_str(&row.map_err(error)?).map_err(|_| "Edición local no válida".into())
+        })
+        .collect()
+    }
+    pub fn queue_shared_song_edits(&mut self, scope: &str) -> Result<usize, String> {
+        let tx = self.connection.transaction().map_err(error)?;
+        let count = Self::queue_edits(&tx, scope)?;
+        tx.commit().map_err(error)?;
+        Ok(count)
+    }
+    pub fn queue_local_songbook(&mut self, scope: &str, songs: &[Value]) -> Result<usize, String> {
+        let tx = self.connection.transaction().map_err(error)?;
+        for song in songs {
+            proyecta_turso_sync::api::validate_song(song).map_err(|_| "Canción local no válida")?;
+            let id = song["id"].as_str().ok_or("Identificador no válido")?;
+            let staged: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM api_song_edits WHERE scope=? AND song_id=?)",
+                    params![scope, id],
+                    |r| r.get(0),
+                )
+                .map_err(error)?;
+            if staged {
+                continue;
+            }
+            let suppressed: Option<String> = tx
+                .query_row(
+                    "SELECT song FROM api_local_song_suppressed WHERE scope=? AND song_id=?",
+                    params![scope, id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(error)?;
+            if let Some(raw) = suppressed {
+                let old: Value =
+                    serde_json::from_str(&raw).map_err(|_| "Registro local no válido")?;
+                if old == *song {
+                    continue;
+                }
+                tx.execute(
+                    "DELETE FROM api_local_song_suppressed WHERE scope=? AND song_id=?",
+                    params![scope, id],
+                )
+                .map_err(error)?;
+            }
+            let link: Option<(u64, u64, String)> = tx
+                .query_row(
+                    "SELECT version,revision,song FROM api_song_links WHERE scope=? AND song_id=?",
+                    params![scope, id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()
+                .map_err(error)?;
+            let (version, revision) = if let Some((version, revision, raw)) = link {
+                let previous: Value =
+                    serde_json::from_str(&raw).map_err(|_| "Registro local no válido")?;
+                if previous == *song {
+                    continue;
+                }
+                (version, Some(revision))
+            } else {
+                let raw: Option<String> = tx
+                    .query_row(
+                        "SELECT document FROM api_cache WHERE scope=? AND kind='song' AND id=?",
+                        params![scope, id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(error)?;
+                if let Some(raw) = raw {
+                    let row: Value = serde_json::from_str(&raw).map_err(|_| "Caché no válida")?;
+                    let doc = &row["document"];
+                    let local: lumenstage_core::Song = serde_json::from_value(song.clone())
+                        .map_err(|_| "Canción local no válida")?;
+                    let remote: Option<lumenstage_core::Song> =
+                        serde_json::from_value(doc["song"].clone()).ok();
+                    if doc["deleted"] != true && remote.as_ref() == Some(&local) {
+                        let version = doc["version"].as_u64().ok_or("Versión no válida")?;
+                        let revision = doc["revision"].as_u64().ok_or("Revisión no válida")?;
+                        tx.execute("INSERT INTO api_song_links(scope,song_id,version,revision,song) VALUES(?,?,?,?,?)",params![scope,id,version,revision,song.to_string()]).map_err(error)?;
+                        tx.execute(
+                            "INSERT OR IGNORE INTO api_local_song_ids(scope,song_id) VALUES(?,?)",
+                            params![scope, id],
+                        )
+                        .map_err(error)?;
+                        continue;
+                    }
+                    return Err("Una canción local coincide con una canción remota sin revisión de origen; revisa el conflicto".into());
+                }
+                (0, None)
+            };
+            let raw = serde_json::to_string(song).map_err(|_| "Canción no válida")?;
+            tx.execute("INSERT INTO api_song_edits(scope,song_id,song,base_version,base_revision) VALUES(?,?,?,?,?)",params![scope,id,raw,version,revision]).map_err(error)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO api_local_song_ids(scope,song_id) VALUES(?,?)",
+                params![scope, id],
+            )
+            .map_err(error)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO api_local_song_staged(scope,song_id) VALUES(?,?)",
+                params![scope, id],
+            )
+            .map_err(error)?;
+        }
+        let count = Self::queue_edits(&tx, scope)?;
+        tx.commit().map_err(error)?;
+        Ok(count)
+    }
+    fn queue_edits(tx: &rusqlite::Transaction<'_>, scope: &str) -> Result<usize, String> {
+        let mut stmt=tx.prepare("SELECT song_id,song,base_version,base_revision FROM api_song_edits WHERE scope=? ORDER BY song_id").map_err(error)?;
+        let rows = stmt
+            .query_map([scope], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, u64>(2)?,
+                    r.get::<_, Option<u64>>(3)?,
+                ))
+            })
+            .map_err(error)?;
+        let edits = rows.collect::<Result<Vec<_>, _>>().map_err(error)?;
+        drop(stmt);
+        let mut count = 0;
+        for (song_id, raw, version, revision) in edits {
+            let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM api_outbox WHERE scope=? AND json_extract(operation,'$.action')='song.sync' AND json_extract(operation,'$.entityId')=?)",params![scope,song_id],|r|r.get(0)).map_err(error)?;
+            if exists {
+                continue;
+            }
+            let song: Value = serde_json::from_str(&raw).map_err(|_| "Edición local no válida")?;
+            let entity_id = Uuid::parse_str(&song_id).map_err(|_| "Identificador no válido")?;
+            let op = ApiOperation {
+                id: Uuid::new_v4(),
+                action: "song.sync".into(),
+                entity_id,
+                base_version: version,
+                document: serde_json::json!({"song":song,"baseRevision":revision}),
+            };
+            let encoded = serde_json::to_string(&op).map_err(|_| "Operación no válida")?;
+            if encoded.len() > 15000 {
+                return Err("Operación demasiado grande".into());
+            }
+            tx.execute(
+                "INSERT INTO api_outbox(scope,id,operation,draft) VALUES(?,?,?,?)",
+                params![scope, op.id.to_string(), encoded, raw],
+            )
+            .map_err(error)?;
+            let local_staged:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM api_local_song_staged WHERE scope=? AND song_id=?)",params![scope,song_id],|r|r.get(0)).map_err(error)?;
+            if local_staged {
+                tx.execute(
+                    "INSERT INTO api_local_song_queued(scope,operation_id) VALUES(?,?)",
+                    params![scope, op.id.to_string()],
+                )
+                .map_err(error)?;
+                tx.execute(
+                    "DELETE FROM api_local_song_staged WHERE scope=? AND song_id=?",
+                    params![scope, song_id],
+                )
+                .map_err(error)?;
+            }
+            tx.execute("INSERT INTO api_drafts(scope,id,draft) VALUES(?,?,?) ON CONFLICT(scope,id) DO NOTHING",params![scope,op.id.to_string(),raw]).map_err(error)?;
+            count += 1;
+        }
+        Ok(count)
+    }
     pub fn save_api_draft(&self, scope: &str, id: Uuid, draft: &Value) -> Result<(), String> {
         let encoded = draft.to_string();
         if encoded.len() > 65536 {
@@ -116,9 +368,76 @@ impl SongbookStore {
         }
         Ok(result)
     }
+    #[cfg(test)]
     fn acknowledge_api(&mut self, scope: &str, operations: &[ApiOperation]) -> Result<(), String> {
         let tx = self.connection.transaction().map_err(error)?;
         for op in operations {
+            tx.execute(
+                "DELETE FROM api_outbox WHERE scope=? AND id=?",
+                params![scope, op.id.to_string()],
+            )
+            .map_err(error)?;
+        }
+        tx.commit().map_err(error)
+    }
+    fn acknowledge_api_results(
+        &mut self,
+        scope: &str,
+        operations: &[ApiOperation],
+        results: &[Value],
+    ) -> Result<(), String> {
+        if operations.len() != results.len() {
+            return Err("Confirmación incompleta; conserva la cola".into());
+        }
+        for (op, result) in operations.iter().zip(results) {
+            if result["entityId"].as_str() != Some(op.entity_id.to_string().as_str())
+                || result["version"].as_u64().is_none()
+                || (op.action == "song.sync" && result["revision"].as_u64().is_none())
+            {
+                return Err(
+                    "Confirmación no corresponde a la cola; conserva los borradores".into(),
+                );
+            }
+        }
+        let tx = self.connection.transaction().map_err(error)?;
+        for (op, result) in operations.iter().zip(results) {
+            if op.action == "song.sync" {
+                let local:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM api_local_song_ids WHERE scope=? AND song_id=?)",params![scope,op.entity_id.to_string()],|r|r.get(0)).map_err(error)?;
+                if local {
+                    let local_operation:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM api_local_song_queued WHERE scope=? AND operation_id=?)",params![scope,op.id.to_string()],|r|r.get(0)).map_err(error)?;
+                    if local_operation {
+                        tx.execute("INSERT INTO api_song_links(scope,song_id,version,revision,song) VALUES(?,?,?,?,?) ON CONFLICT(scope,song_id) DO UPDATE SET version=excluded.version,revision=excluded.revision,song=excluded.song",params![scope,op.entity_id.to_string(),result["version"].as_u64(),result["revision"].as_u64(),op.document["song"].to_string()]).map_err(error)?;
+                        tx.execute(
+                            "DELETE FROM api_local_song_queued WHERE scope=? AND operation_id=?",
+                            params![scope, op.id.to_string()],
+                        )
+                        .map_err(error)?;
+                    } else {
+                        tx.execute("UPDATE api_song_links SET version=?,revision=? WHERE scope=? AND song_id=?",params![result["version"].as_u64(),result["revision"].as_u64(),scope,op.entity_id.to_string()]).map_err(error)?;
+                    }
+                }
+                let raw: Option<String> = tx
+                    .query_row(
+                        "SELECT song FROM api_song_edits WHERE scope=? AND song_id=?",
+                        params![scope, op.entity_id.to_string()],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(error)?;
+                if let Some(raw) = raw {
+                    let current: Value =
+                        serde_json::from_str(&raw).map_err(|_| "Edición local no válida")?;
+                    if current == op.document["song"] {
+                        tx.execute(
+                            "DELETE FROM api_song_edits WHERE scope=? AND song_id=?",
+                            params![scope, op.entity_id.to_string()],
+                        )
+                        .map_err(error)?;
+                    } else {
+                        tx.execute("UPDATE api_song_edits SET base_version=?,base_revision=? WHERE scope=? AND song_id=?",params![result["version"].as_u64(),result["revision"].as_u64(),scope,op.entity_id.to_string()]).map_err(error)?;
+                    }
+                }
+            }
             tx.execute(
                 "DELETE FROM api_outbox WHERE scope=? AND id=?",
                 params![scope, op.id.to_string()],
@@ -205,6 +524,59 @@ impl SongbookStore {
             })
             .transpose()?;
         let tx = self.connection.transaction().map_err(error)?;
+        let local_operation:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM api_local_song_queued WHERE scope=? AND operation_id=?)",params![scope,old.to_string()],|r|r.get(0)).map_err(error)?;
+        if replacement.is_none() {
+            let raw: Option<String> = tx
+                .query_row(
+                    "SELECT operation FROM api_outbox WHERE scope=? AND id=?",
+                    params![scope, old.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(error)?;
+            if let Some(raw) = raw {
+                let op: ApiOperation =
+                    serde_json::from_str(&raw).map_err(|_| "Operación pendiente no válida")?;
+                if op.action == "song.sync" {
+                    if local_operation {
+                        tx.execute("INSERT INTO api_local_song_suppressed(scope,song_id,song) VALUES(?,?,?) ON CONFLICT(scope,song_id) DO UPDATE SET song=excluded.song",params![scope,op.entity_id.to_string(),op.document["song"].to_string()]).map_err(error)?;
+                    }
+                    let edit: Option<String> = tx
+                        .query_row(
+                            "SELECT song FROM api_song_edits WHERE scope=? AND song_id=?",
+                            params![scope, op.entity_id.to_string()],
+                            |r| r.get(0),
+                        )
+                        .optional()
+                        .map_err(error)?;
+                    if let Some(edit) = edit {
+                        let current: Value =
+                            serde_json::from_str(&edit).map_err(|_| "Edición local no válida")?;
+                        if current == op.document["song"] {
+                            tx.execute(
+                                "DELETE FROM api_song_edits WHERE scope=? AND song_id=?",
+                                params![scope, op.entity_id.to_string()],
+                            )
+                            .map_err(error)?;
+                        }
+                    }
+                }
+            }
+        }
+        if local_operation {
+            tx.execute(
+                "DELETE FROM api_local_song_queued WHERE scope=? AND operation_id=?",
+                params![scope, old.to_string()],
+            )
+            .map_err(error)?;
+            if let Some((op, _)) = replacement {
+                tx.execute(
+                    "INSERT INTO api_local_song_queued(scope,operation_id) VALUES(?,?)",
+                    params![scope, op.id.to_string()],
+                )
+                .map_err(error)?;
+            }
+        }
         if tx
             .execute(
                 "DELETE FROM api_outbox WHERE scope=? AND id=?",
@@ -514,7 +886,7 @@ impl ApiSync {
                             );
                         }
                     }
-                    store.acknowledge_api(&scope, &operations)?;
+                    store.acknowledge_api_results(&scope, &operations, results)?;
                 }
                 Err(ApiFailure::Conflict) => conflict = true,
                 Err(
@@ -691,6 +1063,236 @@ mod tests {
 #[cfg(test)]
 mod product_batch_tests {
     use super::*;
+    #[test]
+    fn editing_seen_shared_song_stages_revision_and_rejects_stale_editor() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let id = Uuid::new_v4();
+        let original = serde_json::json!({"id":id,"title":"Original","author":"","slides":[{"id":Uuid::new_v4(),"body":"Letra"}],"chords":""});
+        db.accept_api_page("church",&serde_json::json!({"cursor":"c","complete":true,"documents":[{"entityType":"song","document":{"id":id,"version":4,"revision":3,"song":original}}]}),true).unwrap();
+        let mut edited = original.clone();
+        edited["title"] = serde_json::json!("Editada");
+        let mut stale = original.clone();
+        stale["title"] = serde_json::json!("Antigua");
+        assert!(db
+            .stage_seen_shared_song("church", &edited, Some(&stale))
+            .is_err());
+        assert!(db.shared_song_edits("church").unwrap().is_empty());
+        assert!(db
+            .stage_seen_shared_song("church", &edited, Some(&original))
+            .unwrap());
+        assert_eq!(
+            db.shared_song_edits("church").unwrap(),
+            vec![edited.clone()]
+        );
+        db.queue_shared_song_edits("church").unwrap();
+        let op = db.api_pending("church").unwrap();
+        assert_eq!(op[0].base_version, 4);
+        assert_eq!(op[0].document["baseRevision"], 3);
+    }
+    #[test]
+    fn local_songbook_sync_tracks_acknowledged_versions_without_duplicate_creates() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let id = Uuid::new_v4();
+        let song = serde_json::json!({"id":id,"title":"Local","author":"","slides":[{"id":Uuid::new_v4(),"body":"Letra"}],"chords":""});
+        assert_eq!(
+            db.queue_local_songbook("church-a", std::slice::from_ref(&song))
+                .unwrap(),
+            1
+        );
+        let first = db.api_pending("church-a").unwrap();
+        assert_eq!(first[0].base_version, 0);
+        assert!(first[0].document["baseRevision"].is_null());
+        db.acknowledge_api_results(
+            "church-a",
+            &first,
+            &[serde_json::json!({"entityId":id,"version":1,"revision":1})],
+        )
+        .unwrap();
+        assert_eq!(
+            db.queue_local_songbook("church-a", std::slice::from_ref(&song))
+                .unwrap(),
+            0
+        );
+        let mut edited = song.clone();
+        edited["title"] = serde_json::json!("Local editada");
+        assert_eq!(
+            db.queue_local_songbook("church-a", std::slice::from_ref(&edited))
+                .unwrap(),
+            1
+        );
+        let pending = db.api_pending("church-a").unwrap();
+        assert_eq!(pending[0].base_version, 1);
+        assert_eq!(pending[0].document["baseRevision"], 1);
+        assert_eq!(
+            db.queue_local_songbook("church-b", std::slice::from_ref(&song))
+                .unwrap(),
+            1
+        );
+        db.accept_api_page("church-c",&serde_json::json!({"cursor":"c","complete":true,"documents":[{"entityType":"song","document":{"id":id,"song":song}}]}),true).unwrap();
+        let fresh = serde_json::json!({"id":Uuid::new_v4(),"title":"Otro","author":"","slides":[{"id":Uuid::new_v4(),"body":"Letra"}],"chords":""});
+        assert!(db.queue_local_songbook("church-c", &[fresh, song]).is_err());
+        assert!(db.api_pending("church-c").unwrap().is_empty());
+    }
+    #[test]
+    fn identical_local_and_shared_song_is_not_a_conflict_or_upload() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let id = Uuid::new_v4();
+        let song = serde_json::json!({"id":id,"title":"Igual","author":"","slides":[{"id":Uuid::new_v4(),"body":"Letra"}],"chords":""});
+        db.accept_api_page("church",&serde_json::json!({"cursor":"c","complete":true,"documents":[{"entityType":"song","document":{"id":id,"version":1,"revision":1,"song":song}}]}),true).unwrap();
+        assert_eq!(
+            db.queue_local_songbook("church", std::slice::from_ref(&song))
+                .unwrap(),
+            0
+        );
+        assert!(db.api_pending("church").unwrap().is_empty());
+    }
+    #[test]
+    fn shared_edit_does_not_reupload_an_unchanged_older_local_copy() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let id = Uuid::new_v4();
+        let local = serde_json::json!({"id":id,"title":"Local","author":"","slides":[{"id":Uuid::new_v4(),"body":"Letra"}],"chords":""});
+        db.queue_local_songbook("church", std::slice::from_ref(&local))
+            .unwrap();
+        let initial = db.api_pending("church").unwrap();
+        db.acknowledge_api_results(
+            "church",
+            &initial,
+            &[serde_json::json!({"entityId":id,"version":1,"revision":1})],
+        )
+        .unwrap();
+        let mut shared = local.clone();
+        shared["title"] = serde_json::json!("Editada en biblioteca compartida");
+        db.save_shared_song_edit("church", id, &shared, 1, Some(1))
+            .unwrap();
+        db.queue_shared_song_edits("church").unwrap();
+        let update = db.api_pending("church").unwrap();
+        db.acknowledge_api_results(
+            "church",
+            &update,
+            &[serde_json::json!({"entityId":id,"version":2,"revision":2})],
+        )
+        .unwrap();
+        assert_eq!(
+            db.queue_local_songbook("church", std::slice::from_ref(&local))
+                .unwrap(),
+            0
+        );
+    }
+    #[test]
+    fn rebasing_local_operation_preserves_identity_without_duplicate_upload() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let id = Uuid::new_v4();
+        let local = serde_json::json!({"id":id,"title":"Local","author":"","slides":[{"id":Uuid::new_v4(),"body":"Letra"}],"chords":""});
+        db.queue_local_songbook("church", std::slice::from_ref(&local))
+            .unwrap();
+        let first = db.api_pending("church").unwrap().remove(0);
+        let replacement = ApiOperation {
+            id: Uuid::new_v4(),
+            base_version: 2,
+            document: serde_json::json!({"song":local,"baseRevision":2}),
+            ..first.clone()
+        };
+        db.resolve_api_pending(
+            "church",
+            first.id,
+            Some((&replacement, &replacement.document)),
+        )
+        .unwrap();
+        db.acknowledge_api_results(
+            "church",
+            std::slice::from_ref(&replacement),
+            &[serde_json::json!({"entityId":id,"version":3,"revision":3})],
+        )
+        .unwrap();
+        assert_eq!(
+            db.queue_local_songbook("church", std::slice::from_ref(&local))
+                .unwrap(),
+            0
+        );
+    }
+    #[test]
+    fn choosing_remote_removes_active_overlay_but_preserves_recoverable_draft() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let id = Uuid::new_v4();
+        let edit = serde_json::json!({"id":id,"title":"Borrador","author":"","slides":[{"id":Uuid::new_v4(),"body":"Letra"}],"chords":""});
+        db.save_shared_song_edit("church", id, &edit, 1, Some(1))
+            .unwrap();
+        db.queue_shared_song_edits("church").unwrap();
+        let op = db.api_pending("church").unwrap().remove(0);
+        db.resolve_api_pending("church", op.id, None).unwrap();
+        assert!(db.shared_song_edits("church").unwrap().is_empty());
+        assert_eq!(db.api_drafts("church", "").unwrap().len(), 1);
+    }
+    #[test]
+    fn choosing_remote_does_not_resend_same_local_song_on_next_sync() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let id = Uuid::new_v4();
+        let local = serde_json::json!({"id":id,"title":"Local","author":"","slides":[{"id":Uuid::new_v4(),"body":"Letra"}],"chords":""});
+        db.queue_local_songbook("church", std::slice::from_ref(&local))
+            .unwrap();
+        let op = db.api_pending("church").unwrap().remove(0);
+        db.resolve_api_pending("church", op.id, None).unwrap();
+        assert_eq!(
+            db.queue_local_songbook("church", std::slice::from_ref(&local))
+                .unwrap(),
+            0
+        );
+        assert!(db.api_pending("church").unwrap().is_empty());
+        assert_eq!(db.api_drafts("church", "").unwrap().len(), 1);
+    }
+    #[test]
+    fn shared_song_edits_are_scoped_durable_and_only_queued_explicitly() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let song = Uuid::new_v4();
+        let first = serde_json::json!({"id":song,"title":"Primera edición"});
+        let second = serde_json::json!({"id":song,"title":"Edición posterior"});
+        db.save_shared_song_edit("church-a", song, &first, 3, Some(2))
+            .unwrap();
+        assert!(db.api_pending("church-a").unwrap().is_empty());
+        assert!(db.shared_song_edits("church-b").unwrap().is_empty());
+        db.save_shared_song_edit("church-a", song, &second, 5, Some(4))
+            .unwrap();
+        let queued = db.queue_shared_song_edits("church-a").unwrap();
+        assert_eq!(queued, 1);
+        let pending = db.api_pending("church-a").unwrap();
+        assert_eq!(pending[0].action, "song.sync");
+        assert_eq!(pending[0].base_version, 3);
+        assert_eq!(pending[0].document["baseRevision"], 2);
+        assert_eq!(pending[0].document["song"], second);
+        assert_eq!(db.queue_shared_song_edits("church-a").unwrap(), 0);
+        assert!(db
+            .acknowledge_api_results(
+                "church-a",
+                &pending,
+                &[serde_json::json!({"entityId":song,"version":4})]
+            )
+            .is_err());
+        assert_eq!(db.api_pending("church-a").unwrap().len(), 1);
+        let newer = serde_json::json!({"id":song,"title":"Cambio durante envío"});
+        db.save_shared_song_edit("church-a", song, &newer, 3, Some(2))
+            .unwrap();
+        db.acknowledge_api_results(
+            "church-a",
+            &pending,
+            &[serde_json::json!({"entityId":song,"version":4,"revision":3})],
+        )
+        .unwrap();
+        assert_eq!(
+            db.shared_song_edits("church-a").unwrap(),
+            vec![newer.clone()]
+        );
+        assert_eq!(db.queue_shared_song_edits("church-a").unwrap(), 1);
+        let next = db.api_pending("church-a").unwrap();
+        assert_eq!(next[0].base_version, 4);
+        assert_eq!(next[0].document["baseRevision"], 3);
+        db.acknowledge_api_results(
+            "church-a",
+            &next,
+            &[serde_json::json!({"entityId":song,"version":5,"revision":4})],
+        )
+        .unwrap();
+        assert!(db.shared_song_edits("church-a").unwrap().is_empty());
+    }
     #[test]
     fn publications_and_confirmations_are_sent_alone_and_keep_other_pending_operations() {
         let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();

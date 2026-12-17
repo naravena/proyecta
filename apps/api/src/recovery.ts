@@ -14,6 +14,7 @@ async function ownerIdentity(db:DB,user:string):Promise<Identity|undefined>{
 async function reset(db:DB,a:Identity,encoded:string){
   const updated=await db.execute(statement('UPDATE admin_credentials SET password_hash=?,version=version+1 WHERE user_id=?',encoded,a.user));
   ensure(updated.rowsAffected===1,500,'INTERNAL');
+  await db.execute(statement('DELETE FROM temporary_credentials WHERE user_id=?',a.user));
   await db.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE user_id=?',now(),a.user));
   await db.execute(statement('UPDATE recovery_codes SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL',now(),a.user));
   await db.execute(statement('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL',now(),a.user));

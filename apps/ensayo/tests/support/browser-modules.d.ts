@@ -5,5 +5,8 @@ export function shell(content: string, options?: { reading?: boolean }): string;
 export function syncCloud(push: boolean, quiet: boolean, render: () => void): Promise<void>;
 export function invoke(command: string, args?: any): Promise<any>;
 export function dispatch(request: any): Promise<any>;
+export function sharedSongState(): Promise<any>;
+export function officialSongs(): Promise<any[]>;
+export function saveSharedSong(scope: string, song: any, base: any, original: any): Promise<void>;
 export function read(key: string): Promise<any>;
 export function update(key: string, updater: (value: any) => any): Promise<any>;

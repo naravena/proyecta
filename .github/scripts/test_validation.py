@@ -14,12 +14,14 @@ class Validation(unittest.TestCase):
         self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", workflow)
         self.assertIn("needs.scope.outputs.web == 'true'", workflow)
         self.assertLess(workflow.index('bun run test:pwa'), workflow.index('name: Upload validated web build'))
+        self.assertLess(workflow.index('bun run test:pwa-api'), workflow.index('name: Upload validated web build'))
         self.assertIn('uses: actions/download-artifact@v8', workflow)
         self.assertIn('wrangler@4.172.1 pages deploy', workflow)
         self.assertIn('--project-name=proyecta-ensayo --branch=main', workflow)
 
     def test_real_push_and_pr_diffs_select_transitive_consumers(self):
         cases = {
+            'apps/ensayo/tests/local-api.test.mjs': ('web',),
             'docs/STATUS.md': (),
             'apps/website/src/server.ts': (),
             '.github/workflows/website.yml': (),

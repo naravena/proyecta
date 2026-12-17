@@ -40,7 +40,7 @@ export async function dashboard(client: GitHub) {
     <div><dt>Head actualizado</dt><dd>${date(commits[0].commit.committer.date)}</dd></div>
     <div><dt>Última ejecución</dt><dd>${runs.length ? link(runUrl(runs[0].id), runs[0].conclusion ?? runs[0].status) : 'Sin ejecuciones'}</dd></div>
   </dl>
-  <div class="page-links">${link(docUrl('docs/STATUS.md'), 'Estado vigente')} ${link('/admin/roadmap', 'Roadmap')} ${link(docUrl('docs/STAGING.md'), 'Aceptación física')}</div>
+  <div class="page-links">${link('/admin/churches', 'Iglesias y soporte')} ${link(docUrl('docs/STATUS.md'), 'Estado vigente')} ${link('/admin/roadmap', 'Roadmap')} ${link(docUrl('docs/STAGING.md'), 'Aceptación física')}</div>
   <h2>Últimas ejecuciones</h2>${runTable(runs.slice(0, 10))}
   <h2>Funciones pendientes</h2>${pending.length ? list(pending.map(block => esc(block.title))) : notice('Consulta el estado de cada entrega en la hoja de ruta.')}
   <h2>Commits en main</h2>${list(commits.map(c => `${link(`${github}/commit/${c.sha}`, short(c.sha))} · ${date(c.commit.committer.date)} · ${esc(c.commit.message.split('\n')[0])}`))}

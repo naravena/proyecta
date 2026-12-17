@@ -498,7 +498,27 @@ fn save_song(
     app: AppHandle,
     store: State<'_, AppStore>,
     draft: SongDraft,
+    original: Option<lumenstage_core::Song>,
+    expected_scope: Option<String>,
 ) -> Result<AppSnapshot, String> {
+    if original.is_some() {
+        let mut draft_snapshot = AppSnapshot::default();
+        let id = draft_snapshot.upsert_song(draft.clone())?;
+        let song = draft_snapshot
+            .songs
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or("Canción no válida")?;
+        let staged = store
+            .collaboration
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .stage_seen_song(song, original.as_ref(), expected_scope.as_deref())?;
+        if staged {
+            notify_snapshot(&app)?;
+            return merged_snapshot(&store);
+        }
+    }
     store
         .snapshot
         .lock()
@@ -1367,6 +1387,19 @@ async fn shared_action(
 ) -> Result<serde_json::Value, String> {
     if window.label() != "main" {
         return Err("Operación exclusiva del operador".into());
+    }
+    if let proyecta_songbook_store::collaboration::Command::SyncLocalSongbook { scope } = &request {
+        let songs = store
+            .snapshot
+            .lock()
+            .map_err(|_| "Estado bloqueado")?
+            .songs
+            .clone();
+        return store
+            .collaboration
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .sync_local_songbook(&songs, scope.as_deref());
     }
     let status = matches!(
         &request,

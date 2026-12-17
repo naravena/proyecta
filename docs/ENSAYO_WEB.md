@@ -21,9 +21,9 @@ Servir sobre HTTPS con MIME `application/wasm` y `text/javascript`; localhost se
 
 iPhone/iPad: Compartir → Añadir a pantalla de inicio. Otros navegadores: Instalar aplicación. Abrir una vez online y esperar a que el Service Worker esté listo antes de desconectar. La nueva versión queda esperando hasta cerrar todas las pestañas; guardar primero. No se fuerza recarga de editores ni se borra IndexedDB/cola.
 
-El navegador puede eliminar datos por cuota, configuración o desinstalación. Los errores de escritura no confirman guardado. Exportar canciones con regularidad (el formato existente no incluye repertorios ni sesiones). Nunca limpiar el sitio para resolver un conflicto con cambios pendientes. Reabrir perfiles exige la clave local; conservarla. Una sesión revocada detiene envíos, pero no se promete borrar remotamente datos offline.
+El navegador puede eliminar datos por cuota, configuración o desinstalación. Los errores de escritura no confirman guardado. Exportar canciones con regularidad (el formato existente no incluye repertorios ni sesiones). Nunca limpiar el sitio para resolver un conflicto con cambios pendientes. Los perfiles nuevos no requieren clave local: la sesión solo permanece en memoria y, al reabrir, la biblioteca descargada se puede consultar sin conexión; para enviar cambios se debe iniciar sesión o volver a vincular el dispositivo. Para migrar un almacén anterior se necesita su clave original y se conserva la copia cifrada. Una sesión revocada detiene envíos, pero no se promete borrar remotamente datos offline.
 
-LAN: abrir por separado la página HTTP/QR de Escenario existente; importar el cancionero exportado. No se intentan saltar mixed content, CORS ni restricciones de Safari.
+LAN funciona solo en la red local, no por Internet: abrir por separado la página HTTP/QR de Escenario existente e importar el cancionero exportado. Para acceso remoto se usa la PWA HTTPS con la API de la iglesia. El botón «Sincronizar cancionero» pide confirmar la iglesia activa y encola canciones locales nuevas y ediciones; las colisiones o revisiones obsoletas requieren revisión y no borran los borradores. No se intentan saltar mixed content, CORS ni restricciones de Safari.
 
 ## Puertas de distribución
 

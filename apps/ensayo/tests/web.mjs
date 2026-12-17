@@ -35,6 +35,137 @@ function casesForEngine(engine) {
   const engineName = engine.name();
   return [
     {
+      name: `${engineName}: perfiles nuevos sin contraseña local y sin secretos persistidos`,
+      fn: async () => {
+        await withCleanup(async (defer) => {
+          const server=await startPwaServer(webRoot,()=>0);defer(()=>server.close());
+          const browser=await engine.launch();defer(()=>browser.close());
+          const context=await browser.newContext({serviceWorkers:'block'});defer(()=>context.close());
+          const page=await context.newPage();await page.goto(server.baseUrl);
+          await page.route('https://synthetic.example.test/v1/admin/login',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'content-type'},contentType:'application/json',body:JSON.stringify({session:'a'.repeat(64),userId:'cee12d71-5fee-435d-ac73-c46035ddbec1',workspaceId:'d49e9dd7-c565-4600-9103-d6c30e1ae606'})}));
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const {openCollaboration}=await import('/collaboration.js');
+            const {dispatch}=await import('/adapters/collaboration.js');
+            await openCollaboration((/** @type {string} */ _command,/** @type {any} */ args)=>dispatch(args.request),null,null,{webLocal:true});
+          });
+          await page.getByText('No hay iglesias vinculadas.',{exact:false}).waitFor();
+          assert.equal(await page.getByLabel('Clave local',{exact:true}).count(),0);
+          const result=await page.evaluate(async () => {
+            const {dispatch}=await import('/adapters/collaboration.js');
+            const {read}=await import('/adapters/storage.js');
+            const state=await dispatch({action:'openLocal'});
+            const logged=await dispatch({action:'adminLogin',base:'https://synthetic.example.test/v1',workspaceName:'Prueba',password:'contraseña sintética',label:'Prueba'});
+            const p=logged.profiles[0],scope=`${p.id}:${p.workspaceId}:${p.userId}:`;
+            const {update}=await import('/adapters/storage.js');
+            const songId='7b3cdccd-ad77-4fcb-bd97-7250cc486d6e';
+            await update(scope,()=>({pending:[],drafts:{},staging:{},cursor:'c',snapshot:false,documents:{[`song:${songId}`]:{entityType:'song',document:{id:songId,version:1,revision:1,song:{id:songId,title:'Cancionero offline',author:'',slides:[{id:'e11c2d3e-80db-4c54-a197-41214fca51d0',body:'Letra'}],chords:''}}}}}));
+            return {unlocked:state.unlocked,vault:await read('vault'),saved:await read('local-profiles')};
+          });
+          assert.equal(result.unlocked,true);assert.equal(result.vault,undefined);
+          assert.equal(JSON.stringify(result.saved).includes('a'.repeat(64)),false);
+          await page.reload();
+          const reopened=await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'openLocal'}));
+          assert.equal(reopened.profiles.length,1);assert.equal(reopened.profiles[0].needsAuthentication,true);
+          const offline=await page.evaluate(async (id)=>{
+            const {dispatch,officialSongs}=await import('/adapters/collaboration.js');
+            const active=await dispatch({action:'activate',id,band:null});return {active:active.active,songs:await officialSongs()};
+          },reopened.profiles[0].id);
+          assert.equal(offline.active.stopped,true);assert.equal(offline.songs[0].title,'Cancionero offline');
+          const queuedOffline=await page.evaluate(async ()=>{
+            const {dispatch,saveSharedSong}=await import('/adapters/collaboration.js');
+            const {read}=await import('/adapters/storage.js');const scope=(await dispatch({action:'status'})).active.scope;
+            const row=(await read(scope)).documents['song:7b3cdccd-ad77-4fcb-bd97-7250cc486d6e'].document;
+            await saveSharedSong(scope,{...row.song,title:'Cambio offline'},row,row.song);
+            return dispatch({action:'syncLocalSongbook'});
+          });
+          assert.equal(queuedOffline.queued,1);assert.equal(queuedOffline.needsAuthentication,true);
+          const wrongScope=await page.evaluate(async ()=>{
+            const {dispatch}=await import('/adapters/collaboration.js');
+            try{await dispatch({action:'syncLocalSongbook',scope:'otra-iglesia'});return false;}catch{return true;}
+          });
+          assert.equal(wrongScope,true);
+          await page.reload();
+          const retained=await page.evaluate(async (id)=>{
+            const {dispatch}=await import('/adapters/collaboration.js');await dispatch({action:'openLocal'});
+            return (await dispatch({action:'activate',id,band:null})).active.pending.length;
+          },reopened.profiles[0].id);
+          assert.equal(retained,1);
+        });
+      },
+    },
+    {
+      name: `${engineName}: migrar perfiles conserva la bóveda anterior y no guarda la sesión`,
+      fn: async () => {
+        await withCleanup(async (defer) => {
+          const server=await startPwaServer(webRoot,()=>0);defer(()=>server.close());
+          const browser=await engine.launch();defer(()=>browser.close());
+          const context=await browser.newContext({serviceWorkers:'block'});defer(()=>context.close());
+          const page=await context.newPage();await page.goto(server.baseUrl);
+          await page.route('https://synthetic.example.test/v1/admin/login',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'content-type'},contentType:'application/json',body:JSON.stringify({session:'a'.repeat(64),userId:'cee12d71-5fee-435d-ac73-c46035ddbec1',workspaceId:'d49e9dd7-c565-4600-9103-d6c30e1ae606'})}));
+          const result=await page.evaluate(async () => {
+            const {dispatch}=await import('/adapters/collaboration.js');const {read}=await import('/adapters/storage.js');
+            await dispatch({action:'unlock',phrase:'clave-local-de-prueba'});
+            await dispatch({action:'adminLogin',base:'https://synthetic.example.test/v1',workspaceName:'Prueba',password:'contraseña sintética',label:'Prueba'});
+            const before=await read('vault');const initial=await dispatch({action:'status'});
+            await dispatch({action:'migrateLocal'});const after=await read('vault'),saved=await read('local-profiles');
+            return {same:JSON.stringify(before)===JSON.stringify(after),initial:initial.profiles[0].id,saved};
+          });
+          assert.equal(result.same,true);assert.equal(result.saved.profiles[0].id,result.initial);
+          assert.equal(JSON.stringify(result.saved).includes('a'.repeat(64)),false);
+        });
+      },
+    },
+    {
+      name: `${engineName}: recuperar cuenta sin desbloquear la bóveda anterior`,
+      fn: async () => {
+        await withCleanup(async (defer)=>{
+          const server=await startPwaServer(webRoot,()=>0);defer(()=>server.close());
+          const browser=await engine.launch();defer(()=>browser.close());
+          const context=await browser.newContext({serviceWorkers:'block'});defer(()=>context.close());
+          const page=await context.newPage();page.setDefaultTimeout(3000);await page.goto(server.baseUrl);
+          await page.route('**/recovery/temporary',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'content-type'},contentType:'application/json',body:JSON.stringify({ok:true})}));
+          await page.evaluate(async ()=>{
+            const {dispatch}=await import('/adapters/collaboration.js');await dispatch({action:'unlock',phrase:'clave-local-de-prueba'});await dispatch({action:'lock'});
+            // @ts-ignore Served by the synthetic test server.
+            const {openCollaboration}=await import('/collaboration.js');
+            await openCollaboration((/** @type {string} */ _command,/** @type {any} */ args)=>dispatch(args.request),null,null,{webLocal:true});
+          });
+          assert.equal(await page.getByLabel('Contraseña temporal de soporte').count(),1);
+          assert.equal(await page.getByLabel('Identificador de iglesia').count(),1);
+          await page.getByText('Recuperar cuenta con soporte',{exact:true}).click();
+          await page.getByLabel('Servidor API HTTPS').fill('https://synthetic.example.test/v1');
+          await page.getByLabel('Identificador de usuario').fill('cee12d71-5fee-435d-ac73-c46035ddbec1');
+          await page.getByLabel('Identificador de iglesia').fill('d49e9dd7-c565-4600-9103-d6c30e1ae606');
+          await page.getByLabel('Contraseña temporal de soporte').fill('123456789012345');
+          await page.getByLabel('Nueva contraseña definitiva').fill('contraseña definitiva de prueba');
+          await page.getByRole('button',{name:'Cambiar contraseña temporal'}).click();
+          await page.getByRole('status').filter({hasText:'Contraseña restablecida'}).waitFor();
+        });
+      },
+    },
+    {
+      name: `${engineName}: migración rechaza cambios concurrentes sin perder perfiles`,
+      fn: async () => {
+        await withCleanup(async (defer)=>{
+          const server=await startPwaServer(webRoot,()=>0);defer(()=>server.close());
+          const browser=await engine.launch();defer(()=>browser.close());
+          const context=await browser.newContext({serviceWorkers:'block'});defer(()=>context.close());
+          const first=await context.newPage(),second=await context.newPage();await first.goto(server.baseUrl);await second.goto(server.baseUrl);
+          await first.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'unlock',phrase:'clave-local-de-prueba'}));
+          await second.evaluate(async ()=>{
+            const {update}=await import('/adapters/storage.js');await update('vault',value=>({...value,revision:value.revision+1}));
+          });
+          const outcome=await first.evaluate(async ()=>{
+            const {dispatch}=await import('/adapters/collaboration.js');const {read}=await import('/adapters/storage.js');
+            let rejected=false;try{await dispatch({action:'migrateLocal'});}catch{rejected=true;}
+            return {rejected,migrated:await read('local-profiles'),vault:await read('vault')};
+          });
+          assert.equal(outcome.rejected,true);assert.equal(outcome.migrated,undefined);assert(outcome.vault.ciphertext);
+        });
+      },
+    },
+    {
       name: `${engineName}: lector adapta la barra de transposición a móvil y tablet`,
       fn: async () => {
         await withCleanup(async (defer) => {
@@ -88,6 +219,10 @@ function casesForEngine(engine) {
           await page.evaluate((html) => { const app = document.querySelector('#app'); if (!app) throw new Error('Falta la aplicación'); app.innerHTML = html; }, markup);
           assert.equal(await page.locator('.connections .panel .page-actions [data-action="import"]').count(), 1);
           assert.equal(await page.locator('.connections .panel .page-actions [data-action="export"]').count(), 1);
+          assert.equal(await page.getByRole('button',{name:'Sincronizar cancionero'}).count(),1);
+          assert.equal(await page.getByText('LAN funciona solo en la red local, no por Internet.',{exact:false}).count(),1);
+          await page.getByRole('button',{name:'Sincronizar cancionero'}).click();
+          await page.getByText('Abre primero un perfil de la iglesia.',{exact:true}).waitFor();
           assert.equal(await page.getByText('sin repertorios', { exact: false }).count(), 1);
           const colors = await page.evaluate(() => {
             document.documentElement.dataset.theme = 'dark';
@@ -363,7 +498,7 @@ function casesForEngine(engine) {
                   body = {
                     results: operations.map((/** @type {any} */ op) => {
                       received.set(op.id, op);
-                      return { entityId: op.entityId, version: 1 };
+                      return { entityId: op.entityId, version: op.baseVersion + 1, revision: op.baseVersion + 1 };
                     }),
                   };
                   if (loseAck) {
@@ -424,6 +559,11 @@ function casesForEngine(engine) {
             });
             assert.equal(status, 'Sincronizado');
 
+            await page.evaluate(async (id)=>{
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('mobile_rehearsal_view',{id,semitones:0});
+            },songId);
+
             await context.setOffline(true);
             assert.deepEqual(
               await page.evaluate(async () => {
@@ -442,6 +582,40 @@ function casesForEngine(engine) {
                 );
               }, songId),
             );
+            const editedOffline=await page.evaluate(async (id)=>{
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('save_mobile_song',{draft:{id,title:'Edición local',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'[G]Letra modificada',chords:'',notes:''}});
+              return (await invoke('get_mobile_library')).songs.find((/** @type {any} */ s)=>s.id===id);
+            },songId);
+            assert.equal(editedOffline.title,'Edición local');
+            const scopeRejected=await page.evaluate(async (id)=>{
+              const {invoke}=await import('/adapters/web.js');
+              try {await invoke('save_mobile_song',{expectedScope:'iglesia-ajena',draft:{id,title:'Cambio en ámbito incorrecto',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'Letra',chords:'',notes:''}});return false;}catch{return true;}
+            },songId);
+            assert.equal(scopeRejected,true);
+            const staleRejected=await page.evaluate(async ({id,original})=>{
+              const {invoke}=await import('/adapters/web.js');
+              try {await invoke('save_mobile_song',{original,draft:{id,title:'Cambio obsoleto',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'Letra',chords:'',notes:''}});return false;}catch{return true;}
+            },{id:songId,original:officialSong});
+            assert.equal(staleRejected,true);
+            const preserved=await page.evaluate(async (id)=>{
+              const {dispatch}=await import('/adapters/collaboration.js');const {update}=await import('/adapters/storage.js');
+              const {invoke}=await import('/adapters/web.js');const scope=(await dispatch({action:'status'})).active.scope;
+              await update(scope,data=>{data.documents[`song:${id}`].document.deleted=true;return data;});
+              return (await invoke('get_mobile_library')).songs.find((/** @type {any} */ s)=>s.id===id)?.title;
+            },songId);
+            assert.equal(preserved,'Edición local');
+            const editedAfterDeletion=await page.evaluate(async (id)=>{
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('save_mobile_song',{draft:{id,title:'Borrador tras borrado',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'Letra conservada',chords:'',notes:''}});
+              return (await invoke('get_mobile_library')).songs.find((/** @type {any} */ s)=>s.id===id)?.title;
+            },songId);
+            assert.equal(editedAfterDeletion,'Borrador tras borrado');
+            const localNew=await page.evaluate(async ()=>{
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('save_mobile_song',{draft:{id:null,title:'Canción nueva local',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'[C]Canción nueva',chords:'',notes:''}});
+              return (await invoke('get_mobile_library')).songs.find((/** @type {any} */ s)=>s.title==='Canción nueva local').id;
+            });
             await context.setOffline(false);
 
             await page.evaluate(
@@ -536,6 +710,10 @@ function casesForEngine(engine) {
               0,
             );
 
+            assert.equal(await page.evaluate(async ()=>{
+              const {invoke}=await import('/adapters/web.js');
+              return (await invoke('get_mobile_library')).songs.some((/** @type {any} */ s)=>s.title==='Borrador tras borrado');
+            }),false);
             await page.evaluate(async (id) => {
               const { dispatch } = await import('/adapters/collaboration.js');
               await dispatch({ action: 'activate', id, band: null });
@@ -577,6 +755,92 @@ function casesForEngine(engine) {
               }),
               1,
             );
+
+            const staged=await page.evaluate(async () => {
+              const {dispatch}=await import('/adapters/collaboration.js');
+              return dispatch({action:'syncLocalSongbook'});
+            });
+            assert.equal(staged.queued,2);
+            await page.waitForFunction(async ()=>{
+              const {dispatch}=await import('/adapters/collaboration.js');
+              return (await dispatch({action:'status'})).active.pending.length===0;
+            });
+            const songWrite=[...received.values()].find(op=>op.action==='song.sync');
+            assert(songWrite,JSON.stringify([...received.values()].map(op=>op.action)));assert.equal(songWrite.entityId,songId);assert.equal(songWrite.baseVersion,1);
+            assert.equal(songWrite.document.baseRevision,1);assert.equal(songWrite.document.song.title,'Borrador tras borrado');
+            const created=[...received.values()].find(op=>op.action==='song.sync' && op.entityId===localNew);
+            assert(created);assert.equal(created.baseVersion,0);assert.equal(created.document.baseRevision,null);
+            const countAfterUpload=received.size;
+            await page.evaluate(async (song)=>{
+              const {update}=await import('/adapters/storage.js');
+              await update('library',data=>{data.library.songs.push(song);return data;});
+            },officialSong);
+            const again=await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'syncLocalSongbook'}));
+            assert.equal(again.queued,0);assert.equal(received.size,countAfterUpload);
+
+            await page.evaluate(async ({id,song})=>{
+              const {dispatch}=await import('/adapters/collaboration.js');const {update}=await import('/adapters/storage.js');
+              const scope=(await dispatch({action:'status'})).active.scope;
+              await update(scope,data=>{data.documents[`song:${id}`]={entityType:'song',document:{id,version:1,revision:1,deleted:false,song}};return data;});
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('save_mobile_song',{draft:{id,title:'Nueva compartida editada',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'Letra editada',chords:'',notes:''}});
+              await dispatch({action:'syncLocalSongbook'});
+            },{id:localNew,song:created.document.song});
+            const linkAfterSharedEdit=await page.evaluate(async (id)=>{
+              const {dispatch}=await import('/adapters/collaboration.js');const {read}=await import('/adapters/storage.js');
+              return (await read((await dispatch({action:'status'})).active.scope)).songLinks[id];
+            },localNew);
+            assert.equal(linkAfterSharedEdit.version,2);assert.equal(linkAfterSharedEdit.song.title,'Canción nueva local');
+
+            await page.evaluate(async (id)=>{
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('save_mobile_song',{draft:{id,title:'Conflicto local',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'[D]Otra letra',chords:'',notes:''}});
+            },songId);
+            rejectWrite=true;
+            await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'syncLocalSongbook'}));
+            const conflict=await page.evaluate(async ()=>{
+              const {dispatch}=await import('/adapters/collaboration.js');return (await dispatch({action:'status'})).active;
+            });
+            assert.equal(conflict.pending.length,1);assert.match(conflict.connection,/Conflicto/);
+            await page.evaluate(async ({scope,id})=>{
+              const {dispatch}=await import('/adapters/collaboration.js');await dispatch({action:'resolve',scope,id,replacement:null,draft:{}});
+            },{scope:conflict.scope,id:conflict.pending[0].id});
+            const resolved=await page.evaluate(async ()=>{
+              const {sharedSongState,dispatch}=await import('/adapters/collaboration.js');
+              return {edits:(await sharedSongState()).edits,drafts:await dispatch({action:'drafts',after:''})};
+            });
+            assert.equal(resolved.edits[songId],undefined);assert(resolved.drafts.some((/** @type {any} */ d)=>d.draft.song?.title==='Conflicto local'));
+            await page.evaluate(async ()=>{
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('save_mobile_song',{draft:{id:null,title:'Local descartada',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'Letra',chords:'',notes:''}});
+              const {dispatch}=await import('/adapters/collaboration.js');await dispatch({action:'syncLocalSongbook'});
+            });
+            const rejectedLocal=await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'status'}));
+            assert.equal(rejectedLocal.active.pending.length,1);
+            await page.evaluate(async ({scope,id})=>{
+              const {dispatch}=await import('/adapters/collaboration.js');await dispatch({action:'resolve',scope,id,replacement:null,draft:{}});
+            },{scope:rejectedLocal.active.scope,id:rejectedLocal.active.pending[0].id});
+            const afterDiscard=await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'syncLocalSongbook'}));
+            assert.equal(afterDiscard.queued,0);
+            rejectWrite=false;
+
+            await page.evaluate(async (id)=>{
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('save_mobile_song',{draft:{id,title:'Primera edición',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'Primera letra',chords:'',notes:''}});
+            },songId);
+            loseAck=true;
+            await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'syncLocalSongbook'}));
+            await page.evaluate(async (id)=>{
+              const {invoke}=await import('/adapters/web.js');
+              await invoke('save_mobile_song',{draft:{id,title:'Edición posterior',artist:'',author:'Autor',key:'C',bpm:null,timeSignature:'',chart:'Segunda letra',chords:'',notes:''}});
+            },songId);
+            await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'reconnect'}));
+            const later=await page.evaluate(async (id)=>{
+              const {sharedSongState}=await import('/adapters/collaboration.js');return (await sharedSongState()).edits[id];
+            },songId);
+            assert.equal(later.song.title,'Edición posterior');assert.equal(later.baseVersion,2);
+            await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'syncLocalSongbook'}));
+            assert([...received.values()].some(op=>op.action==='song.sync' && op.baseVersion===2 && op.document.song.title==='Edición posterior'));
 
             forbidWrite = true;
             await page.evaluate(async () => {

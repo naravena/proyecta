@@ -26,12 +26,12 @@ const server = createServer(async (req, res) => {
     );
     return;
   }
-  if (req.url !== '/collaboration.js') {
+  if (req.url !== '/collaboration.js' && req.url !== '/collaboration-workspace.js') {
     res.writeHead(404).end();
     return;
   }
   res.setHeader('content-type', 'text/javascript; charset=utf-8');
-  res.end(await readFile(resolve(desktopWebDir, 'collaboration.js')));
+  res.end(await readFile(resolve(desktopWebDir, req.url.slice(1))));
 });
 
 /** @type {string} */
@@ -40,6 +40,142 @@ let baseUrl;
 let browser;
 
   await runSuite('UI compartida de colaboración (Desktop/Ensayo)', [
+    {
+      name: 'Android: perfiles nuevos se abren sin clave manual',
+      fn: async () => {
+        const page=await browser.newPage();page.setDefaultTimeout(3000);
+        try {
+          let opened=false;
+          await page.exposeFunction('invokeShared',(/** @type {string} */ _command,/** @type {any} */ {request})=>{
+            if(request.action==='openDeviceProfiles')opened=true;
+            return {unlocked:opened,profiles:[],active:null};
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async ()=>{
+            // @ts-ignore Served by the synthetic test server.
+            const {openCollaboration}=await import('/collaboration.js');
+            await openCollaboration(/** @type {any} */ (window).invokeShared,null,null,{deviceLocal:true});
+          });
+          await page.getByText('No hay iglesias vinculadas.',{exact:false}).waitFor();
+          assert.equal(opened,true);assert.equal(await page.getByLabel('Clave local',{exact:true}).count(),0);
+        } finally {await page.close();}
+      },
+    },
+    {
+      name: 'Desktop integrado: recuperación de cuenta disponible con bóveda anterior bloqueada',
+      fn: async () => {
+        const page=await browser.newPage();page.setDefaultTimeout(3000);
+        try {
+          /** @type {any} */ let recovery;
+          await page.exposeFunction('invokeShared',(/** @type {string} */ command,/** @type {any} */ {request})=>{
+            if(command==='windows_vault')return {remembered:false,hasVault:true};
+            if(request.action==='recoverTemporary'){recovery=request;return {ok:true};}
+            return {unlocked:false,profiles:[],active:null};
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async ()=>{
+            // @ts-ignore Served by the synthetic test server.
+            const {mountSharedWorkspace}=await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body,{invoke:/** @type {any} */ (window).invokeShared});
+          });
+          await page.getByLabel('Identificador de usuario').fill('cee12d71-5fee-435d-ac73-c46035ddbec1');
+          await page.getByLabel('Identificador de iglesia').fill('d49e9dd7-c565-4600-9103-d6c30e1ae606');
+          await page.getByLabel('Contraseña temporal de soporte').fill('123456789012345');
+          await page.getByLabel('Nueva contraseña definitiva').fill('contraseña definitiva de prueba');
+          await page.getByRole('button',{name:'Cambiar contraseña temporal'}).click();
+          await page.getByRole('status').filter({hasText:'Contraseña restablecida'}).waitFor();
+          assert.equal(recovery.action,'recoverTemporary');
+        } finally {await page.close();}
+      },
+    },
+    {
+      name: 'Desktop integrado: guardar canción local y sincronizar explícitamente',
+      fn: async () => {
+        const page=await browser.newPage();page.setDefaultTimeout(3000);
+        page.on('dialog',dialog=>dialog.accept());
+        try {
+          /** @type {any[]} */ const actions=[];
+          const profileId='cee12d71-5fee-435d-ac73-c46035ddbec1';
+          await page.exposeFunction('invokeShared',(/** @type {string} */ command,/** @type {any} */ {request})=>{
+            if(command==='windows_vault') throw new Error('No Windows vault in fixture');
+            actions.push(request);
+            if(request.action==='documents' || request.action==='drafts')return [];
+            if(request.action==='prepareSong')return {id:request.id,title:request.title,author:'',slides:[{id:crypto.randomUUID(),body:'Letra'}],chords:''};
+            if(request.action==='stageSong' || request.action==='syncLocalSongbook')return {queued:1};
+            return {unlocked:true,profiles:[{id:profileId,displayName:'Prueba',workspaceName:'Iglesia',bands:[]}],active:{id:profileId,scope:'scope',connection:'Sincronizado',pending:[]}};
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async ()=>{
+            // @ts-ignore Served by the synthetic test server.
+            const {mountSharedWorkspace}=await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body,{invoke:/** @type {any} */ (window).invokeShared});
+          });
+          await page.getByRole('button',{name:'Biblioteca y sincronización'}).click();
+          await page.getByRole('button',{name:'+ Nueva propuesta'}).click();
+          await page.getByLabel('Título',{exact:true}).fill('Canción local');
+          await page.getByLabel('Letra y acordes ChordPro').fill('[C]Letra');
+          await page.getByRole('button',{name:'Guardar borrador local'}).click();
+          await page.getByRole('status').filter({hasText:'Borrador guardado localmente'}).waitFor();
+          assert(actions.some(a=>a.action==='stageSong'));assert(!actions.some(a=>a.action==='syncLocalSongbook'));
+          await page.getByRole('button',{name:'← Volver'}).click();
+          await page.getByRole('button',{name:'Sincronizar cancionero'}).click();
+          assert(actions.some(a=>a.action==='syncLocalSongbook'));
+        } finally {await page.close();}
+      },
+    },
+    {
+      name: 'Desktop integrado: nuevo dispositivo abre perfiles con protección de Windows sin clave local',
+      fn: async () => {
+        const page=await browser.newPage();page.setDefaultTimeout(3000);
+        try {
+          let unlocked=false,created=0;
+          await page.exposeFunction('invokeShared', (/** @type {string} */ command, /** @type {any} */ {request}) => {
+            if(command==='windows_vault') {
+              if(request.action==='create'){created++;unlocked=true;}
+              return {remembered:unlocked,hasVault:unlocked};
+            }
+            return {unlocked,profiles:[],active:null};
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const {mountSharedWorkspace}=await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body,{invoke:/** @type {any} */ (window).invokeShared});
+          });
+          await page.getByText('No hay iglesias vinculadas',{exact:false}).waitFor();
+          assert.equal(created,1);assert.equal(await page.getByLabel('Clave local',{exact:false}).count(),0);
+        } finally {await page.close();}
+      },
+    },
+    {
+      name: 'Desktop integrado: recuperación con contraseña temporal de soporte',
+      fn: async () => {
+        const page=await browser.newPage();
+        page.setDefaultTimeout(3000);
+        try {
+          /** @type {any} */ let recovery;
+          await page.exposeFunction('invokeShared', (/** @type {string} */ command, /** @type {any} */ {request}) => {
+            if(command==='windows_vault') throw new Error('No Windows vault in fixture');
+            if(request.action==='recoverTemporary'){recovery=request;return {ok:true};}
+            return {unlocked:true,profiles:[],active:null};
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const {mountSharedWorkspace}=await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body,{invoke:/** @type {any} */ (window).invokeShared});
+          });
+          await page.getByRole('button',{name:'Configuración avanzada'}).click();
+          await page.getByLabel('Identificador de usuario').fill('cee12d71-5fee-435d-ac73-c46035ddbec1');
+          await page.getByLabel('Identificador de iglesia').fill('d49e9dd7-c565-4600-9103-d6c30e1ae606');
+          await page.getByLabel('Contraseña temporal de soporte').fill('123456789012345');
+          await page.getByLabel('Nueva contraseña definitiva').fill('contraseña definitiva de prueba');
+          await page.getByRole('button',{name:'Cambiar contraseña temporal'}).click();
+          await page.getByRole('status').filter({hasText:'Contraseña restablecida'}).waitFor();
+          assert.equal(recovery.action,'recoverTemporary');
+        } finally {await page.close();}
+      },
+    },
     {
       name: 'Primer arranque sin iglesias y parseo de código de invitación',
       fn: async (caseName) => {
@@ -113,7 +249,7 @@ let browser;
               if (request.action === 'documents' || request.action === 'drafts') return [];
               if (request.action === 'adminLogin') return {linkedProfileId:userId};
               if (request.action === 'activate') activation = request;
-              if (request.action === 'recoverAdminCode') {
+              if (request.action === 'recoverAdminCode' || request.action === 'recoverTemporary') {
                 recovery = request;
                 return {ok:true};
               }
@@ -156,6 +292,14 @@ let browser;
             await dialog.getByRole('status').filter({hasText:'Contraseña restablecida'}).waitFor();
             assert.equal(recovery.userId, userId);
             assert.equal(recovery.action, 'recoverAdminCode');
+            await nav.getByRole('button', {name:'Seguridad y recuperación'}).click();
+            await dialog.getByLabel('Identificador de recuperación').fill(userId);
+            await dialog.getByLabel('Identificador de iglesia').fill('d49e9dd7-c565-4600-9103-d6c30e1ae606');
+            await dialog.getByLabel('Contraseña temporal de soporte').fill('123456789012345');
+            await dialog.getByLabel('Nueva contraseña definitiva').fill('contraseña definitiva de prueba');
+            await dialog.getByRole('button', {name:'Cambiar contraseña temporal'}).click();
+            await dialog.getByRole('status').filter({hasText:'Contraseña restablecida'}).waitFor();
+            assert.equal(recovery.action,'recoverTemporary');
             await dialog.locator('header').getByRole('button', {name:'Cerrar'}).click();
             await dialog.waitFor({state:'detached'});
           });

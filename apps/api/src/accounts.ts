@@ -122,11 +122,13 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     const encoded=stored?String(stored.password_hash):`scrypt$32768$8$3$${'0'.repeat(64)}$${'0'.repeat(64)}`;
     const valid=await verifyPassword(pw,encoded);ensure(valid && stored,401,'UNAUTHENTICATED');
     const user=String(stored.user_id),workspace=String(stored.workspace_id);
+    ensure(!await row(db,'SELECT 1 FROM temporary_credentials WHERE user_id=?',user),401,'UNAUTHENTICATED');
     const workspaceName=String(stored.workspace_name),displayName=String(stored.display_name);
     const device=uuid(),secret=token();
     await write(db,async tx=>{
       const current=await row(tx,'SELECT * FROM admin_credentials WHERE user_id=?',user);
       ensure(current?.password_hash===stored.password_hash && current?.version===stored.version,401,'UNAUTHENTICATED');
+      ensure(!await row(tx,'SELECT 1 FROM temporary_credentials WHERE user_id=?',user),401,'UNAUTHENTICATED');
       ensure(await row(tx,`SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.user_id=? AND m.role='admin' AND m.deleted_at IS NULL AND w.deleted_at IS NULL`,workspace,user),401,'UNAUTHENTICATED');
       await tx.execute(statement('INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',device,user,label));
       await session(tx,workspace,user,device,digest(secret));

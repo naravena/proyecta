@@ -1,13 +1,24 @@
-import {read, update} from './storage.js';
+import {read, update, migrateProfiles} from './storage.js';
 import {music} from './music.js';
 let key, profiles = [], active, running, generation = 0, retryAt = 0, attempt = 0;
 let vaultRevision = 0;
+let localOpen = false;
 const encoder = new TextEncoder();
 const fresh = () => ({pending:[],drafts:{},documents:{},staging:{},cursor:null,snapshot:true});
+const songContent = song => ({id:song.id,title:song.title,author:song.author,slides:(song.slides || []).map(s=>({id:s.id,body:s.body,imagePath:s.imagePath ?? null,label:s.label ?? '',chordsBody:s.chordsBody ?? ''})),chords:song.chords,artist:song.artist ?? '',key:song.key ?? '',bpm:song.bpm ?? null,timeSignature:song.timeSignature ?? '',notes:song.notes ?? '',sourceId:song.sourceId ?? null,sourceFormat:song.sourceFormat ?? null,sourceMetadata:song.sourceMetadata ?? null});
+const sameSong = (a,b) => Boolean(a && b) && JSON.stringify(songContent(a))===JSON.stringify(songContent(b));
 const scopeOf = (p, band) => `${p.id}:${p.workspaceId}:${p.userId}:${band || ''}`;
-const profile = id => { const p = profiles.find(p=>p.id === id); if (!key || !p) throw new Error('Desbloquea un perfil local'); return p; };
+const profileInfo = id => { const p = profiles.find(p=>p.id === id); if ((!key && !localOpen) || !p) throw new Error('Abre un perfil local'); return p; };
+const profile = id => { const p=profileInfo(id);if(!p.session) throw new Error('Vuelve a iniciar sesión o vincular el dispositivo');return p; };
 const requireScope = scope => { if (!active || active.scope !== scope) throw new Error('El perfil o banda cambió; no se guardó en otro ámbito'); return active; };
 async function vaultSave() {
+  if (localOpen) {
+    const saved=await update('local-profiles',current=>{
+      if ((current?.revision || 0)!==vaultRevision) throw new Error('Los perfiles cambiaron en otra pestaña. Reabre el almacén antes de guardar.');
+      return {revision:vaultRevision+1,profiles:profiles.map(({session,...p})=>p)};
+    });
+    vaultRevision=saved.revision;return;
+  }
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encoder.encode(JSON.stringify(profiles)));
   const saved = await update('vault', current => {
@@ -26,7 +37,7 @@ async function unlock(phrase) {
     try { decoded = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:vault.iv},candidate,vault.ciphertext))); }
     catch { throw new Error('Clave incorrecta o almacén dañado; no se han borrado datos'); }
   }
-  generation++; active = null; profiles = decoded; key = candidate; vaultRevision = vault.revision || 0;
+  generation++; active = null; profiles = decoded; key = candidate; localOpen=false; vaultRevision = vault.revision || 0;
   await vaultSave();
 }
 async function request(p,path,body,method,operation) {
@@ -52,7 +63,7 @@ async function request(p,path,body,method,operation) {
 }
 async function status() {
   const data = active ? await read(active.scope) || fresh() : null;
-  return {unlocked:Boolean(key),profiles:profiles.map(({session,...p})=>p),active:active ? {...active,pending:data.pending,connection:active.connection || 'Esperando sincronización'}:null};
+  return {unlocked:Boolean(key || localOpen),profiles:profiles.map(({session,...p})=>({...p,needsAuthentication:!session})),active:active ? {...active,pending:data.pending,connection:active.connection || 'Esperando sincronización'}:null};
 }
 export async function officialSongs() {
   if (!active) return [];
@@ -60,6 +71,23 @@ export async function officialSongs() {
   return Object.values(data.documents || {})
     .filter(row => row.entityType === 'song' && row.document?.deleted !== true && row.document?.song)
     .map(row => row.document.song);
+}
+export async function sharedSongState() {
+  if (!active) return {scope:null,rows:[],edits:{}};
+  const scope=active.scope,data=await read(scope) || fresh();
+  if (active?.scope!==scope) throw new Error('El perfil cambió; vuelve a abrir la canción.');
+  return {scope,rows:Object.values(data.documents || {}).filter(row=>row.entityType==='song' && !row.document?.deleted && row.document?.song),edits:data.songEdits || {}};
+}
+export async function saveSharedSong(scope,song,base,original) {
+  requireScope(scope);
+  await update(scope,data=>{
+    requireScope(scope);data ||= fresh();data.songEdits ||= {};
+    const previous=data.songEdits[song.id];
+    const current=data.documents?.[`song:${song.id}`]?.document;
+    if(original && !sameSong(original,previous?.song || current?.song)) throw new Error('La canción compartida cambió mientras la editabas; conserva el texto y revisa la versión actual.');
+    data.songEdits[song.id]={song,baseVersion:previous?.baseVersion ?? base.version,baseRevision:previous?.baseRevision ?? base.revision};
+    return data;
+  });
 }
 async function cycle() {
   if (!active || document.hidden || Date.now() < retryAt) return;
@@ -74,10 +102,23 @@ async function cycle() {
     if (operations.length) {
       try {
         const ack = await request(p,'/sync/operations',{operations}); still();
-        if (ack.results?.length !== operations.length || ack.results.some((r,i)=>r.entityId !== operations[i].entityId || !Number.isSafeInteger(r.version))) throw new Error('Confirmación incompleta; se conserva cola');
-        await update(current.scope, value => ({...value,pending:value.pending.filter(op=>!operations.some(sent=>sent.id === op.id))}));
+        if (ack.results?.length !== operations.length || ack.results.some((r,i)=>r.entityId !== operations[i].entityId || !Number.isSafeInteger(r.version) || (operations[i].action==='song.sync' && !Number.isSafeInteger(r.revision)))) throw new Error('Confirmación incompleta; se conserva cola');
+        await update(current.scope, value => {
+          for(let i=0;i<operations.length;i++){
+            const op=operations[i],edit=value.songEdits?.[op.entityId];
+            if(op.action==='song.sync' && edit){
+              value.songLinks ||= {};
+              if(value.localOperations?.[op.id]) value.songLinks[op.entityId]={version:ack.results[i].version,revision:ack.results[i].revision,song:op.document.song};
+              else if(value.songLinks[op.entityId]) {value.songLinks[op.entityId].version=ack.results[i].version;value.songLinks[op.entityId].revision=ack.results[i].revision;}
+              if(value.localOperations) delete value.localOperations[op.id];
+              if(sameSong(edit.song,op.document.song)) delete value.songEdits[op.entityId];
+              else {edit.baseVersion=ack.results[i].version;edit.baseRevision=ack.results[i].revision;}
+            }
+          }
+          value.pending=value.pending.filter(op=>!operations.some(sent=>sent.id === op.id));return value;
+        });
       } catch (error) {
-        if (error.status === 409) await update(current.scope,value=>({...value,conflict:true}));
+        if (error.status === 409) {await update(current.scope,value=>({...value,conflict:true}));rejected=error;}
         else if ([400, 403, 404, 413].includes(error.status)) rejected = error;
         else throw error;
       }
@@ -144,16 +185,31 @@ function saveAuthProfile(base, displayName, result, fallbackWorkspaceName = '') 
   };
   profiles = profiles.filter(old => old.id !== p.id);
   profiles.push(p);
-  return vaultSave().then(() => status());
+  return vaultSave().then(() => {
+    if(active?.id===p.id){active.stopped=false;retryAt=0;void sync();}
+    return status();
+  });
 }
 export async function dispatch(r) {
   switch(r.action) {
+    case 'openLocal': {
+      if (key || localOpen) return status();
+      const saved=await read('local-profiles');
+      if (!saved && (await read('vault'))?.ciphertext) throw new Error('Hay perfiles cifrados anteriores: desbloquéalos para migrarlos sin perder datos.');
+      generation++;active=null;profiles=(saved?.profiles || []).map(p=>({...p,session:''}));vaultRevision=saved?.revision || 0;localOpen=true;
+      if (!saved) await vaultSave();return status();
+    }
+    case 'migrateLocal': {
+      if (!key || localOpen) throw new Error('Desbloquea primero los perfiles anteriores');
+      const saved=await migrateProfiles(vaultRevision,profiles.map(({session,...p})=>p));
+      localOpen=true;key=null;vaultRevision=saved.revision;return status();
+    }
     case 'unlock': await unlock(r.phrase);return status();
-    case 'lock': generation++;key=null;profiles=[];active=null;return status();
+    case 'lock': generation++;key=null;localOpen=false;profiles=[];active=null;return status();
     case 'status':
     case 'syncStatus':return status();
     case 'link': {
-      if (!key) throw new Error('Desbloquea perfiles');
+      if (!key && !localOpen) throw new Error('Abre perfiles');
       const epoch=generation;
       const existing = r.existingProfileId ? profile(r.existingProfileId) : null;
       const result=await request({base:r.base,session:existing?.session},'/invitations/accept',{token:r.token,displayName:r.name,deviceLabel:r.label,...(existing?{linkExisting:true}:{})});
@@ -161,14 +217,14 @@ export async function dispatch(r) {
       return saveAuthProfile(r.base, r.name, result);
     }
     case 'createWorkspace': {
-      if (!key) throw new Error('Desbloquea perfiles');
+      if (!key && !localOpen) throw new Error('Abre perfiles');
       const epoch=generation;
       const result=await request({base:r.base,session:r.token},'/workspaces',{workspaceName:r.workspaceName,displayName:r.name,password:r.password});
       if (generation!==epoch) throw new Error('El perfil cambió');
       return saveAuthProfile(r.base, r.name, result, r.workspaceName);
     }
     case 'adminLogin': {
-      if (!key) throw new Error('Desbloquea perfiles');
+      if (!key && !localOpen) throw new Error('Abre perfiles');
       const epoch=generation;
       const displayName = r.displayName?.trim();
       const result=await request({base:r.base},'/admin/login',{workspaceName:r.workspaceName,...(displayName?{displayName}:{}),password:r.password,deviceLabel:r.label});
@@ -176,6 +232,7 @@ export async function dispatch(r) {
       return saveAuthProfile(r.base, displayName || r.workspaceName, result, r.workspaceName);
     }
     case 'recoverAdminCode':return request({base:r.base},'/recovery/code',{userId:r.userId,code:r.code,password:r.password});
+    case 'recoverTemporary':return request({base:r.base},'/recovery/temporary',{userId:r.userId,workspaceId:r.workspaceId,temporaryPassword:r.temporaryPassword,password:r.password});
     case 'bands': {
       const p=profile(r.id),epoch=generation;
       const result=await request(p,'/bands');
@@ -188,13 +245,57 @@ export async function dispatch(r) {
       await vaultSave();return status();
     }
     case 'activate': {
-      const p=profile(r.id);
+      const p=profileInfo(r.id);
       if(r.band && !p.bands.some(b=>b.id===r.band)) throw new Error('Banda no disponible');
-      generation++;active={id:p.id,bandId:r.band || null,scope:scopeOf(p,r.band)};retryAt=0;
-      await update(active.scope,value=>value || fresh());void sync();return status();
+      generation++;active={id:p.id,bandId:r.band || null,scope:scopeOf(p,r.band),stopped:!p.session,...(!p.session?{connection:'Copia local disponible; vuelve a iniciar sesión para sincronizar'}:{})};retryAt=0;
+      await update(active.scope,value=>value || fresh());if(p.session) void sync();return status();
     }
     case 'foreground': if(r.active) void sync();return null;
-    case 'reconnect': if (active) { active.stopped = false; retryAt = 0; } await sync();return status();
+    case 'reconnect': if (active) {profile(active.id);active.stopped = false; retryAt = 0; } await sync();return status();
+    case 'syncLocalSongbook': {
+      const a=requireScope(r.scope ?? active?.scope),authenticated=Boolean(profileInfo(a.id).session);
+      const local=(await read('library'))?.library?.songs || [];
+      let queued=0;
+      await update(a.scope,data=>{
+        requireScope(a.scope);data ||= fresh();
+        if(data.snapshot) throw new Error('Primero descarga el cancionero de esta iglesia.');
+        data.songEdits ||= {};data.songLinks ||= {};
+        for(const song of local){
+          if(data.songEdits[song.id]) continue;
+          if(data.suppressedSongs?.[song.id]) {
+            if(sameSong(data.suppressedSongs[song.id],song)) continue;
+            delete data.suppressedSongs[song.id];
+          }
+          const link=data.songLinks[song.id],remote=data.documents?.[`song:${song.id}`];
+          if(!link && remote) {
+            if(!remote.document.deleted && sameSong(song,remote.document.song) && Number.isSafeInteger(remote.document.version) && Number.isSafeInteger(remote.document.revision)){
+              data.songLinks[song.id]={version:remote.document.version,revision:remote.document.revision,song};continue;
+            }
+            throw new Error('Una canción local coincide con una canción de la iglesia sin revisión de origen; revisa el conflicto antes de enviar.');
+          }
+          if(link && sameSong(link.song,song)) continue;
+          data.songEdits[song.id]={song,baseVersion:link?.version || 0,baseRevision:link?.revision || null,localOnly:true};
+        }
+        for(const [songId,edit] of Object.entries(data.songEdits || {})){
+          if(data.pending.some(op=>op.action==='song.sync' && op.entityId===songId)) continue;
+          const operation={id:crypto.randomUUID(),action:'song.sync',entityId:songId,baseVersion:edit.baseVersion,document:{baseRevision:edit.baseRevision,song:edit.song}};
+          if(edit.localOnly){data.localOperations ||= {};data.localOperations[operation.id]=true;}
+          enqueue(data,operation,edit);queued++;
+        }
+        return data;
+      });
+      if(!authenticated)return {queued,needsAuthentication:true};
+      retryAt=0;
+      let previous=Infinity,unchanged=0;
+      for(let n=0;n<queued+2;n++){
+        await sync();
+        const remaining=(await read(a.scope))?.pending.filter(op=>op.action==='song.sync').length || 0;
+        if(!remaining) break;
+        unchanged=remaining>=previous?unchanged+1:0;previous=remaining;
+        if(unchanged>=1) break;
+      }
+      return {queued};
+    }
     case 'documents': {
       const a=requireScope(active?.scope),data=await read(a.scope) || fresh();
       return Object.values(data.documents).filter(row=>row.entityType===r.kind && row.document.id>r.after).sort((a,b)=>a.document.id.localeCompare(b.document.id)).slice(0,100);
@@ -203,7 +304,21 @@ export async function dispatch(r) {
     case 'saveDraft': {const a=requireScope(r.scope);await update(a.scope,data=>{data ||= fresh();data.drafts[r.id]=r.draft;return data;});return null;}
     case 'queue': {const a=requireScope(r.scope);await update(a.scope,data=>{requireScope(r.scope);return enqueue(data || fresh(),r.operation,r.draft);});retryAt=0;void sync();return null;}
     case 'resolve': {
-      const a=requireScope(r.scope);await update(a.scope,data=>{requireScope(r.scope);if(!data.pending.some(op=>op.id===r.id)) throw new Error('Pendiente no encontrado');data.pending=data.pending.filter(op=>op.id!==r.id);if(r.replacement) {if(r.replacement.id===r.id) throw new Error('La resolución necesita otro UUID');enqueue(data,r.replacement,r.draft);}return data;});retryAt=0;void sync();return null;
+      const a=requireScope(r.scope);await update(a.scope,data=>{
+        requireScope(r.scope);const original=data.pending.find(op=>op.id===r.id);if(!original) throw new Error('Pendiente no encontrado');
+        if(!r.replacement && original.action==='song.sync'){
+          const edit=data.songEdits?.[original.entityId];
+          if(edit && sameSong(edit.song,original.document.song)) delete data.songEdits[original.entityId];
+        }
+        if(data.localOperations?.[r.id]){
+          if(!r.replacement){data.suppressedSongs ||= {};data.suppressedSongs[original.entityId]=original.document.song;}
+          delete data.localOperations[r.id];
+          if(r.replacement) data.localOperations[r.replacement.id]=true;
+        }
+        data.pending=data.pending.filter(op=>op.id!==r.id);
+        if(r.replacement) {if(r.replacement.id===r.id) throw new Error('La resolución necesita otro UUID');enqueue(data,r.replacement,r.draft);}
+        return data;
+      });retryAt=0;void sync();return null;
     }
     case 'account': {
       const p=profile(r.id), op=r.operation;

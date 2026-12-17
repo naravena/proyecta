@@ -487,7 +487,7 @@ function showLanLinks() {
   const control = cards(lanInfo.controlUrls, lanInfo.controlQrSvgs || [], "Control remoto", "Escanea con el móvil conectado a la misma red.");
   const stage = cards(lanInfo.stageUrls, lanInfo.stageQrSvgs || [], "Vista de escenario", "Abre la vista privada para quien dirige la reunión.");
   const noAddress = !control && !stage ? `<div class="lan-empty"><strong>No se encontró una dirección de esta red</strong><p>Comprueba que el PC está conectado a la Wi-Fi o red local y vuelve a abrir esta ventana.</p></div>` : "";
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal lan-modal"><h2>Conectar dispositivos por LAN</h2><p>El móvil o la tablet deben estar en la misma red que este PC. No se necesita Internet.</p><div class="lan-access-note"><strong>Acceso privado</strong><span>El QR de control permite manejar la proyección. Comparte cada QR solo con la persona adecuada.</span></div><div class="lan-cards">${control}${stage}</div>${noAddress}<p class="lan-firewall-note">Si Windows pregunta, permite la conexión en redes privadas.</p><div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn danger" data-action="lan-stop">Detener servidor LAN</button></div></section></div>`;
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal lan-modal"><h2>Conectar dispositivos por LAN</h2><p>El móvil o la tablet deben estar en la misma red que este PC. LAN funciona solo en la red local, no por Internet. Para acceso remoto utiliza la app web conectada a la iglesia.</p><div class="lan-access-note"><strong>Acceso privado</strong><span>El QR de control permite manejar la proyección. Comparte cada QR solo con la persona adecuada.</span></div><div class="lan-cards">${control}${stage}</div>${noAddress}<p class="lan-firewall-note">Si Windows pregunta, permite la conexión en redes privadas.</p><div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn danger" data-action="lan-stop">Detener servidor LAN</button></div></section></div>`;
 }
 
 async function copyLanUrl(button) {
@@ -975,7 +975,9 @@ async function showUiThemeEditor() {
   });
 }
 
-function showSongEditor(song = null) {
+async function showSongEditor(song = null) {
+  let expectedScope="local";
+  try {const report=await invoke("shared_action",{request:{action:"status"}});expectedScope=report.active?.scope || "local";} catch { /* Local editing remains available; the native guard checks any active scope. */ }
   const lyrics = song ? song.slides.map((slide) => slide.body).join("\n\n") : "";
   const draft = {
     id: song?.id || null, title: song?.title || "", artist: song?.artist || "", author: song?.author || "",
@@ -1016,7 +1018,7 @@ function showSongEditor(song = null) {
       draft.slides = await call("split_lyrics", { text });
     }
     const clean = draft.slides.map((slide) => ({ ...slide, body: slide.body.trim() })).filter((slide) => slide.body);
-    await call("save_song", { draft: {
+    await call("save_song", { original: song, expectedScope, draft: {
       ...draft, title: overlay.querySelector("#song-title").value, artist: overlay.querySelector("#song-artist").value,
       author: overlay.querySelector("#song-author").value, key: overlay.querySelector("#song-key").value,
       bpm: Number(overlay.querySelector("#song-bpm").value) || null,
@@ -1223,7 +1225,7 @@ document.addEventListener("click", async (event) => {
       case "tab-service": workspace = "service"; render(); break;
       case "tab-reports": workspace = "reports"; render(); break;
       case "tab-bible": workspace = "bible"; render(); await loadBible(call); render(); break;
-      case "new-song": showSongEditor(); break;
+      case "new-song": await showSongEditor(); break;
       case "import-bible": {
         const result = await call("import_bible_module");
         await loadBible(call, result?.translation); render(); break;
@@ -1235,7 +1237,7 @@ document.addEventListener("click", async (event) => {
       case "add-bible-passage": { const moduleId = document.querySelector("#bible-module")?.value; const reference = document.querySelector("#bible-reference")?.value || ""; await call("add_bible_passage", { moduleId, reference }); workspace = "service"; render(); break; }
       case "import-songbook": { if (!confirm("Se añadirán las canciones del JSON a la biblioteca; no se borrará ni reemplazará ninguna. ¿Continuar?")) break; const result = await call("import_songbook_json"); if (result) notify("Importación terminada: " + result.imported + " nuevas; " + result.skipped + " duplicadas omitidas."); break; }
       case "add-demo-song": await call("add_demo_song"); notify("Demo song ready"); break;
-      case "edit-song": showSongEditor(state.songs.find((song) => song.id === id)); break;
+      case "edit-song": await showSongEditor(state.songs.find((song) => song.id === id)); break;
       case "delete-song": if (confirm("¿Eliminar esta canción de la biblioteca? Los servicios ya preparados conservarán su copia.")) await call("delete_song", { id }); break;
       case "add-song": await call("add_song_to_service", { id }); workspace = "service"; render(); break;
       case "create-service": if (!state.service.length || confirm("¿Crear un servicio nuevo y vaciar el actual?")) { await call("create_service"); workspace = "service"; } break;

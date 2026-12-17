@@ -82,7 +82,29 @@ fn save_mobile_song(
     shared: State<'_, SharedStore>,
     draft: EditableSong,
     base_cloud_version: Option<i64>,
+    original: Option<Song>,
+    expected_scope: Option<String>,
 ) -> Result<RehearsalLibrary, String> {
+    if let Some(ref seen) = original {
+        let mut library = RehearsalLibrary {
+            songs: vec![seen.clone()],
+            setlists: vec![],
+        };
+        let id = library.save_editable_song(draft.clone())?;
+        let song = library
+            .songs
+            .iter()
+            .find(|song| song.id == id)
+            .ok_or("Canción no válida")?;
+        let staged = shared
+            .0
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .stage_seen_song(song, Some(seen), expected_scope.as_deref())?;
+        if staged {
+            return merged_library(&store, &shared);
+        }
+    }
     let id = draft.id;
     {
         let mut db = store
@@ -422,6 +444,37 @@ async fn shared_action(
 ) -> Result<serde_json::Value, String> {
     if window.label() != "main" {
         return Err("Perfil privado del dispositivo".into());
+    }
+    let request = match request {
+        proyecta_songbook_store::collaboration::Command::OpenDeviceProfiles => {
+            return shared
+                .0
+                .lock()
+                .map_err(|_| "Almacén bloqueado")?
+                .open_device_profiles();
+        }
+        proyecta_songbook_store::collaboration::Command::MigrateDeviceProfiles { phrase } => {
+            return shared
+                .0
+                .lock()
+                .map_err(|_| "Almacén bloqueado")?
+                .migrate_device_profiles(phrase);
+        }
+        other => other,
+    };
+    if let proyecta_songbook_store::collaboration::Command::SyncLocalSongbook { scope } = &request {
+        let _guard = start_sync(&store)?;
+        let songs = store
+            .0
+            .lock()
+            .map_err(|_| "Biblioteca bloqueada")?
+            .load()?
+            .songs;
+        return shared
+            .0
+            .lock()
+            .map_err(|_| "Almacén bloqueado")?
+            .sync_local_songbook(&songs, scope.as_deref());
     }
     // Same gate as legacy network requests: activation cannot race an old push.
     let activation = matches!(

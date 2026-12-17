@@ -20,4 +20,9 @@ test('OpenAPI validates and reserves collaborative transport for F4', async()=>{
   assert.equal(sync.additionalProperties,false);
   assert(!('actor' in sync.properties));
   assert(sync.required.includes('baseVersion'));
+  assert(sync.properties.action.enum.includes('song.sync'));
+  assert(sync.allOf[0].oneOf.some(item=>item.properties.action.enum.includes('song.sync') && item.properties.document.required.includes('baseRevision')));
+  assert(api.paths['/platform/workspaces']?.get);
+  assert(api.paths['/platform/reset']?.post?.parameters?.some(p=>p.name==='Idempotency-Key' && p.required));
+  assert(api.paths['/recovery/temporary']?.post);
 });

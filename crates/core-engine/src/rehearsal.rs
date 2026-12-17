@@ -37,7 +37,7 @@ pub struct ImportSummary {
     pub skipped: usize,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditableSong {
     pub id: Option<EntityId>,

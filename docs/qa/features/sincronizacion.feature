@@ -134,3 +134,72 @@ Característica: Sincronización
     Dado un snapshot con 120 documentos repartidos en páginas
     Cuando se escribe un documento entre páginas y luego se solicita un snapshot nuevo
     Entonces el cursor antiguo devuelve CURSOR_RESET y el último tramo nuevo contiene 21 documentos
+
+  @QA-SIN-017 @P0 @integración_de_sistemas @automatizada
+  Escenario: Miembro sincroniza creación y edición con control de versión
+    # Entorno: workerd y libSQL locales, Hrana simulado
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd songbook: a church member can synchronise a new song and later edits
+    Dado un miembro activo de una iglesia
+    Cuando sincroniza una canción nueva y una edición de letra y acordes
+    Entonces el replay no duplica revisiones y una edición obsoleta se rechaza
+
+  @QA-SIN-018 @P0 @integración_de_sistemas @automatizada
+  Escenario: Sincronización aislada, revocable y atómica
+    # Entorno: workerd y libSQL locales, Hrana simulado
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd song sync: isolates churches, rejects revoked membership and rolls back audit failure
+    Dadas dos iglesias y un miembro de una de ellas
+    Cuando se sincroniza una canción, falla la auditoría o se revoca al miembro
+    Entonces la otra iglesia no ve la canción, el fallo revierte la escritura y la sesión revocada se rechaza
+
+  @QA-SIN-019 @P0 @integración @automatizada
+  Escenario: Ediciones nativas se encolan explícitamente con su revisión de origen
+    # Entorno: Rust y SQLite local en memoria
+    # Prueba: crates/songbook-store/src/api.rs :: shared_song_edits_are_scoped_durable_and_only_queued_explicitly
+    Dada una edición local de una canción de una iglesia
+    Cuando se vuelve a editar, se encola y cambia durante el envío
+    Entonces se conserva la revisión inicial, no se duplica la cola y la edición posterior conserva la nueva revisión
+
+  @QA-SIN-020 @P0 @integración @automatizada
+  Escenario: Cancionero local conserva procedencia y no duplica altas
+    # Entorno: Rust y SQLite local en memoria
+    # Prueba: crates/songbook-store/src/api.rs :: local_songbook_sync_tracks_acknowledged_versions_without_duplicate_creates
+    # Prueba: crates/songbook-store/src/api.rs :: identical_local_and_shared_song_is_not_a_conflict_or_upload
+    Dadas canciones locales y dos iglesias sintéticas
+    Cuando se encolan, confirman y vuelven a sincronizar
+    Entonces se evita duplicar altas, se mantiene el alcance y las colisiones ambiguas no alteran la cola
+
+  @QA-SIN-021 @P0 @integración @automatizada
+  Escenario: Edición compartida no resube copia local antigua
+    # Entorno: Rust y SQLite local en memoria
+    # Prueba: crates/songbook-store/src/api.rs :: shared_edit_does_not_reupload_an_unchanged_older_local_copy
+    # Prueba: crates/songbook-store/src/api.rs :: rebasing_local_operation_preserves_identity_without_duplicate_upload
+    # Prueba: crates/songbook-store/src/api.rs :: choosing_remote_removes_active_overlay_but_preserves_recoverable_draft
+    # Prueba: crates/songbook-store/src/api.rs :: choosing_remote_does_not_resend_same_local_song_on_next_sync
+    Dadas una copia local y una edición compartida o un conflicto
+    Cuando se confirma una nueva revisión o se resuelve el conflicto
+    Entonces no se reenvía una copia antigua y se conservan los borradores recuperables
+
+  @QA-SIN-022 @P0 @integración @automatizada
+  Escenario: Editor nativo comprueba la revisión observada
+    # Entorno: Rust y SQLite local en memoria
+    # Prueba: crates/songbook-store/src/api.rs :: editing_seen_shared_song_stages_revision_and_rejects_stale_editor
+    # Prueba: crates/songbook-store/src/collaboration.rs :: staged_song_command_queues_explicitly_without_network_and_survives_restart
+    Dada una canción compartida abierta en el editor
+    Cuando se guarda y se solicita sincronización
+    Entonces se conserva la revisión observada, se rechaza una edición obsoleta y la cola sobrevive al reinicio
+
+  @QA-SIN-023 @P1 @integración @automatizada
+  Escenario: Guardar y sincronizar explícitamente desde Desktop integrado
+    # Entorno: Chromium y transporte sintético; almacenamiento real cubierto por QA-SIN-022
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado: guardar canción local y sincronizar explícitamente
+    Dada la biblioteca compartida activa
+    Cuando se guarda una canción y se pulsa Sincronizar cancionero
+    Entonces primero se conserva la edición local y después se solicita su envío
+
+  @QA-SIN-024 @P0 @integración_de_sistemas @automatizada
+  Escenario: PWA y API local sincronizan cambios de un miembro sin cruzar iglesias
+    # Entorno: Chromium, WASM e IndexedDB reales; workerd y libSQL en memoria; puente HTTP/CORS sintético, sin servicio remoto
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia
+    Dado un miembro vinculado a una iglesia y una segunda iglesia aislada
+    Cuando crea una canción sin conexión, la sincroniza y edita su letra y acordes
+    Entonces el servidor guarda ambas revisiones y la otra iglesia no recibe la canción

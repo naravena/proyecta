@@ -18,6 +18,7 @@
       "type": "string",
       "enum": [
         "song.propose",
+        "song.sync",
         "proposal.decide",
         "song.trash",
         "song.restore",
@@ -49,7 +50,8 @@
           "properties": {
             "action": {
               "enum": [
-                "song.propose"
+                "song.propose",
+                "song.sync"
               ]
             },
             "document": {

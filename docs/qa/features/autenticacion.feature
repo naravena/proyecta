@@ -81,3 +81,112 @@ Característica: Autenticación
     Dado el panel de biblioteca con navegación Desktop y una identidad sintética
     Cuando se abre la biblioteca al autenticarse y se recupera una contraseña con el código y el identificador de recuperación
     Entonces se muestra el progreso real del cancionero, se solicita recuperar la cuenta y la operación de plataforma no se muestra en esa sección
+
+  @QA-AUT-011 @P0 @integración_de_sistemas @automatizada
+  Escenario: Recuperación administrativa de plataforma con cambio obligatorio
+    # Entorno: workerd y libSQL locales, Hrana simulado
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd backoffice: only the configured platform administrator lists churches and resets a church administrator
+    Dado el administrador de plataforma y cuentas de iglesia sintéticas
+    Cuando se genera una contraseña temporal de quince dígitos y se establece otra definitiva
+    Entonces se rechazan cuentas sin autorización, se revocan sesiones y la temporal no permite una sesión normal ni reutilización
+
+  @QA-AUT-012 @P0 @integración_de_sistemas @automatizada
+  Escenario: Caducidad, intentos y auditoría de la recuperación
+    # Entorno: workerd y libSQL locales, Hrana simulado
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd backoffice: temporary credentials expire, limit attempts and reset is transactional
+    Dado un restablecimiento administrativo
+    Cuando falla la auditoría, caduca la clave o se supera el límite de intentos
+    Entonces no queda un reset parcial y no se autoriza el cambio de contraseña
+
+  @QA-AUT-013 @P0 @integración @automatizada
+  Escenario: Introducir la contraseña temporal en Desktop integrado
+    # Entorno: Chromium y transporte sintético; autorización y caducidad verificadas en la API
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado: recuperación con contraseña temporal de soporte
+    Dado el panel integrado de colaboración
+    Cuando se introducen ambos identificadores, la clave temporal y una contraseña definitiva
+    Entonces se envía la solicitud de recuperación y se muestra el resultado
+
+  @QA-AUT-014 @P0 @integración_de_sistemas @automatizada
+  Escenario: Reintento de reset no sustituye la clave emitida
+    # Entorno: workerd y libSQL locales, Hrana simulado
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd backoffice: reset retry never silently rotates an issued temporary credential
+    Dado un reset ya emitido
+    Cuando se reintenta con el mismo identificador
+    Entonces se rechaza el replay sin alterar el hash ni incrementar la versión nuevamente
+
+  @QA-AUT-015 @P0 @sistema @automatizada
+  Escenario: Perfiles nuevos de PWA sin clave local ni sesión persistida
+    # Entorno: Chromium y WebKit; IndexedDB real y API sintética, sin Service Worker en este caso
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: perfiles nuevos sin contraseña local y sin secretos persistidos
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: perfiles nuevos sin contraseña local y sin secretos persistidos
+    Dado un dispositivo sin perfiles anteriores
+    Cuando se abre el almacén, se inicia sesión y se recarga
+    Entonces no se exige clave local, la sesión no se guarda y el perfil pide autenticación
+
+  @QA-AUT-016 @P0 @sistema @automatizada
+  Escenario: Migrar perfiles PWA sin destruir la bóveda anterior
+    # Entorno: Chromium y WebKit; IndexedDB real y API sintética, sin Service Worker en este caso
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: migrar perfiles conserva la bóveda anterior y no guarda la sesión
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: migrar perfiles conserva la bóveda anterior y no guarda la sesión
+    Dada una bóveda anterior desbloqueada con perfiles
+    Cuando se migran los perfiles al almacenamiento local sin credenciales
+    Entonces se conservan los identificadores y la bóveda original y la nueva copia no contiene la sesión
+
+  @QA-AUT-017 @P0 @integración @automatizada
+  Escenario: Nuevo Desktop utiliza protección de Windows sin pedir clave local
+    # Entorno: Chromium y almacenamiento Windows simulado
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado: nuevo dispositivo abre perfiles con protección de Windows sin clave local
+    Dado un dispositivo sin bóveda anterior
+    Cuando se abre la colaboración
+    Entonces se inicializa la protección de Windows sin pedir contraseña local
+
+  @QA-AUT-018 @P0 @integración @automatizada
+  Escenario: Recuperar cuenta en Desktop con almacén anterior bloqueado
+    # Entorno: Chromium y transporte sintético
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop integrado: recuperación de cuenta disponible con bóveda anterior bloqueada
+    Dado un almacén anterior bloqueado
+    Cuando se aporta la contraseña temporal de soporte
+    Entonces se solicita el cambio de contraseña sin desbloquear ni borrar el almacén
+
+  @QA-AUT-019 @P0 @sistema @automatizada
+  Escenario: Recuperar cuenta PWA sin desbloquear bóveda anterior
+    # Entorno: Chromium y WebKit, API sintética y Service Worker bloqueado
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: recuperar cuenta sin desbloquear la bóveda anterior
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: recuperar cuenta sin desbloquear la bóveda anterior
+    Dada una bóveda anterior bloqueada
+    Cuando se utiliza una contraseña temporal de soporte
+    Entonces se puede solicitar el cambio de cuenta sin abrir la bóveda
+
+  @QA-AUT-020 @P0 @sistema @automatizada
+  Escenario: Migración de perfiles PWA detecta cambios concurrentes
+    # Entorno: Chromium y WebKit, IndexedDB y dos pestañas locales
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: migración rechaza cambios concurrentes sin perder perfiles
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: migración rechaza cambios concurrentes sin perder perfiles
+    Dada una bóveda desbloqueada en una pestaña
+    Cuando otra pestaña cambia la revisión antes de migrar
+    Entonces se rechaza la migración sin reemplazar perfiles ni borrar la bóveda anterior
+
+  @QA-AUT-021 @P0 @integración @automatizada
+  Escenario: Perfiles de dispositivo sin clave manual y migración conservadora
+    # Entorno: Rust y directorios temporales aislados; no demuestra seguridad de un dispositivo físico
+    # Prueba: crates/songbook-store/src/collaboration.rs :: device_profiles_open_without_phrase_and_preserve_existing_vaults
+    # Prueba: crates/songbook-store/src/collaboration.rs :: migrating_device_profiles_keeps_original_vault_and_reopens_without_old_phrase
+    Dado un dispositivo nuevo o un almacén anterior con clave conocida
+    Cuando se abre o migra el perfil al almacenamiento privado de la aplicación
+    Entonces se evita pedir una clave nueva y el almacén anterior permanece intacto
+
+  @QA-AUT-022 @P1 @integración @automatizada
+  Escenario: Android abre perfiles nuevos sin clave manual
+    # Entorno: Chromium y transporte móvil simulado; la seguridad del sandbox físico no se verifica aquí
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Android: perfiles nuevos se abren sin clave manual
+    Dado un dispositivo móvil sin perfiles anteriores
+    Cuando se abre la colaboración
+    Entonces se inicializa el perfil del dispositivo sin solicitar una clave local
+
+  @QA-AUT-023 @P0 @integración_de_sistemas @automatizada
+  Escenario: El token de bootstrap no concede administración global
+    # Entorno: workerd y libSQL locales, credenciales sintéticas
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd backoffice: bootstrap credential cannot be reused as platform administrator
+    Dado un despliegue configurado por error con el mismo token para bootstrap y administración
+    Cuando se consulta el listado global
+    Entonces el servidor rechaza la petición en vez de aceptar el token de bootstrap

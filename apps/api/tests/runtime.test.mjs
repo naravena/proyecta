@@ -14,17 +14,17 @@ const sha=s=>createHash('sha256').update(s).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
 const password='synthetic admin password 2026';
 let index=0;
-async function setup(){
+async function setup({samePlatformToken=false}={}){
   const url=pathToFileURL(join(process.env.PROYECTA_TEST_TMP,`db-${index++}.sqlite`)).href;
   const g=gateway(url);await g.db.execute('PRAGMA foreign_keys=ON');await applyMigrations(g.db,await readMigrations());
-  const bootstrap=secret();
+  const bootstrap=secret(),platform=samePlatformToken?bootstrap:secret();
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,routes:['api.proyecta.test/*'],script:await readFile(join(process.env.PROYECTA_TEST_TMP,'entry.js'),'utf8'),compatibilityDate:'2026-12-09',compatibilityFlags:['nodejs_compat'],
-    bindings:{TURSO_DATABASE_URL:'https://synthetic.turso.io',TURSO_AUTH_TOKEN:secret(),BOOTSTRAP_TOKEN:bootstrap,RATE_LIMIT_KEY:secret(),ALLOWED_ORIGIN:'https://proyecta.test',RP_ID:'proyecta.test'},
+    bindings:{TURSO_DATABASE_URL:'https://synthetic.turso.io',TURSO_AUTH_TOKEN:secret(),BOOTSTRAP_TOKEN:bootstrap,PLATFORM_ADMIN_TOKEN:platform,RATE_LIMIT_KEY:secret(),ALLOWED_ORIGIN:'https://proyecta.test',RP_ID:'proyecta.test'},
     outboundService:req=>g.fetch(req),
   }));
   let ip=1;
   async function request(path,method='GET',session,body,extra={}){
-    const response=await (await mf.getWorker()).fetch('https://api.proyecta.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${ip++}`,...(session?{Authorization:'Bearer '+session}:{}),...(body?{'Content-Type':'application/json'}:{}),...(path==='/bands'?{'Idempotency-Key':crypto.randomUUID()}:{}),...extra},body:body?JSON.stringify(body):undefined});
+    const response=await (await mf.getWorker()).fetch('https://api.proyecta.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${ip++}`,...(session?{Authorization:'Bearer '+session}:{}),...(body?{'Content-Type':'application/json'}:{}),...(['/bands','/platform/reset'].includes(path)?{'Idempotency-Key':crypto.randomUUID()}:{}),...extra},body:body?JSON.stringify(body):undefined});
     return {status:response.status,body:await response.json(),headers:response.headers};
   }
   async function owner(){
@@ -33,7 +33,7 @@ async function setup(){
     const reinforce=await request('/admin/reinforce','POST',a.session,{password});assert.equal(reinforce.status,200,JSON.stringify(reinforce.body));
     return a;
   }
-  return {mf,g,request,bootstrap,owner,async close(){await mf.dispose();await g.close();}};
+  return {mf,g,request,bootstrap,platform,owner,async close(){await mf.dispose();await g.close();}};
 }
 
 test('workerd: owner bootstraps before the initial songbook reaches the snapshot',async()=>{
@@ -578,4 +578,97 @@ test('workerd: name-based admin login avoids manual UUIDs and enforces disambigu
     assert.equal(byName.status,200);
     assert.equal(byName.body.userId,a.userId);
   }finally{await s.close();}
+});
+
+test('workerd songbook: a church member can synchronise a new song and later edits',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),member=(await accept(s,await invite(s,a))).body;
+  const newSong=proposal().document.song;
+  const create=action('song.sync',newSong.id,0,{song:newSong,baseRevision:null});
+  const first=await operations(s,member,[create]);assert.equal(first.status,200,JSON.stringify(first.body));
+  const retry=await operations(s,member,[create]);assert.deepEqual(retry.body,first.body);
+  const edited={...newSong,title:'Edited synthetic song',slides:[{...newSong.slides[0],body:'New words',chordsBody:'[C]New words'}]};
+  const update=action('song.sync',newSong.id,1,{song:edited,baseRevision:1});
+  assert.equal((await operations(s,member,[update])).status,200);
+  assert.equal((await operations(s,member,[action('song.sync',newSong.id,1,{song:edited,baseRevision:1})])).status,409);
+  const snapshot=await s.request('/sync/snapshot','GET',a.session);
+  const song=snapshot.body.documents.find(d=>d.entityType==='song' && d.document.id===newSong.id);
+  assert(song);assert.equal(song.document.song.slides[0].body,'New words');
+  assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM song_revisions WHERE workspace_id=? AND song_id=?',args:[a.workspaceId,newSong.id]})).rows[0].n,2);
+ }finally{await s.close();}
+});
+
+test('workerd song sync: isolates churches, rejects revoked membership and rolls back audit failure',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),member=(await accept(s,await invite(s,a))).body;
+  const other=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Other church',displayName:'Other owner',password});
+  assert.equal(other.status,200);
+  const song=proposal().document.song,op=action('song.sync',song.id,0,{song,baseRevision:null});
+  s.g.failAudit(true);assert.equal((await operations(s,member,[op])).status,500);s.g.failAudit(false);
+  assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM songs WHERE workspace_id=? AND id=?',args:[a.workspaceId,song.id]})).rows[0].n,0);
+  assert.equal((await operations(s,member,[op])).status,200);
+  const foreign=await s.request('/sync/snapshot','GET',other.body.session);
+  assert.equal(foreign.body.documents.some(d=>d.entityType==='song' && d.document.id===song.id),false);
+  await s.g.db.execute({sql:'UPDATE workspace_members SET deleted_at=? WHERE workspace_id=? AND user_id=?',args:['revoked',a.workspaceId,member.userId]});
+  assert.equal((await operations(s,member,[op])).status,401);
+ }finally{await s.close();}
+});
+
+test('workerd backoffice: only the configured platform administrator lists churches and resets a church administrator',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),member=(await accept(s,await invite(s,a))).body;
+  assert.equal((await s.request('/platform/workspaces','GET',a.session)).status,403);
+  assert.equal((await s.request('/platform/workspaces','GET',member.session)).status,403);
+  const list=await s.request('/platform/workspaces','GET',s.platform);
+  assert.equal(list.status,200);assert.equal(list.body.total,1);
+  assert(list.body.workspaces[0].members.some(m=>m.userId===a.userId && m.role==='admin'));
+  assert.equal((await s.request('/platform/reset','POST',a.session,{workspaceId:a.workspaceId,userId:a.userId})).status,403);
+  const prior=(await s.g.db.execute({sql:'SELECT version FROM admin_credentials WHERE user_id=?',args:[a.userId]})).rows[0].version;
+  const reset=await s.request('/platform/reset','POST',s.platform,{workspaceId:a.workspaceId,userId:a.userId});
+  assert.equal(reset.status,200,JSON.stringify(reset.body));assert.match(reset.body.temporaryPassword,/^\d{15}$/);
+  const cred=(await s.g.db.execute({sql:'SELECT password_hash,version FROM admin_credentials WHERE user_id=?',args:[a.userId]})).rows[0];
+  assert(cred.password_hash.startsWith('scrypt$'));assert(!cred.password_hash.includes(reset.body.temporaryPassword));assert.equal(cred.version,prior+1);
+  assert.equal((await s.request('/profile','GET',a.session)).status,401);
+  assert.equal((await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password:reset.body.temporaryPassword,deviceLabel:'Synthetic'})).status,401);
+  const changed=await s.request('/recovery/temporary','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,temporaryPassword:reset.body.temporaryPassword,password:'synthetic replacement password'});
+  assert.equal(changed.status,200,JSON.stringify(changed.body));
+  assert.equal((await s.request('/recovery/temporary','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,temporaryPassword:reset.body.temporaryPassword,password:'synthetic replacement password'})).status,401);
+  assert.equal((await s.request('/admin/login','POST',undefined,{userId:a.userId,workspaceId:a.workspaceId,password:'synthetic replacement password',deviceLabel:'Synthetic'})).status,200);
+ }finally{await s.close();}
+});
+
+test('workerd backoffice: temporary credentials expire, limit attempts and reset is transactional',async()=>{
+ const s=await setup();try{
+  const a=await s.owner();
+  s.g.failAudit(true);
+  assert.equal((await s.request('/platform/reset','POST',s.platform,{workspaceId:a.workspaceId,userId:a.userId})).status,500);
+  s.g.failAudit(false);assert.equal((await s.request('/profile','GET',a.session)).status,200);
+  const reset=await s.request('/platform/reset','POST',s.platform,{workspaceId:a.workspaceId,userId:a.userId});assert.equal(reset.status,200);
+  const request={userId:a.userId,workspaceId:a.workspaceId,temporaryPassword:reset.body.temporaryPassword,password:'another synthetic password'};
+  await s.g.db.execute({sql:'UPDATE temporary_credentials SET expires_at=1 WHERE user_id=?',args:[a.userId]});
+  assert.equal((await s.request('/recovery/temporary','POST',undefined,request)).status,401);
+  await s.g.db.execute({sql:'UPDATE temporary_credentials SET expires_at=? WHERE user_id=?',args:[Date.now()+60000,a.userId]});
+  assert.equal((await s.request('/recovery/temporary','POST',undefined,{...request,password:request.temporaryPassword})).status,400);
+  for(let n=0;n<4;n++)assert.equal((await s.request('/recovery/temporary','POST',undefined,{...request,temporaryPassword:'999999999999999'})).status,401);
+  assert.equal((await s.request('/recovery/temporary','POST',undefined,request)).status,429);
+  assert.equal((await s.g.db.execute("SELECT count(*) AS n FROM platform_audit WHERE action='password.reset'")).rows[0].n,1);
+ }finally{await s.close();}
+});
+
+test('workerd backoffice: reset retry never silently rotates an issued temporary credential',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),operation=crypto.randomUUID(),headers={'Idempotency-Key':operation},body={workspaceId:a.workspaceId,userId:a.userId};
+  const first=await s.request('/platform/reset','POST',s.platform,body,headers);assert.equal(first.status,200);
+  const before=(await s.g.db.execute({sql:'SELECT password_hash,version FROM admin_credentials WHERE user_id=?',args:[a.userId]})).rows[0];
+  const replay=await s.request('/platform/reset','POST',s.platform,body,headers);assert.equal(replay.status,409);
+  const after=(await s.g.db.execute({sql:'SELECT password_hash,version FROM admin_credentials WHERE user_id=?',args:[a.userId]})).rows[0];assert.deepEqual(after,before);
+  assert.equal((await s.g.db.execute("SELECT count(*) AS n FROM platform_audit WHERE action='password.reset'")).rows[0].n,1);
+ }finally{await s.close();}
+});
+
+test('workerd backoffice: bootstrap credential cannot be reused as platform administrator',async()=>{
+ const s=await setup({samePlatformToken:true});try{
+  await s.owner();
+  assert.equal((await s.request('/platform/workspaces','GET',s.bootstrap)).status,403);
+ }finally{await s.close();}
 });

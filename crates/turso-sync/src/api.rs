@@ -335,6 +335,16 @@ impl ApiClient {
             .await
     }
 
+    pub async fn recover_temporary(
+        base: &str,
+        user: Uuid,
+        workspace: Uuid,
+        temporary: &str,
+        password: &str,
+    ) -> Result<Value, ApiFailure> {
+        Self::new_anonymous(base)?.request("/recovery/temporary", Some(serde_json::json!({"userId":user,"workspaceId":workspace,"temporaryPassword":temporary,"password":password}))).await
+    }
+
     pub async fn sessions(&self) -> Result<Value, ApiFailure> {
         self.request("/sessions", None).await
     }

@@ -1307,6 +1307,188 @@
           }
         ]
       }
+    },
+    "/platform/workspaces": {
+      "get": {
+        "operationId": "platform_workspaces",
+        "summary": "List churches and members; platform administrator only",
+        "x-phase": 3,
+        "security": [
+          {
+            "platformAdmin": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; response is not cached"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/platform/reset": {
+      "post": {
+        "operationId": "platform_reset",
+        "summary": "Issue one-time displayed 15-digit temporary credential and revoke sessions",
+        "x-phase": 3,
+        "security": [
+          {
+            "platformAdmin": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "workspaceId",
+                  "userId"
+                ],
+                "properties": {
+                  "workspaceId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "userId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success; response is not cached"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/recovery/temporary": {
+      "post": {
+        "operationId": "recovery_temporary",
+        "summary": "Exchange temporary credential for a permanent password without issuing a session",
+        "x-phase": 3,
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "workspaceId",
+                  "userId",
+                  "temporaryPassword",
+                  "password"
+                ],
+                "properties": {
+                  "workspaceId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "userId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "temporaryPassword": {
+                    "type": "string",
+                    "pattern": "^[0-9]{15}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 15,
+                    "maxLength": 256
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success; response is not cached"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1320,6 +1502,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Operator-provisioned 256-bit bootstrap secret, single-use."
+      },
+      "platformAdmin": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "platform secret"
       }
     },
     "schemas": {
@@ -1634,6 +1821,7 @@
             "type": "string",
             "enum": [
               "song.propose",
+              "song.sync",
               "proposal.decide",
               "song.trash",
               "song.restore",
@@ -1663,7 +1851,8 @@
                 "properties": {
                   "action": {
                     "enum": [
-                      "song.propose"
+                      "song.propose",
+                      "song.sync"
                     ]
                   },
                   "document": {

@@ -2,7 +2,7 @@ import {handle as handleApi} from './api.generated.js';
 
 const names = [
   'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'BOOTSTRAP_TOKEN',
-  'RATE_LIMIT_KEY', 'ALLOWED_ORIGIN', 'RP_ID',
+  'RATE_LIMIT_KEY', 'ALLOWED_ORIGIN', 'RP_ID', 'PLATFORM_ADMIN_TOKEN',
 ] as const;
 const env = Object.fromEntries(names.map(name => [name, Deno.env.get(name) ?? '']));
 

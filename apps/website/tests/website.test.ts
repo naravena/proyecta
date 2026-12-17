@@ -118,3 +118,24 @@ test('Navega y busca documentos y escenarios dentro del espacio privado', async 
   expect(landingNews).not.toContain('workspace.css');
   expect(landingNews).not.toContain('NOTA PRIVADA');
 });
+
+test('Backoffice privado consulta iglesias y entrega la clave temporal solo en la respuesta del reset', async () => {
+  const cookie = await signedCookie();
+  const ws = 'a4d1f232-7215-4eab-b687-7cb7f9199e11', user = 'be1c8b87-1d3e-4d94-970c-8d0d4375fa01';
+  const adminEnv = {...env, PLATFORM_API_BASE:'https://synthetic.example.test/v1', PLATFORM_ADMIN_TOKEN:'ef'.repeat(32)};
+  const calls: string[] = [];
+  const fake = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push(String(input));
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ' + adminEnv.PLATFORM_ADMIN_TOKEN);
+    if (String(input).endsWith('/platform/reset')) return Response.json({temporaryPassword:'123456789012345'});
+    return Response.json({total:1,workspaces:[{id:ws,name:'Iglesia <sintética>',status:'active',members:[{userId:user,name:'Miembro <prueba>',role:'admin',status:'active'}]}]});
+  }) as typeof fetch;
+  const get = (cookieValue = '') => handle(new Request(origin+'/admin/churches',{headers:{Cookie:cookieValue}}),adminEnv,fake);
+  expect((await get()).status).toBe(303);expect(calls).toHaveLength(0);
+  const page = await get(cookie);const html=await page.text();
+  expect(page.status).toBe(200);expect(html).toContain('Iglesia &lt;sintética&gt;');expect(html).toContain('Miembro &lt;prueba&gt;');expect(html).not.toContain(adminEnv.PLATFORM_ADMIN_TOKEN);
+  const postReset = (site:string) => handle(new Request(origin+'/admin/churches/reset',{method:'POST',headers:{Origin:site,Cookie:cookie},body:new URLSearchParams({workspaceId:ws,userId:user,operationId:crypto.randomUUID()})}),adminEnv,fake);
+  expect((await postReset('https://other.invalid')).status).toBe(403);
+  const result=await postReset(origin);expect(result.status).toBe(200);expect(await result.text()).toContain('123456789012345');expect(result.headers.get('Cache-Control')).toContain('no-store');
+  expect(await (await get(cookie)).text()).not.toContain('123456789012345');
+});
