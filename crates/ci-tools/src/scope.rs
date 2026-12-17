@@ -367,54 +367,68 @@ mod tests {
             ),
         ];
 
-        let work = TempDir::new().expect("tempdir");
-        let work_path = work.path();
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().min(4))
+            .unwrap_or(2)
+            .max(1);
+        let chunk_size = cases.len().div_ceil(workers);
 
-        git(work_path, &["init", "-q", "-b", "main"]);
-        git(work_path, &["config", "user.email", "qa@example.invalid"]);
-        git(work_path, &["config", "user.name", "Synthetic QA"]);
-        git(work_path, &["config", "commit.gpgsign", "false"]);
-        git(work_path, &["commit", "-qm", "base", "--allow-empty"]);
-        let base = git(work_path, &["rev-parse", "HEAD"]);
+        std::thread::scope(|s| {
+            for chunk in cases.chunks(chunk_size) {
+                s.spawn(move || {
+                    let work = TempDir::new().expect("tempdir");
+                    let work_path = work.path();
 
-        git(
-            work_path,
-            &["commit", "-qm", "advance main", "--allow-empty"],
-        );
-        let ahead = work_path.join("apps/api/src/main-only.ts");
-        std::fs::create_dir_all(ahead.parent().unwrap()).unwrap();
-        std::fs::File::create(&ahead).unwrap();
-        git(work_path, &["add", "."]);
-        git(work_path, &["commit", "-qm", "main-only"]);
-        let main = git(work_path, &["rev-parse", "HEAD"]);
+                    git(work_path, &["init", "-q", "-b", "main"]);
+                    git(work_path, &["config", "user.email", "qa@example.invalid"]);
+                    git(work_path, &["config", "user.name", "Synthetic QA"]);
+                    git(work_path, &["config", "commit.gpgsign", "false"]);
+                    git(work_path, &["commit", "-qm", "base", "--allow-empty"]);
+                    let base = git(work_path, &["rev-parse", "HEAD"]);
 
-        for &(path, expected) in cases {
-            git(work_path, &["checkout", "--detach", "-q", &base]);
-            let changed = work_path.join(path);
-            std::fs::create_dir_all(changed.parent().unwrap()).unwrap();
-            std::fs::File::create(&changed).unwrap();
-            git(work_path, &["add", "."]);
-            git(work_path, &["commit", "-qm", "change"]);
-            let head = git(work_path, &["rev-parse", "HEAD"]);
+                    git(
+                        work_path,
+                        &["commit", "-qm", "advance main", "--allow-empty"],
+                    );
+                    let ahead = work_path.join("apps/api/src/main-only.ts");
+                    std::fs::create_dir_all(ahead.parent().unwrap()).unwrap();
+                    std::fs::File::create(&ahead).unwrap();
+                    git(work_path, &["add", "."]);
+                    git(work_path, &["commit", "-qm", "main-only"]);
+                    let main = git(work_path, &["rev-parse", "HEAD"]);
 
-            let expected_set: BTreeSet<&str> = expected.iter().copied().collect();
-            let push_event = json!({ "ref": "refs/heads/main", "before": base });
-            let pr_event = json!({
-                "pull_request": {
-                    "base": { "sha": main, "ref": "main" },
-                    "head": { "sha": head }
-                }
-            });
+                    for &(path, expected) in chunk {
+                        git(work_path, &["checkout", "--detach", "-q", &base]);
+                        let changed = work_path.join(path);
+                        std::fs::create_dir_all(changed.parent().unwrap()).unwrap();
+                        std::fs::File::create(&changed).unwrap();
+                        git(work_path, &["add", "."]);
+                        git(work_path, &["commit", "-qm", "change"]);
+                        let head = git(work_path, &["rev-parse", "HEAD"]);
 
-            for (name, event) in [("push", &push_event), ("pull_request", &pr_event)] {
-                let selected = select_with(event, name, |args| run_git_diff(args, Some(work_path)));
-                assert_eq!(
-                    selected.active_keys(),
-                    expected_set,
-                    "mismatch for path={path} event={name}"
-                );
+                        let expected_set: BTreeSet<&str> = expected.iter().copied().collect();
+                        let push_event = json!({ "ref": "refs/heads/main", "before": base });
+                        let pr_event = json!({
+                            "pull_request": {
+                                "base": { "sha": main, "ref": "main" },
+                                "head": { "sha": head }
+                            }
+                        });
+
+                        for (name, event) in [("push", &push_event), ("pull_request", &pr_event)] {
+                            let selected = select_with(event, name, |args| {
+                                run_git_diff(args, Some(work_path))
+                            });
+                            assert_eq!(
+                                selected.active_keys(),
+                                expected_set,
+                                "mismatch for path={path} event={name}"
+                            );
+                        }
+                    }
+                });
             }
-        }
+        });
     }
 
     #[test]
