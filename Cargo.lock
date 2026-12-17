@@ -3338,6 +3338,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "proyecta-ci-tools"
+version = "0.1.0"
+dependencies = [
+ "glob",
+ "regex",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "proyecta-desktop"
 version = "0.2.0"
 dependencies = [

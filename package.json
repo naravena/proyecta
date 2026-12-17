@@ -21,7 +21,7 @@
     "test": "cargo test --workspace --locked && bun run test:tools && bun run test:ensayo && bun run test:clients && bun run --cwd apps/api test",
     "test:ensayo": "bun apps/ensayo/tests/smoke.mjs",
     "test:runner": "bun test apps/ensayo/tests/runner.test.mjs",
-    "test:quick": "python -m unittest discover -s .github/scripts -p test_validation.py && python apps/ensayo/tests/test_android_config.py && bun run test:runner && bun run check:tests",
+    "test:quick": "cargo test -p proyecta-ci-tools --locked && bun run test:runner && bun run check:tests",
     "test:pwa": "bun apps/ensayo/tests/web.mjs",
     "test:pwa-api": "bun test apps/ensayo/tests/local-api.test.mjs --timeout 120000",
     "test:wasm": "bun apps/ensayo/tests/wasm.mjs",

@@ -2,11 +2,11 @@
 
 Se conservan Cargo, Bun Test, Playwright, Page Objects, fixtures, bridges y JUnit. Según CTAL-TAE, se prueba cada riesgo en el nivel mínimo que lo detecta y se valida también la propia automatización. Las relaciones metamórficas (CT-AI) comparan ejecuciones relacionadas con un oráculo explícito; la paridad entre adaptadores no sustituye los valores esperados de dominio. No hay un LLM en el veredicto.
 
-El [catálogo Gherkin](qa/features/), su [matriz de trazabilidad](qa/TRACEABILITY.md) y el [inventario técnico](qa/TECHNICAL.md) documentan el alcance real. `python .github/scripts/check_qa.py` verifica IDs, referencias e inventario; no ejecuta Gherkin.
+El [catálogo Gherkin](qa/features/), su [matriz de trazabilidad](qa/TRACEABILITY.md) y el [inventario técnico](qa/TECHNICAL.md) documentan el alcance real. `cargo run -p proyecta-ci-tools --locked -- check-qa` verifica IDs, referencias e inventario; no ejecuta Gherkin.
 
 ## Ejecución local
 
-Desde la raíz, usa Bun 1.4.5, Python 3, Rust 1.100.1 y `bun install --frozen-lockfile`. No se necesitan credenciales ni red hacia servicios reales. `bun run test:quick` ejecuta los controles de selección, las pruebas del runner y TypeScript. `bun run test` mantiene su alcance anterior. `bun run test:regression` reúne las suites locales sin empaquetar; para ejecutarla completa, prepara primero los binarios y navegadores de la tabla.
+Desde la raíz, usa Bun 1.4.5, Rust 1.100.1 y `bun install --frozen-lockfile`. No se necesitan credenciales ni red hacia servicios reales. `bun run test:quick` ejecuta los controles de selección y configuración Rust, las pruebas del runner y TypeScript. `bun run test` mantiene su alcance anterior. `bun run test:regression` reúne las suites locales sin empaquetar; para ejecutarla completa, prepara primero los binarios y navegadores de la tabla.
 
 | Nivel y entorno | Ejecución selectiva | Prerrequisito específico |
 | --- | --- | --- |

@@ -68,7 +68,7 @@ El cancionero, la importación y la transposición proceden de `lumenstage-core`
 
 No hay una copia de ese núcleo en este repositorio, ni es necesario clonar el escritorio junto a la app. Cada proyecto conserva su historial y sus compilaciones. Un cambio de núcleo no llega automáticamente a las APK instaladas: actualiza `rev`, regenera `Cargo.lock`, ejecuta las comprobaciones y publica una nueva compilación. La documentación oficial de [dependencias Git de Cargo](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-git-repositories) describe este mecanismo.
 
-Estructura: `web/` contiene la interfaz; `src-tauri/`, los adaptadores Android; `crates/songbook-store/`, SQLite local; `scripts/configure-android.py`, la configuración reproducible del proyecto Android generado.
+Estructura: `web/` contiene la interfaz; `src-tauri/`, los adaptadores Android; `crates/songbook-store/`, SQLite local; `crates/ci-tools/` (`configure-android`), la configuración reproducible del proyecto Android generado.
 
 ## Conexión directa con Turso · Android 0.2
 
@@ -95,7 +95,7 @@ rustup target add aarch64-linux-android
 cargo test -p proyecta-songbook-store --locked
 bun install --frozen-lockfile
 bun run android:init
-python scripts/configure-android.py
+cargo run -p proyecta-ci-tools --locked -- configure-android
 bun run android:apk
 ```
 

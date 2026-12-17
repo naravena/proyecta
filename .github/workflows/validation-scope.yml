@@ -37,8 +37,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p proyecta-ci-tools --locked
       - if: inputs.check_catalog
-        run: python .github/scripts/check_qa.py
+        run: cargo run -p proyecta-ci-tools --locked -- check-qa
       - id: scope
-        run: python .github/scripts/scope.py
+        run: cargo run -p proyecta-ci-tools --locked -- scope
