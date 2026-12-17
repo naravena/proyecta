@@ -23,7 +23,9 @@ class Validation(unittest.TestCase):
         cases = {
             'apps/ensayo/tests/local-api.test.mjs': ('web',),
             'docs/STATUS.md': (),
-            'apps/website/src/server.ts': (),
+            'apps/website/src/server.ts': ('web',),
+            'apps/ensayo/functions/admin/[[path]].ts': ('web',),
+            'apps/ensayo/tests/backoffice.test.ts': ('web',),
             '.github/workflows/website.yml': (),
             '.github/workflows/website-publish.yml': (),
             '.github/workflows/website-snapshot.yml': (),

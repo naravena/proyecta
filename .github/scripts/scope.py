@@ -11,6 +11,9 @@ DOCS = ('AGENTS.md', 'README.md', '.gitattributes', '.gitignore', '.graphifyigno
 def classify(paths, full=False, package_android=False):
     selected = set()
     for path in paths:
+        if path.startswith('apps/website/src/') or path in ('apps/website/package.json', 'apps/website/bun.lock'):
+            selected.add('web')
+            continue
         if path.startswith('apps/website/') or path in (
             '.github/workflows/website.yml', '.github/workflows/website-publish.yml',
             '.github/workflows/website-snapshot.yml',
@@ -52,6 +55,8 @@ def classify(paths, full=False, package_android=False):
             'tools/sync-client-assets.mjs', 'apps/ensayo/tests/tsconfig.json',
         ):
             selected.update(('desktop', 'ensayo', 'web'))
+        elif path.startswith('apps/ensayo/functions/') or path == 'apps/ensayo/tests/backoffice.test.ts':
+            selected.add('web')
         elif path.startswith('apps/ensayo/web/'):
             selected.update(('ensayo', 'web'))
         elif path in ('apps/ensayo/tests/web.mjs', 'apps/ensayo/tests/wasm.mjs', 'apps/ensayo/tests/local-api.test.mjs'):

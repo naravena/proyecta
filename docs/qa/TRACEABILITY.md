@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (168):** automatizada: 158, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (169):** automatizada: 159, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -176,3 +176,4 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-WEB-106 | [Renderizar Markdown y analizar informes sin interpretar contenido activo](features/website.feature) | P0 | componente | [`Sanea Markdown y conserva anclas, pasos y enlaces a código`](../../apps/website/tests/website.test.ts) | automatizada |
 | QA-WEB-107 | [Encontrar información técnica en el espacio de trabajo privado](features/website.feature) | P1 | integracion | [`Navega y busca documentos y escenarios dentro del espacio privado`](../../apps/website/tests/website.test.ts) | automatizada |
 | QA-WEB-108 | [Backoffice privado de iglesias y clave temporal](features/website.feature) | P0 | componente | [`Backoffice privado consulta iglesias y entrega la clave temporal solo en la respuesta del reset`](../../apps/website/tests/website.test.ts) | automatizada |
+| QA-WEB-109 | [Ensayo protege el backoffice y no cachea rutas administrativas](features/website.feature) | P0 | integración | [`backoffice de Ensayo exige sesión y restringe las rutas`](../../apps/ensayo/tests/backoffice.test.ts)<br>[`service worker no intercepta rutas administrativas`](../../apps/ensayo/tests/backoffice.test.ts) | automatizada |

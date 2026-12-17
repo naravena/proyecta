@@ -35,7 +35,7 @@ def inventory():
         *(ROOT / 'apps').glob('*/src-tauri/src/**/*.rs'),
         *(ROOT / 'crates').glob('*/src/**/*.rs'),
         *(ROOT / 'apps').glob('*/tests/*.mjs'),
-        *(ROOT / 'apps/website/tests').glob('*.test.ts'),
+        *(ROOT / 'apps').glob('*/tests/*.test.ts'),
         *(ROOT / 'tools/turso/test').glob('*.test.mjs'),
         *(ROOT / '.github/scripts').glob('test_*.py'),
         *(ROOT / 'apps/ensayo/tests').glob('test_*.py'),

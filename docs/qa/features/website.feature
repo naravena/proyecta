@@ -64,3 +64,13 @@ Característica: Portal web de Proyecta
     Dada una sesión de administrador de plataforma
     Cuando se consultan iglesias y se restablece una cuenta
     Entonces solo la sesión autorizada accede y la clave temporal aparece exclusivamente en la respuesta privada
+
+  @QA-WEB-109 @P0 @integración @automatizada
+  Escenario: Ensayo protege el backoffice y no cachea rutas administrativas
+    # Entorno: Bun local, servidor y API sintéticos; no acredita configuración Cloudflare
+    # Prueba: apps/ensayo/tests/backoffice.test.ts :: backoffice de Ensayo exige sesión y restringe las rutas
+    # Prueba: apps/ensayo/tests/backoffice.test.ts :: service worker no intercepta rutas administrativas
+    Dada la aplicación web de Ensayo
+    Cuando se consulta el backoffice sin sesión o una ruta administrativa no admitida
+    Entonces se exige identificación o se rechaza la ruta
+    Y el service worker no intercepta las rutas administrativas
