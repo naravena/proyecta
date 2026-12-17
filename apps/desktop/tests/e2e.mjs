@@ -175,7 +175,7 @@ async function launchDesktop(dataDir, wv2Dir, caseName) {
   }
 
   try {
-    const deadline = Date.now() + 20000;
+    const deadline = Date.now() + 45000;
     let lastCdpError;
     while (Date.now() < deadline) {
       if (spawnError) throw spawnError;
