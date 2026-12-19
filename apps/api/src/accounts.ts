@@ -15,6 +15,12 @@ async function provisionWorkspace(tx:Transaction,workspace:string,workspaceName:
   await audit(tx,{user,workspace,device,hash:digest(secret),role:'admin',owner:true,reinforced:0},auditAction,workspace);
 }
 
+const SELECTABLE_PROFILE_FILTER = `m.workspace_id=? AND m.deleted_at IS NULL AND m.role IN ('viewer','editor')
+  AND NOT EXISTS (SELECT 1 FROM workspace_owners o WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id)
+  AND NOT EXISTS (SELECT 1 FROM workspace_members p WHERE p.user_id=m.user_id AND p.role='admin' AND p.deleted_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM band_members d WHERE d.user_id=m.user_id AND d.role='director' AND d.deleted_at IS NULL)
+  AND (? IS NULL OR EXISTS (SELECT 1 FROM band_members b WHERE b.workspace_id=m.workspace_id AND b.user_id=m.user_id AND b.band_id=? AND b.deleted_at IS NULL))`;
+
 export async function accounts(req:Request,env:Env,db:Client,path:string,hash:string):Promise<unknown|undefined>{
   if(path==='/bootstrap' && req.method==='POST'){
     ensure(equal(req.headers.get('authorization')?.replace(/^Bearer /,'')||'',env.BOOTSTRAP_TOKEN),401,'UNAUTHENTICATED');
@@ -56,7 +62,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       const creator=await row(tx,'SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.created_by);ensure(creator,401,'UNAUTHENTICATED');
       if(creator.role!=='admin')ensure(inv.band_id && await row(tx,'SELECT 1 FROM band_members WHERE workspace_id=? AND band_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.band_id,inv.created_by),401,'UNAUTHENTICATED');
       if(inv.band_id!==null)ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',inv.workspace_id,inv.band_id),401,'UNAUTHENTICATED');
-      return {profiles:(await tx.execute(statement(`SELECT m.user_id AS userId,u.display_name AS displayName FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=? AND m.deleted_at IS NULL AND m.role='viewer' AND NOT EXISTS (SELECT 1 FROM workspace_members p WHERE p.user_id=m.user_id AND p.role='admin' AND p.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM band_members d WHERE d.user_id=m.user_id AND d.role='director' AND d.deleted_at IS NULL) AND (? IS NULL OR EXISTS (SELECT 1 FROM band_members b WHERE b.workspace_id=m.workspace_id AND b.user_id=m.user_id AND b.band_id=? AND b.deleted_at IS NULL)) ORDER BY u.display_name,m.user_id`,inv.workspace_id,inv.band_id,inv.band_id))).rows};
+      return {profiles:(await tx.execute(statement(`SELECT m.user_id AS userId,u.display_name AS displayName FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE ${SELECTABLE_PROFILE_FILTER} ORDER BY u.display_name,m.user_id`,inv.workspace_id,inv.band_id,inv.band_id))).rows};
     });
   }
   if(path==='/invitations/accept' && req.method==='POST'){
@@ -87,7 +93,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       if(b.profileId!==undefined){
         ensure(!linkExisting && inv.target_user_id===null,403,'FORBIDDEN');
         const selected=id(b.profileId);
-        ensure(await row(tx,`SELECT 1 FROM workspace_members m WHERE m.workspace_id=? AND m.user_id=? AND m.deleted_at IS NULL AND m.role='viewer' AND NOT EXISTS (SELECT 1 FROM workspace_members p WHERE p.user_id=m.user_id AND p.role='admin' AND p.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM band_members d WHERE d.user_id=m.user_id AND d.role='director' AND d.deleted_at IS NULL) AND (? IS NULL OR EXISTS (SELECT 1 FROM band_members b WHERE b.workspace_id=m.workspace_id AND b.user_id=m.user_id AND b.band_id=? AND b.deleted_at IS NULL))`,workspace,selected,inv.band_id,inv.band_id),403,'FORBIDDEN');
+        ensure(await row(tx,`SELECT 1 FROM workspace_members m WHERE m.user_id=? AND ${SELECTABLE_PROFILE_FILTER}`,selected,workspace,inv.band_id,inv.band_id),403,'FORBIDDEN');
         user=selected;
       }
       await tx.execute(statement('UPDATE invitations SET consumed_at=? WHERE token_hash=?',now(),invited));

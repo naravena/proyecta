@@ -760,7 +760,8 @@ test('workerd: church admin adds, renames, updates roles and deletes members whi
   assert.equal(updated.displayName,'Elías Principal');assert.equal(updated.role,'editor');assert.equal(updated.version,2);
   const inv2=await invite(s,a);
   const profiles2=(await s.request('/invitations/profiles','POST',undefined,{token:inv2.token})).body.profiles;
-  assert(!profiles2.some(p=>p.userId===created.body.userId));
+  assert(profiles2.some(p=>p.userId===created.body.userId && p.displayName==='Elías Principal'));
+  assert(!profiles2.some(p=>p.userId===a.userId));
   assert.equal((await s.request(`/members/${dup.body.userId}`,'DELETE',a.session)).status,200);
   assert.equal((await s.request(`/members/${created.body.userId}`,'DELETE',a.session)).status,200);
   assert.equal((await s.request(`/members/${created.body.userId}`,'DELETE',a.session)).status,404);
