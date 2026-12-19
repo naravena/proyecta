@@ -23,6 +23,7 @@ Característica: Integrantes
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd: church admin adds, renames, updates roles and deletes members while protecting owner and other churches
     # Prueba: crates/songbook-store/src/collaboration.rs :: selected_profile_commands_require_uuid_and_idempotency
     # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop: crear integrante y seleccionar perfil existente
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móvil y eliminación
     Dado un administrador autorizado de una iglesia con integrantes y grupos
     Cuando crea un integrante, modifica su nombre visible o rol y elimina un integrante no propietario
     Entonces los cambios se reflejan en la lista, grupos e invitaciones, y al eliminar se revocan sus sesiones activas sin permitir borrar al propietario ni cruzar datos de otra iglesia

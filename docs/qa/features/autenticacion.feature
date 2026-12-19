@@ -235,3 +235,12 @@ Característica: Autenticación
     Dado Proyecta Ensayo en modo dispositivo móvil o web
     Cuando el usuario abre el acceso directo para añadir un perfil de su iglesia, consulta la invitación y elige un perfil precreado
     Entonces se vincula sin pedir clave local manual, activa automáticamente el perfil vinculado y refresca el cancionero al completar la sincronización
+
+  @QA-AUT-029 @P0 @integración @automatizada
+  Escenario: QR o enlace de invitación abre directamente la aplicación móvil y consulta los perfiles de la iglesia
+    # Entorno: Generador Android (configure_android.rs) y WebView Ensayo en Chromium
+    # Prueba: crates/ci-tools/src/configure_android.rs :: test_validation_is_unsigned_and_idempotent
+    # Prueba: apps/ensayo/tests/smoke.mjs :: Perfiles de iglesia: acceso directo en Conectar y actualización de canciones
+    Dado Proyecta Ensayo Android instalado con App Links y soporte de enlaces entrantes
+    Cuando se recibe un enlace o QR de invitación de iglesia desde el sistema Android o desde el escáner interno
+    Entonces no lo rechaza como enlace LAN, abre automáticamente el panel de vinculación con la invitación precargada y consulta los perfiles disponibles de la iglesia
