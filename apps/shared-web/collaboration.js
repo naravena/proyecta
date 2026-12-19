@@ -615,25 +615,46 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         churchMembers.append(row);
         text(row, `${person.displayName} · ${person.role}${person.isOwner ? " · propietario" : ""}`);
         if (isChurchAdmin() && !person.isOwner) {
-          const roleSelect = select(row, "Rol iglesia", [
+          const nameInput = field(row, `Nombre de ${person.displayName}`);
+          nameInput.value = person.displayName;
+          nameInput.maxLength = 100;
+          const roleSelect = select(row, `Rol de ${person.displayName}`, [
             ["viewer", "Lector / miembro"],
             ["editor", "Editor"],
             ["admin", "Administrador"],
           ]);
           roleSelect.value = person.role;
-          button(row, "Guardar rol (admin)", async () => {
+          button(row, "Guardar cambios", async () => {
+            const displayName = nameInput.value.trim();
+            if (!displayName) throw new Error("Introduce un nombre válido para el integrante.");
+            const id = requireProfile();
             await send({
               action: "account",
-              id: requireProfile(),
+              id,
               operation: {
-                kind: "setMemberRole",
+                kind: "updateMember",
                 user: person.userId,
+                displayName,
                 role: roleSelect.value,
                 expectedVersion: person.version,
               },
             });
+            try { await send({ action: "bands", id }); } catch {}
             await loadRoster();
           });
+          if (person.userId !== selectedUser()) {
+            button(row, "Eliminar integrante", async () => {
+              if (!confirm(`¿Eliminar a «${person.displayName}» de la iglesia?`)) return;
+              const id = requireProfile();
+              await send({
+                action: "account",
+                id,
+                operation: { kind: "deleteMember", user: person.userId },
+              });
+              try { await send({ action: "bands", id }); } catch {}
+              await loadRoster();
+            });
+          }
         }
       }
     }

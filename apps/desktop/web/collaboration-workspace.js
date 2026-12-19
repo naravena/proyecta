@@ -846,49 +846,81 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     if (!selectedBandId && currentBand) selectedBandId = currentBand.id;
 
     if (onlyMembers) {
+      const selfMember = rosterCache?.members?.find((m) => m.userId === prof.userId);
+      const isAdmin = selfMember ? selfMember.role === "admin" : true;
       contentEl.innerHTML = `<div class="win-card">
         <div class="win-card-head"><h3>Integrantes de la iglesia · ${esc(prof.workspaceName || prof.workspaceId)}</h3><button type="button" class="btn primary" id="sh-load-roster">Cargar integrantes</button></div>
-        <label>Nombre del nuevo integrante <input class="field" id="sh-new-member" maxlength="100" /></label><button type="button" class="btn" id="sh-create-member">Crear integrante</button>
+        ${isAdmin ? `<label>Nombre del nuevo integrante <input class="field" id="sh-new-member" maxlength="100" /></label><div class="win-actions-row"><button type="button" class="btn" id="sh-create-member">Crear integrante</button></div>` : '<p class="subheading">Solo un administrador de la iglesia puede añadir, modificar o borrar integrantes.</p>'}
         <div id="sh-church-roster">${rosterCache ? "" : '<p class="subheading">Pulsa «Cargar integrantes» para consultar roles y membresías autorizadas.</p>'}</div>
       </div>`;
+      const reloadMembers = async () => {
+        rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
+        try {
+          await send({ action: "bands", id: prof.id });
+          state = await send({ action: "status" });
+        } catch { /* Preserve roster refresh if bands fail offline. */ }
+        drawRoster();
+      };
       const drawRoster = () => {
         const host = contentEl.querySelector("#sh-church-roster");
         if (!rosterCache?.members?.length) { host.innerHTML = '<p class="subheading">Sin integrantes cargados.</p>'; return; }
+        const loadedSelf = rosterCache.members.find((m) => m.userId === prof.userId);
+        const canManage = loadedSelf ? loadedSelf.role === "admin" : true;
         host.innerHTML = rosterCache.members.map((person, idx) => `<div class="win-list-row">
           <div><strong>${esc(person.displayName)}</strong><small>${esc(person.role)}${person.isOwner ? " · Propietario" : ""}</small></div>
-          ${!person.isOwner ? `<div class="win-actions-row">
-            <select class="field" data-sh-role="${idx}">
+          ${canManage && !person.isOwner ? `<div class="win-actions-row">
+            <input class="field" data-sh-name="${idx}" value="${esc(person.displayName)}" maxlength="100" aria-label="Nombre de ${esc(person.displayName)}" />
+            <select class="field" data-sh-role="${idx}" aria-label="Rol de ${esc(person.displayName)}">
               <option value="viewer" ${person.role === "viewer" ? "selected" : ""}>Lector / miembro</option>
               <option value="editor" ${person.role === "editor" ? "selected" : ""}>Editor</option>
               <option value="admin" ${person.role === "admin" ? "selected" : ""}>Administrador</option>
             </select>
-            <button type="button" class="small-btn" data-sh-save-role="${idx}">Guardar rol (admin)</button>
+            <button type="button" class="small-btn primary" data-sh-save-member="${idx}">Guardar cambios</button>
+            ${person.userId !== prof.userId ? `<button type="button" class="small-btn danger" data-sh-delete-member="${idx}">Eliminar integrante</button>` : ""}
           </div>` : ""}
         </div>`).join("");
-        host.querySelectorAll("[data-sh-save-role]").forEach((btn) => {
-          const idx = Number(btn.dataset.shSaveRole);
+        host.querySelectorAll("[data-sh-save-member]").forEach((btn) => {
+          const idx = Number(btn.dataset.shSaveMember);
           const person = rosterCache.members[idx];
           btn.onclick = runSafe(async () => {
+            const displayName = host.querySelector(`[data-sh-name="${idx}"]`).value.trim();
+            if (!displayName) throw new Error("Introduce un nombre válido para el integrante.");
             const role = host.querySelector(`[data-sh-role="${idx}"]`).value;
-            await send({ action: "account", id: prof.id, operation: { kind: "setMemberRole", user: person.userId, role, expectedVersion: person.version } });
-            rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
-            drawRoster();
+            await send({
+              action: "account",
+              id: prof.id,
+              operation: { kind: "updateMember", user: person.userId, displayName, role, expectedVersion: person.version },
+            });
+            await reloadMembers();
+            setMessage(`Integrante actualizado: ${displayName}.`);
+          });
+        });
+        host.querySelectorAll("[data-sh-delete-member]").forEach((btn) => {
+          const idx = Number(btn.dataset.shDeleteMember);
+          const person = rosterCache.members[idx];
+          btn.onclick = runSafe(async () => {
+            if (!confirm(`¿Eliminar a «${person.displayName}» de la iglesia? Se retirará de los grupos y se cerrarán sus sesiones activas.`)) return;
+            await send({ action: "account", id: prof.id, operation: { kind: "deleteMember", user: person.userId } });
+            await reloadMembers();
+            setMessage(`Integrante eliminado: ${person.displayName}.`);
           });
         });
       };
       if (rosterCache) drawRoster();
-      contentEl.querySelector('#sh-create-member').onclick = runSafe(async () => {
+      const createBtn = contentEl.querySelector('#sh-create-member');
+      if (createBtn) createBtn.onclick = runSafe(async () => {
         const name=contentEl.querySelector('#sh-new-member').value.trim();
         if(!name) throw new Error('Introduce el nombre del integrante.');
         const key=JSON.stringify(['member',prof.id,name]);if(!bandOperations.has(key))bandOperations.set(key,crypto.randomUUID());
         await send({action:'account',id:prof.id,operation:{kind:'createMember',name,operation:bandOperations.get(key)}});
         bandOperations.delete(key);
-        rosterCache=await send({action:'account',id:prof.id,operation:{kind:'members'}});drawRoster();
         contentEl.querySelector('#sh-new-member').value='';
+        await reloadMembers();
+        setMessage(`Integrante creado: ${name}.`);
       });
       contentEl.querySelector("#sh-load-roster").onclick = runSafe(async () => {
         rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
-        drawRoster();
+        renderGroupsOrMembers(true);
       });
       return;
     }

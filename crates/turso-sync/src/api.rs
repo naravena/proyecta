@@ -298,16 +298,53 @@ impl ApiClient {
         )
         .await
     }
+    pub async fn update_member(
+        &self,
+        user: Uuid,
+        display_name: Option<&str>,
+        role: Option<&str>,
+        expected_version: u64,
+    ) -> Result<Value, ApiFailure> {
+        let mut body = serde_json::Map::new();
+        body.insert(
+            "expectedVersion".into(),
+            serde_json::json!(expected_version),
+        );
+        if let Some(name) = display_name {
+            let clean = name.trim();
+            if clean.is_empty() {
+                return Err(ApiFailure::InvalidRequest);
+            }
+            body.insert("displayName".into(), serde_json::json!(clean));
+        }
+        if let Some(role) = role {
+            body.insert("role".into(), serde_json::json!(role));
+        }
+        if display_name.is_none() && role.is_none() {
+            return Err(ApiFailure::InvalidRequest);
+        }
+        self.request_method(
+            &format!("/members/{user}"),
+            Some(Value::Object(body)),
+            Some(Method::PATCH),
+            None,
+        )
+        .await
+    }
     pub async fn set_member_role(
         &self,
         user: Uuid,
         role: &str,
         expected_version: u64,
     ) -> Result<Value, ApiFailure> {
+        self.update_member(user, None, Some(role), expected_version)
+            .await
+    }
+    pub async fn delete_member(&self, user: Uuid) -> Result<Value, ApiFailure> {
         self.request_method(
             &format!("/members/{user}"),
-            Some(serde_json::json!({"role": role, "expectedVersion": expected_version})),
-            Some(Method::PATCH),
+            None,
+            Some(Method::DELETE),
             None,
         )
         .await

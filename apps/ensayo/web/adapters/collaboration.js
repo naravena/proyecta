@@ -358,6 +358,8 @@ export async function dispatch(r) {
       if(op.kind==='addBandMember') return request(p,`/bands/${op.band}/members`,{userId:op.user});
       if(op.kind==='setBandMemberRole') return request(p,`/bands/${op.band}/members/${op.user}`,{role:op.role,expectedVersion:op.expectedVersion},'PATCH');
       if(op.kind==='setMemberRole') return request(p,`/members/${op.user}`,{role:op.role,expectedVersion:op.expectedVersion},'PATCH');
+      if(op.kind==='updateMember') return request(p,`/members/${op.user}`,{...(op.displayName!==undefined?{displayName:op.displayName}:{}),...(op.role!==undefined?{role:op.role}:{}),expectedVersion:op.expectedVersion},'PATCH');
+      if(op.kind==='deleteMember') return request(p,`/members/${op.user}`,null,'DELETE');
       if(op.kind==='removeBandMember') return request(p,`/bands/${op.band}/members/${op.user}`,null,'DELETE');
       if(op.kind==='deviceLink') return request(p,'/devices/link',{});
       if(op.kind==='revoke') return request(p,`/sessions/${op.device || 'current'}`,null,'DELETE');

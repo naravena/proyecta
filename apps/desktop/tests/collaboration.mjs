@@ -47,10 +47,19 @@ let browser;
         try {
           /** @type {any[]} */ const actions=[];
           const owner='cee12d71-5fee-435d-ac73-c46035ddbec1', member='a35dff07-88ee-45a3-b7ef-02a208c1c151';
+          let memberList=[{userId:member,displayName:'John Doe',role:'viewer',version:1}];
           await page.exposeFunction('invokeShared',(/** @type {string} */ command,/** @type {any} */ {request})=>{
             if(command==='windows_vault')throw new Error('fixture');actions.push(request);
-            if(request.action==='invitationProfiles')return {profiles:[{userId:member,displayName:'John Doe'}]};
-            if(request.action==='account' && request.operation.kind==='members')return {members:[{userId:member,displayName:'John Doe',role:'viewer',version:1}],bandMembers:[]};
+            if(request.action==='invitationProfiles')return {profiles:memberList.map(m=>({userId:m.userId,displayName:m.displayName}))};
+            if(request.action==='account' && request.operation.kind==='members')return {members:memberList,bandMembers:[]};
+            if(request.action==='account' && request.operation.kind==='updateMember'){
+              memberList=memberList.map(m=>m.userId===request.operation.user?{...m,displayName:request.operation.displayName ?? m.displayName,role:request.operation.role ?? m.role,version:m.version+1}:m);
+              return {ok:true};
+            }
+            if(request.action==='account' && request.operation.kind==='deleteMember'){
+              memberList=memberList.filter(m=>m.userId!==request.operation.user);
+              return {ok:true};
+            }
             if(request.action==='account')return {ok:true};
             return {unlocked:true,profiles:[{id:owner,userId:owner,displayName:'Owner',workspaceName:'Iglesia',bands:[]}],active:{id:owner,scope:'scope',connection:'Conectado',pending:[]}};
           });
@@ -63,14 +72,25 @@ let browser;
           await page.getByRole('button',{name:'Crear integrante'}).click();
           await page.getByText('John Doe',{exact:true}).waitFor();
           assert(actions.some(a=>a.operation?.kind==='createMember' && a.operation.name==='John Doe'));
+          await page.getByLabel('Nombre de John Doe',{exact:true}).fill('John Editado');
+          await page.getByLabel('Rol de John Doe',{exact:true}).selectOption('editor');
+          await page.getByRole('button',{name:'Guardar cambios'}).click();
+          await page.getByText('John Editado',{exact:true}).waitFor();
+          assert(actions.some(a=>a.operation?.kind==='updateMember' && a.operation.user===member && a.operation.displayName==='John Editado' && a.operation.role==='editor'));
           await page.getByRole('button',{name:'Mi perfil e iglesia'}).click();
           const more=page.getByText('Vincular otro código o iglesia');if(await more.count())await more.click();
           await page.getByLabel('Código o enlace de invitación').fill('a'.repeat(64));
           await page.getByRole('button',{name:'Consultar perfiles de la iglesia'}).click();
           await page.getByLabel('Perfil existente').selectOption(member);
-          assert.equal(await page.getByLabel('Nombre visible',{exact:true}).inputValue(),'John Doe');
+          assert.equal(await page.getByLabel('Nombre visible',{exact:true}).inputValue(),'John Editado');
           await page.getByRole('button',{name:'Vincular dispositivo'}).click();
           assert(actions.some(a=>a.action==='link' && a.profileId===member));
+          await page.getByRole('button',{name:'Integrantes'}).click();
+          await page.getByRole('button',{name:'Cargar integrantes'}).click();
+          page.once('dialog',d=>d.accept());
+          await page.getByRole('button',{name:'Eliminar integrante'}).click();
+          assert(actions.some(a=>a.operation?.kind==='deleteMember' && a.operation.user===member));
+          await page.getByText('Sin integrantes cargados.').waitFor();
         } finally {await page.close();}
       },
     },

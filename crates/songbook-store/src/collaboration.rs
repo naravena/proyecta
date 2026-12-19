@@ -724,6 +724,20 @@ pub enum AccountCommand {
         #[serde(rename = "expectedVersion")]
         expected_version: u64,
     },
+    UpdateMember {
+        #[serde(deserialize_with = "parse_required_uuid")]
+        user: Uuid,
+        #[serde(default, rename = "displayName")]
+        display_name: Option<String>,
+        #[serde(default)]
+        role: Option<String>,
+        #[serde(rename = "expectedVersion")]
+        expected_version: u64,
+    },
+    DeleteMember {
+        #[serde(deserialize_with = "parse_required_uuid")]
+        user: Uuid,
+    },
     RemoveBandMember {
         #[serde(deserialize_with = "parse_required_uuid")]
         band: Uuid,
@@ -793,6 +807,22 @@ pub async fn dispatch(
                     role,
                     expected_version,
                 } => client.set_member_role(user, &role, expected_version).await,
+                AccountCommand::UpdateMember {
+                    user,
+                    display_name,
+                    role,
+                    expected_version,
+                } => {
+                    client
+                        .update_member(
+                            user,
+                            display_name.as_deref(),
+                            role.as_deref(),
+                            expected_version,
+                        )
+                        .await
+                }
+                AccountCommand::DeleteMember { user } => client.delete_member(user).await,
                 AccountCommand::RemoveBandMember { band, user } => {
                     client.remove_band_member(band, user).await
                 }
@@ -1249,6 +1279,15 @@ mod tests {
         )
         .is_err());
         assert!(serde_json::from_value::<AccountCommand>(serde_json::json!({"kind":"createMember","name":"John","operation":"a35dff07-88ee-45a3-b7ef-02a208c1c151"})).is_ok());
+        assert!(serde_json::from_value::<AccountCommand>(serde_json::json!({"kind":"updateMember","user":"a35dff07-88ee-45a3-b7ef-02a208c1c151","displayName":"John Editado","role":"editor","expectedVersion":1})).is_ok());
+        assert!(serde_json::from_value::<AccountCommand>(
+            serde_json::json!({"kind":"deleteMember","user":"a35dff07-88ee-45a3-b7ef-02a208c1c151"})
+        )
+        .is_ok());
+        assert!(serde_json::from_value::<AccountCommand>(
+            serde_json::json!({"kind":"deleteMember","user":"not-a-uuid"})
+        )
+        .is_err());
     }
     use super::*;
     #[test]
