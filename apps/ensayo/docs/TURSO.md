@@ -1,5 +1,7 @@
 # Conexión directa con Turso
 
+> Compatibilidad heredada Android; no aplica a perfiles compartidos por API HTTPS ni a PWA. El alcance descrito abajo es el de Android 0.2.
+
 ## Estado implementado en Android 0.2
 
 - Conexión HTTPS nativa desde Rust al proveedor libSQL de Turso, con verificación de certificados mediante raíces WebPKI compatibles con Android.

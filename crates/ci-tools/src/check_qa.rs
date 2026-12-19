@@ -23,6 +23,7 @@ fn html_escape(input: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#x27;"),
+            '|' => out.push_str("&#124;"),
             _ => out.push(ch),
         }
     }
@@ -124,6 +125,87 @@ pub fn inventory(root: &Path) -> Result<BTreeSet<(String, String)>, String> {
     Ok(implemented)
 }
 
+fn parse_requirements(
+    domain: &str,
+    content: &str,
+) -> Result<BTreeMap<String, Vec<String>>, String> {
+    static REQ_ROW: OnceLock<Regex> = OnceLock::new();
+    let row = REQ_ROW.get_or_init(|| {
+        Regex::new(r"^\| (REQ-([A-Z]+)-[0-9]{3}) \| (confirmado|observado|propuesto|pendiente) \| ([^|]+) \| (—|QA-[A-Z]+-[0-9]{3}(?:, QA-[A-Z]+-[0-9]{3})*) \|$").unwrap()
+    });
+    let heading = format!("# SPEC-{domain} — ");
+    if !content.lines().next().is_some_and(|line| {
+        line.strip_prefix(&heading)
+            .is_some_and(|title| !title.trim().is_empty())
+    }) {
+        return Err(format!("SPEC-{domain}: encabezado inválido"));
+    }
+
+    let mut requirements = BTreeMap::new();
+    for line in content.lines().map(str::trim) {
+        if !line
+            .strip_prefix('|')
+            .is_some_and(|cell| cell.trim_start().starts_with("REQ"))
+        {
+            continue;
+        }
+        let Some(cap) = row.captures(line) else {
+            return Err(format!("SPEC-{domain}: fila de requisito inválida: {line}"));
+        };
+        let id = &cap[1];
+        if &cap[2] != domain || cap[4].trim().is_empty() {
+            return Err(format!("{id}: dominio o comportamiento inválido"));
+        }
+        let refs: Vec<_> = cap[5]
+            .split(", ")
+            .filter(|&id| id != "—")
+            .map(str::to_string)
+            .collect();
+        if refs.iter().collect::<BTreeSet<_>>().len() != refs.len() {
+            return Err(format!("{id}: escenario duplicado"));
+        }
+        if requirements.insert(id.to_string(), refs).is_some() {
+            return Err(format!("ID de requisito duplicado: {id}"));
+        }
+    }
+    if requirements.is_empty() {
+        return Err(format!("SPEC-{domain}: no hay requisitos"));
+    }
+    Ok(requirements)
+}
+
+fn scenario_requirements<'a>(
+    id: &str,
+    exemption: Option<&str>,
+    links: &'a BTreeMap<String, Vec<String>>,
+) -> Result<&'a [String], String> {
+    match (links.get(id), exemption) {
+        (Some(requirements), None) => Ok(requirements),
+        (None, Some(reason)) if !reason.trim().is_empty() => Ok(&[]),
+        (None, _) => Err(format!(
+            "{id}: escenario sin requisito ni motivo documentado"
+        )),
+        (Some(_), Some(_)) => Err(format!(
+            "{id}: tiene requisito y también declara «Sin requisito»"
+        )),
+    }
+}
+
+fn validate_scenario_references(
+    links: &BTreeMap<String, Vec<String>>,
+    scenarios: &BTreeSet<String>,
+) -> Result<(), String> {
+    for (id, requirements) in links {
+        if !scenarios.contains(id) {
+            return Err(format!(
+                "{}: escenario inexistente: {id}",
+                requirements.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Validate all Gherkin features + technical inventory and build `TRACEABILITY.md` content.
 pub fn matrix(root: &Path) -> Result<(String, String), String> {
     static HEADER_RE: OnceLock<Regex> = OnceLock::new();
@@ -150,6 +232,38 @@ pub fn matrix(root: &Path) -> Result<(String, String), String> {
     let then_re = THEN_RE.get_or_init(|| Regex::new(r"(?m)^    Entonces ").unwrap());
     let tech_row_re = TECH_ROW_RE
         .get_or_init(|| Regex::new(r"(?m)^\| (QA-TEC-\d{3}) \| [^|]+ \| `([^`]+)` \|").unwrap());
+
+    let mut files = Vec::new();
+    collect_glob(root, "docs/specs/*.md", &mut files)?;
+    files.sort();
+    let mut requirements = BTreeMap::new();
+    let mut links: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut spec_count = 0;
+    for file in files {
+        let stem = file
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .ok_or("nombre de especificación inválido")?;
+        if matches!(stem, "README" | "TEMPLATE") {
+            continue;
+        }
+        spec_count += 1;
+        for (id, refs) in parse_requirements(&stem.to_ascii_uppercase(), &read_normalized(&file)?)?
+        {
+            for scenario in &refs {
+                links.entry(scenario.clone()).or_default().push(id.clone());
+            }
+            if requirements
+                .insert(id.clone(), (stem.to_string(), refs))
+                .is_some()
+            {
+                return Err(format!("ID de requisito duplicado: {id}"));
+            }
+        }
+    }
+    if requirements.is_empty() {
+        return Err("No hay especificaciones con requisitos".to_string());
+    }
 
     let qa = root.join("docs/qa");
     let implemented = inventory(root)?;
@@ -179,6 +293,8 @@ pub fn matrix(root: &Path) -> Result<(String, String), String> {
     feature_files.sort();
 
     let mut rows = Vec::new();
+    let mut scenario_files = BTreeMap::new();
+    let mut unlinked = Vec::new();
     for path in feature_files {
         let file_name = path
             .file_name()
@@ -217,7 +333,8 @@ pub fn matrix(root: &Path) -> Result<(String, String), String> {
             let has_steps =
                 given_re.is_match(block) && when_re.is_match(block) && then_re.is_match(block);
             let status_key = STATUSES.iter().copied().find(|&s| s == status);
-            if !env_re.is_match(block) || status_key.is_none() || !has_steps {
+            let environments: Vec<_> = env_re.captures_iter(block).collect();
+            if environments.len() != 1 || status_key.is_none() || !has_steps {
                 return Err(format!("{id}: faltan pasos, estado o entorno"));
             }
             if keyword == "Esquema del escenario" && !block.contains("    Ejemplos:\n") {
@@ -227,7 +344,31 @@ pub fn matrix(root: &Path) -> Result<(String, String), String> {
                 return Err(format!("{id}: falta la prueba implementada"));
             }
 
+            let mut exemptions = block
+                .lines()
+                .filter_map(|line| line.strip_prefix("    # Sin requisito:"));
+            let exemption = exemptions.next().map(str::trim);
+            if exemptions.next().is_some() {
+                return Err(format!("{id}: motivo «Sin requisito» duplicado"));
+            }
+            let scenario_reqs = scenario_requirements(id, exemption, &links)?;
+            if let Some(reason) = exemption {
+                unlinked.push(format!("- {id}: {}", html_escape(reason)));
+            }
+            let requirement_column = scenario_reqs
+                .iter()
+                .map(|req| format!("[{req}](../specs/{}.md)", requirements[req].0))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut environment = html_escape(&environments[0][1]);
+            if let Some(test_env) = block
+                .lines()
+                .find_map(|line| line.strip_prefix("    # Entorno de prueba: "))
+            {
+                environment.push_str(&format!("<br>Prueba: {}", html_escape(test_env)));
+            }
             register(id, &refs)?;
+            scenario_files.insert(id.to_string(), file_name.to_string());
             *scenarios.get_mut(status_key.unwrap()).unwrap() += 1;
 
             let cases: Vec<String> = refs
@@ -243,12 +384,14 @@ pub fn matrix(root: &Path) -> Result<(String, String), String> {
                 cases.join("<br>")
             };
             rows.push(format!(
-                "| {id} | [{}](features/{file_name}) | {priority} | {} | {cases_col} | {status} |",
+                "| {id} | [{}](features/{file_name}) | {priority} | {} | {cases_col} | {status} | {environment} | {requirement_column} |",
                 html_escape(title),
                 level.replace('_', " ")
             ));
         }
     }
+
+    validate_scenario_references(&links, &scenario_files.keys().cloned().collect())?;
 
     let technical_content = read_normalized(&qa.join("TECHNICAL.md"))?;
     for cap in tech_row_re.captures_iter(&technical_content) {
@@ -270,19 +413,67 @@ pub fn matrix(root: &Path) -> Result<(String, String), String> {
         .collect::<Vec<_>>()
         .join(", ");
 
+    let gaps: Vec<_> = requirements
+        .iter()
+        .filter(|(_, (_, refs))| refs.is_empty())
+        .map(|(id, _)| id.as_str())
+        .collect();
+    let linked_count = total - unlinked.len();
     let mut lines = vec![
         "# Matriz de trazabilidad QA".to_string(),
         String::new(),
-        "Generada desde [el catálogo Gherkin](features/) por el verificador de QA.".to_string(),
+        "Generada desde [las especificaciones](../specs/) y [el catálogo Gherkin](features/) por el verificador de QA.".to_string(),
+        "La cobertura declarada no constituye un resultado de ejecución.".to_string(),
         "Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.".to_string(),
         "Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).".to_string(),
         String::new(),
         format!("**Escenarios funcionales ({total}):** {summary}."),
         String::new(),
-        "| ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |".to_string(),
-        "| --- | --- | --- | --- | --- | --- |".to_string(),
+        format!("**SDD:** {spec_count} especificaciones, {} requisitos, {linked_count} escenarios vinculados, {} sin requisito y {} requisitos sin escenario.", requirements.len(), unlinked.len(), gaps.len()),
+        String::new(),
+        "## Escenarios → requisitos".to_string(),
+        String::new(),
+        "| ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura | Entorno | Requisitos |".to_string(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- |".to_string(),
     ];
     lines.extend(rows);
+    lines.extend([
+        String::new(),
+        "## Requisitos → escenarios".to_string(),
+        String::new(),
+        "| Requisito | Escenarios |".to_string(),
+        "| --- | --- |".to_string(),
+    ]);
+    for (id, (stem, refs)) in &requirements {
+        let scenarios = if refs.is_empty() {
+            "Sin escenario".to_string()
+        } else {
+            refs.iter()
+                .map(|qa| format!("[{qa}](features/{})", scenario_files[qa]))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        lines.push(format!("| [{id}](../specs/{stem}.md) | {scenarios} |"));
+    }
+    lines.extend([
+        String::new(),
+        format!(
+            "**Sin escenario:** {}.",
+            if gaps.is_empty() {
+                "ninguno".to_string()
+            } else {
+                gaps.join(", ")
+            }
+        ),
+        String::new(),
+        "### Escenarios sin requisito y motivo".to_string(),
+        String::new(),
+    ]);
+    if unlinked.is_empty() {
+        lines.push("Ninguno.".to_string());
+    } else {
+        lines.extend(unlinked);
+    }
     lines.push(String::new());
 
     Ok((lines.join("\n"), summary))
@@ -313,4 +504,53 @@ pub fn cli(args: &[String]) -> Result<(), String> {
 
     println!("{summary}");
     Ok(())
+}
+
+#[cfg(test)]
+mod sdd_tests {
+    use super::*;
+
+    #[test]
+    fn sdd_parses_multiple_scenarios_and_explicit_gap() {
+        let requirements = parse_requirements(
+            "ID",
+            "# SPEC-ID — Identity\n\n| REQ-ID-001 | confirmado | Rule | QA-AUT-001, QA-AUT-002 |\n| REQ-ID-002 | observado | Gap | — |",
+        )
+        .unwrap();
+        assert_eq!(requirements["REQ-ID-001"], ["QA-AUT-001", "QA-AUT-002"]);
+        assert!(requirements["REQ-ID-002"].is_empty());
+    }
+
+    #[test]
+    fn sdd_rejects_duplicate_wrong_domain_and_malformed_rows() {
+        let valid = "| REQ-ID-001 | observado | Rule | QA-AUT-001 |";
+        let invalid = [
+            format!("{valid}\n{valid}"),
+            valid.replace("REQ-ID", "REQ-OTHER"),
+            valid.replace("observado", "implementado"),
+            valid.replace("QA-AUT-001", "QA-AUT-001, QA-AUT-001"),
+            valid.replace("QA-AUT-001", "QA-AUT-01"),
+            valid.replace("QA-AUT-001", ""),
+        ];
+        for rows in invalid {
+            assert!(
+                parse_requirements("ID", &format!("# SPEC-ID — Identity\n{rows}")).is_err(),
+                "{rows}"
+            );
+        }
+    }
+
+    #[test]
+    fn sdd_rejects_unknown_scenarios_and_contradictory_exemptions() {
+        let scenario = "QA-AUT-001";
+        let links = BTreeMap::from([(scenario.to_string(), vec!["REQ-ID-001".to_string()])]);
+        assert!(scenario_requirements(scenario, Some("technical"), &links).is_err());
+        assert!(scenario_requirements(scenario, None, &links).is_ok());
+        assert!(scenario_requirements("QA-AUT-002", None, &links).is_err());
+        assert!(scenario_requirements("QA-AUT-002", Some("technical"), &links).is_ok());
+        assert!(validate_scenario_references(&links, &BTreeSet::new()).is_err());
+        assert!(
+            validate_scenario_references(&links, &BTreeSet::from([scenario.to_string()])).is_ok()
+        );
+    }
 }

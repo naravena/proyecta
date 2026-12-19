@@ -43,7 +43,8 @@ Característica: Escenario
 
   @QA-ESC-006 @P0 @aceptación @parcial
   Escenario: LAN en un segundo dispositivo sin Internet
-    # Entorno: Windows y segundo dispositivo físico
+    # Entorno: Windows y segundo dispositivo físico (aceptación pendiente)
+    # Entorno de prueba: componente Rust Desktop; valida filtrado del payload LAN
     # Prueba: apps/desktop/src-tauri/src/lan.rs :: remote_state_does_not_contain_stage_notes_or_stage_only_alerts
     Dado un Desktop y otro dispositivo conectados a una LAN aislada
     Cuando se enlazan mando y escenario, se proyecta y se envía un aviso privado

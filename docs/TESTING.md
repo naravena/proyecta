@@ -2,7 +2,7 @@
 
 Se conservan Cargo, Bun Test, Playwright, Page Objects, fixtures, bridges y JUnit. Según CTAL-TAE, se prueba cada riesgo en el nivel mínimo que lo detecta y se valida también la propia automatización. Las relaciones metamórficas (CT-AI) comparan ejecuciones relacionadas con un oráculo explícito; la paridad entre adaptadores no sustituye los valores esperados de dominio. No hay un LLM en el veredicto.
 
-El [catálogo Gherkin](qa/features/), su [matriz de trazabilidad](qa/TRACEABILITY.md) y el [inventario técnico](qa/TECHNICAL.md) documentan el alcance real. `cargo run -p proyecta-ci-tools --locked -- check-qa` verifica IDs, referencias e inventario; no ejecuta Gherkin.
+El [catálogo Gherkin](qa/features/), su [matriz de trazabilidad](qa/TRACEABILITY.md) y el [inventario técnico](qa/TECHNICAL.md) documentan el alcance real. `cargo run -p proyecta-ci-tools --locked -- check-qa` verifica IDs, referencias, inventario y los enlaces con [las especificaciones](specs/README.md); no ejecuta Gherkin.
 
 ## Ejecución local
 

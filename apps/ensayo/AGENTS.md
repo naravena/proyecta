@@ -1,5 +1,9 @@
 # Proyecta Ensayo
 
+## SDD
+
+- Sigue el flujo y la definición de terminado del [AGENTS.md raíz](../../AGENTS.md). Consulta [la ficha de dominio](../../docs/specs/README.md) y distingue intención confirmada, comportamiento observado y aceptación de cada adaptador.
+
 ## Arquitectura
 
 - Aplicación Android complementaria de Proyecta, construida con Tauri 2 y Rust.
@@ -13,10 +17,10 @@
 
 - No guardar en Git proyectos Android generados, compilaciones, credenciales ni claves de firma.
 - No incluir credenciales dentro de la APK.
-- Para acceder directamente a Turso, el usuario introduce un JWT exclusivo de esa base de datos. Este modelo está destinado a un equipo de confianza.
+- Los perfiles compartidos usan API HTTPS. Turso directo es compatibilidad Android heredada, con credencial exclusiva y fuera del flujo multi-tenant.
 - Guardar el token en el almacenamiento privado de la aplicación. Excluirlo de exportaciones, estados de conexión y registros.
 - Conservar los datos existentes al actualizar la aplicación o modificar la interfaz.
-- Las canciones se sincronizan mediante una cola de cambios sin conexión y resolución explícita de conflictos. Los repertorios siguen siendo locales y el historial está pendiente.
+- Las canciones se sincronizan mediante una cola de cambios sin conexión y resolución explícita de conflictos. Los repertorios locales son distintos de borradores y publicaciones de banda. El historial local y las interpretaciones confirmadas son flujos distintos.
 - No afirmar que una función está implementada hasta que su comportamiento exista y se haya comprobado.
 
 ## Validación y compilación
@@ -31,19 +35,6 @@
 - La APK se genera mediante GitHub Actions. Dejar su generación al usuario, salvo petición expresa.
 - Mantener separadas las firmas de pruebas y producción. La caché de GitHub Actions es temporal y no sustituye una copia duradera de la clave.
 
-## Rediseño de la interfaz
+## Interfaz compartida
 
-- Utilizar las exportaciones acordadas del diseño de Proyecta Ensayo como referencia visual.
-- Seguir Google Material Design 3 y los patrones de interacción de Android.
-- Registrar las fases, su alcance y el progreso en `docs/REDISENO.md`.
-- Reutilizar componentes y tokens de diseño para colores, tipografía, espaciado, controles y diálogos.
-- Implementar la adaptación a teléfonos y tablets y los temas claro y oscuro junto con cada pantalla.
-- Contemplar las barras del sistema, el teclado, la orientación horizontal, el texto ampliado y las áreas táctiles.
-- Priorizar la legibilidad durante el ensayo y conservar la alineación entre acordes y letra.
-- Distinguir la transposición temporal del lector, el tono guardado por aparición en un repertorio y la edición de la tonalidad original.
-- Mantener el funcionamiento sin conexión y la sincronización existentes.
-- Identificar las funciones nuevas que requiera el diseño y diferenciarlas de los cambios visuales.
-- No mostrar acciones sin implementar como si funcionaran.
-- Limitar los cambios a la fase actual y evitar refactorizaciones ajenas a su alcance.
-- No añadir dependencias sin una necesidad concreta.
-- Informar brevemente de los cambios, las comprobaciones realizadas y las limitaciones pendientes.
+- Android y PWA consumen `web` con adaptadores distintos. Mantén temas, adaptación, accesibilidad y alineación de acordes; comprueba el consumidor afectado. El [rediseño anterior](docs/REDISENO.md) es histórico.

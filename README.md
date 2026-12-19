@@ -49,7 +49,7 @@ La disponibilidad de versiones publicadas depende de su validación y distribuci
 
 ## Estado y desarrollo
 
-Las funciones implementadas no implican aceptación de todos los dispositivos ni despliegue en producción. Siguen pendientes, entre otras, la aceptación física de LAN y de Safari en iPhone/iPad, y la validación de la PWA con HTTPS y API reales. Consulta el [estado de integración](docs/STATUS.md) y los [criterios de prueba](docs/TESTING.md).
+Las funciones implementadas no implican aceptación de todos los dispositivos ni despliegue en producción. Siguen pendientes, entre otras, la aceptación física de LAN y de Safari en iPhone/iPad, y la validación de la PWA con HTTPS y API reales. Consulta el [estado vigente](STATUS.md) y los [criterios de prueba](docs/TESTING.md).
 
 Para desarrollar, instala Bun 1.4.5 y las herramientas nativas correspondientes, ejecuta `bun install --frozen-lockfile` y después:
 

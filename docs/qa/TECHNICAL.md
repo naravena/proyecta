@@ -38,3 +38,6 @@ Comprobaciones automatizadas de infraestructura, contratos y adaptadores que no 
 | QA-TEC-032 | Redacción de URLs, tokens y secretos en logs ADB | `crates/android-scripts/src/adb.rs :: redacts_urls_hex_and_secrets` | componente · verificación de tooling ADB |
 | QA-TEC-033 | Análisis de nodos UIAutomator y entidades XML | `crates/android-scripts/src/xml.rs :: parses_uiautomator_nodes_and_entities` | componente · verificación de tooling ADB |
 | QA-TEC-034 | Validación estricta de XML para AndroidManifest | `crates/android-scripts/src/xml.rs :: validates_well_formed_and_rejects_broken_manifest` | componente · verificación de tooling ADB |
+| QA-TEC-035 | Interpretar vínculos de aceptación y huecos SDD | `crates/ci-tools/src/check_qa.rs :: sdd_parses_multiple_scenarios_and_explicit_gap` | componente · Rust local |
+| QA-TEC-036 | Rechazar requisitos duplicados, inválidos o de otro dominio | `crates/ci-tools/src/check_qa.rs :: sdd_rejects_duplicate_wrong_domain_and_malformed_rows` | componente · Rust local |
+| QA-TEC-037 | Rechazar escenarios inexistentes y excepciones inconsistentes | `crates/ci-tools/src/check_qa.rs :: sdd_rejects_unknown_scenarios_and_contradictory_exemptions` | componente · Rust local |

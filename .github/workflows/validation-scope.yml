@@ -42,7 +42,8 @@ jobs:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p proyecta-ci-tools --locked
-      - if: inputs.check_catalog
+      - name: Validate SDD and QA traceability
+        if: inputs.check_catalog
         run: cargo run -p proyecta-ci-tools --locked -- check-qa
       - id: scope
         run: cargo run -p proyecta-ci-tools --locked -- scope

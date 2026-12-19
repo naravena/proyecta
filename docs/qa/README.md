@@ -9,7 +9,17 @@ Una ficha describe el comportamiento comprobable de un caso existente o un contr
 - **Entorno:** cada ficha distingue bancos simulados, componentes y servicios locales reales, WebView2 interactivo o hardware físico. «Automatizada» incluye Desktop interactivo y no implica que corra en CI ni que equivalga a instalar un candidato.
 - **Trazabilidad:** conservar IDs cuando cambie el nombre de una prueba o el enunciado. Añadir referencias exactas como `# Prueba: ruta :: nombre`. No reaprovechar IDs eliminados. CI comprueba las declaraciones Rust, Bun y suites Playwright del repositorio y que la matriz no esté desactualizada.
 
-Desde la raíz, tras modificar fichas o nombres de pruebas:
+El vínculo se declara una vez en la [especificación](../specs/README.md).
+El verificador construye ambas direcciones y comprueba IDs, escenarios y pruebas.
+Un escenario sin requisito debe incluir `# Sin requisito: motivo` (por ejemplo,
+soporte técnico histórico); no se admite junto a un vínculo. Los huecos con
+`—` quedan en la matriz sin bloquear CI. El inventario `QA-TEC` no es Gherkin.
+
+En fichas parciales, `# Entorno:` describe la aceptación objetivo y
+`# Entorno de prueba:` identifica lo que ejecuta la referencia automática.
+La matriz no comunica veredictos de ejecución; registra evidencias aparte.
+
+Desde la raíz, tras modificar especificaciones, fichas o nombres de pruebas:
 
 ```text
 cargo run -p proyecta-ci-tools --locked -- check-qa --write

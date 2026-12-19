@@ -1,5 +1,7 @@
 # Rediseño de Proyecta Ensayo
 
+> Registro histórico del rediseño, no instrucciones activas ni alcance vigente. Consulta [STATUS.md raíz](../../../STATUS.md).
+
 ## Alcance y punto de partida
 
 Fase 0 revisada el 2026-12-08 sobre `2e7e6b6`: **solo documentación**.

@@ -1,5 +1,7 @@
 # Mapa de repositorio
 
+> Mapa vigente: Desktop en `apps/desktop`; Android y PWA comparten `apps/ensayo/web` con adaptadores Tauri/Web; la API comparte código entre runtime de pruebas y Supabase Edge. `apps/shared-web/collaboration.js` es fuente de sus copias Desktop y Ensayo (generador `tools/sync-client-assets.mjs`). Migraciones en `database/migrations` (0001–0007). Los registros por fase siguientes son históricos; consulta [STATUS.md raíz](../STATUS.md) para continuidad.
+
 D7: staging y firma Android establecidos; D5–D6 con aceptación física parcial. Producción sin activar. Ver STATUS y el bloque D7.
 
 

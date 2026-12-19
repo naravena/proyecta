@@ -236,9 +236,10 @@ Característica: Autenticación
     Cuando el usuario abre el acceso directo para añadir un perfil de su iglesia, consulta la invitación y elige un perfil precreado
     Entonces se vincula sin pedir clave local manual, activa automáticamente el perfil vinculado y refresca el cancionero al completar la sincronización
 
-  @QA-AUT-029 @P0 @integración @automatizada
+  @QA-AUT-029 @P0 @aceptación @parcial
   Escenario: QR o enlace de invitación abre directamente la aplicación móvil y consulta los perfiles de la iglesia
-    # Entorno: Generador Android (configure_android.rs) y WebView Ensayo en Chromium
+    # Entorno: Android con APK y asociación HTTPS verificadas (aceptación pendiente)
+    # Entorno de prueba: configuración Android generada y UI Ensayo en Chromium con transporte simulado
     # Prueba: crates/ci-tools/src/configure_android.rs :: test_validation_is_unsigned_and_idempotent
     # Prueba: apps/ensayo/tests/smoke.mjs :: Perfiles de iglesia: acceso directo en Conectar y actualización de canciones
     Dado Proyecta Ensayo Android instalado con App Links y soporte de enlaces entrantes

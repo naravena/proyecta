@@ -1,6 +1,6 @@
 # Estado de integración
 
-Estado actual H6: F0–F6 validadas; F7 preparación técnica y regresión automatizada verificadas; aceptación externa pendiente. Sin producción validada. Aceptación física, firma original y staging real pendientes. Evidencia y siguiente acción en los registros H6 al final.
+> Archivo histórico de integración. La continuidad vigente está en [STATUS.md raíz](../STATUS.md). Los estados de fase y sus pendientes se leen en la fecha del registro; no sustituyen evidencia posterior.
 
 
 ## Estabilización Desktop (fase 1 integrada)

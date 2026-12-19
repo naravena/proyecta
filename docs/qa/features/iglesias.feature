@@ -29,7 +29,8 @@ Característica: Iglesias
 
   @QA-IGL-004 @P0 @aceptación @parcial
   Escenario: Aceptación cruzada entre Desktop, Android y PWA
-    # Entorno: Windows, Android y navegador reales
+    # Entorno: Windows, Android y navegador reales en staging autorizado (aceptación pendiente)
+    # Entorno de prueba: workerd y libSQL locales; verifica aislamiento de la API
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd multi-tenant: authorized additional churches, multi-church user with independent roles, and strict cross-tenant isolation
     Dado tres clientes y dos iglesias sintéticas en staging autorizado
     Cuando se crean grupo e invitación, se sincroniza un repertorio y se revisa el alcance tras reconectar

@@ -19,6 +19,7 @@ Característica: Portal web de Proyecta
 
   @QA-WEB-103 @P0 @integracion @automatizada
   Escenario: Actualizar contenido al consultar el commit integrado
+    # Sin requisito: Integración técnica del snapshot con Git; no impone una política de actualización de producto.
     # Entorno: Bun; dos revisiones GitHub sintéticas
     # Prueba: apps/website/tests/website.test.ts :: Consulta Markdown y Gherkin del commit integrado sin incluirlos en el área pública
     Dada una fuente GitHub con documentación, catálogo y releases
@@ -35,6 +36,7 @@ Característica: Portal web de Proyecta
 
   @QA-WEB-105 @P1 @integracion @automatizada
   Escenario: Generar un snapshot compacto al terminar CI
+    # Sin requisito: Soporte técnico de CI, sin criterio funcional independiente.
     # Entorno: Bun; metadatos Actions y JUnit sintéticos
     # Prueba: apps/website/tests/website.test.ts :: Genera snapshot compacto atribuible sin duplicar diagnósticos
     Dada una ejecución CI terminada con commit, entorno y artefactos

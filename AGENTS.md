@@ -30,15 +30,32 @@ Entrega cambios funcionales, mantenibles y verificados con el mínimo trabajo ne
 - CI selectiva y tags independientes por producto.
 - Integrar código no equivale a desplegar producción.
 
-## Calidad
+## Flujo y definición de terminado
 
-- Sigue [TESTING.md](docs/TESTING.md).
-- Verifica cada riesgo en el nivel de prueba más bajo que permita detectarlo. Reutiliza cobertura y ejecuta las validaciones pertinentes.
-- Añade pruebas para funcionalidades y defectos cuando corresponda.
-- Actualiza el [catálogo Gherkin y su trazabilidad](docs/qa/README.md) cuando cambie el comportamiento o la cobertura. Conserva los IDs existentes.
-- Usa datos sintéticos, entornos aislados y veredictos deterministas.
-- Separa validación, regresión y empaquetado. Conserva los controles obligatorios de integración y distribución.
-- No ocultes fallos ni debilites aserciones. Distingue simulación, integración y aceptación física.
+La [especificación](docs/specs/README.md) y las decisiones ratificadas definen
+intención; el contrato versionado define interfaces; código y pruebas muestran
+lo implementado y verificable. Gherkin define aceptación; la matriz generada
+declara cobertura, no resultados. Registra discrepancias sin asumir decisiones.
+
+1. Identifica la necesidad, el impacto y los riesgos.
+2. Consulta la especificación del dominio.
+3. Crea o actualiza requisitos antes de cambiar comportamiento.
+4. Define o actualiza criterios Gherkin, conservando IDs.
+5. Escribe una prueba que detecte el cambio cuando sea viable.
+6. Implementa la solución mínima.
+7. Ejecuta validación y regresión selectiva según [TESTING.md](docs/TESTING.md).
+8. Actualiza contratos y [trazabilidad](docs/qa/README.md) afectados.
+9. Comprueba los criterios de aceptación; distingue simulación, integración y aceptación física.
+10. Registra resultados, limitaciones y siguiente acción en [STATUS.md raíz](STATUS.md).
+
+Aplica el flujo proporcionalmente: cambios visuales menores, verificación
+específica; refactor sin cambio funcional, regresión pertinente; defectos,
+reproducción y prueba de regresión; funcionalidades nuevas, SDD + BDD + TDD
+cuando corresponda; cambios transversales o P0, análisis de impacto completo.
+No añadas documentación ceremonial. Usa datos sintéticos, entornos aislados y
+veredictos deterministas. Conserva los controles de distribución por separado.
+Terminado significa criterios comprobados, documentación afectada coherente y
+evidencia reproducible; si un criterio obligatorio sigue abierto, no declares cierre.
 
 ## Seguridad e integridad
 
@@ -51,4 +68,4 @@ Entrega cambios funcionales, mantenibles y verificados con el mínimo trabajo ne
 
 ## Continuidad
 
-Registra de forma concisa los cambios relevantes, pruebas, limitaciones y siguiente acción. Mantén actualizada únicamente la documentación afectada. Utiliza STATUS.md para facilitar la continuidad entre agentes.
+Registra de forma concisa los cambios relevantes, pruebas, limitaciones y siguiente acción. Mantén actualizada únicamente la documentación afectada. Usa [STATUS.md raíz](STATUS.md) como referencia vigente; el [estado bajo docs](docs/STATUS.md) es histórico.
