@@ -7,7 +7,7 @@ import { notify, showActivity, applyTheme, showDialog, closeDialog, confirmDelet
 import { installNativeBehavior, installIncomingLanLink, setKeepScreenOn, setViewerFullscreen, haptic } from './native.js';
 import { installMotion } from './motion.js';
 import { navigate, openReader, goBack, installNavigation, scrollContainer, resetScroll } from './navigation.js';
-import { syncCloud as synchronize, connectCloud, disconnectCloud, downloadSongs, connectLanLink, scanAndConnectQr, cancelQrAndRestore, downloadFromActiveSession, disconnectLanSession, refreshRemoteState, sendRemoteCommand, refreshViewerState, reviewConflict, chooseConflict, resolveConflict, updateConnectionUI, refreshSharedStatus } from './connections.js';
+import { syncCloud as synchronize, connectCloud, disconnectCloud, downloadSongs, connectLanLink, routeIncomingUrl, isChurchInviteLink, scanAndConnectQr, cancelQrAndRestore, downloadFromActiveSession, disconnectLanSession, refreshRemoteState, sendRemoteCommand, refreshViewerState, reviewConflict, chooseConflict, resolveConflict, updateConnectionUI, refreshSharedStatus } from './connections.js';
 import { screenMarkup } from './screens.js';
 import { setlistEditorMarkup, addToSetlistMarkup, newOccurrence, moveOccurrence } from './setlists.js';
 import { readerMarkup } from './reader.js';
@@ -82,17 +82,27 @@ function previewSongId() {
   const list = matchingSongs();
   return (state.previewSongId && list.some(song => song.id === state.previewSongId)) ? state.previewSongId : list[0]?.id;
 }
-async function openSharedPanel({ focusLink = false } = {}) {
+async function openSharedPanel({ focusLink = false, inviteUrl = '', autoInspectInvite = false } = {}) {
   await openCollaboration(
     invoke,
     null,
     () => refreshSharedStatus({ refreshLibrary: true, render }),
-    { webLocal: !hasTauri, deviceLocal: hasTauri, focusLink },
+    {
+      webLocal: !hasTauri,
+      deviceLocal: hasTauri,
+      focusLink,
+      inviteUrl,
+      autoInspectInvite,
+      onScanQr: hasTauri ? () => actions['scan-qr']() : null,
+    },
   );
 }
 const actions = {
   'shared-library': () => openSharedPanel({ focusLink: false }),
-  'add-church-profile': () => openSharedPanel({ focusLink: true }),
+  'add-church-profile': (inviteUrl = '') => {
+    const clean = typeof inviteUrl === 'string' ? inviteUrl.trim() : '';
+    return openSharedPanel({ focusLink: true, inviteUrl: clean, autoInspectInvite: Boolean(clean) });
+  },
   'sync-songbook': async () => {
     try {
       state.sharedError = '';
@@ -117,7 +127,7 @@ const actions = {
   async 'cloud-sync'() { await syncCloud(true); },
   async 'cloud-pull'() { await syncCloud(false); },
   'cloud-disconnect': () => disconnectCloud(render),
-  'scan-qr': () => scanAndConnectQr(render),
+  'scan-qr': () => scanAndConnectQr(render, inviteUrl => actions['add-church-profile'](inviteUrl)),
   'cancel-qr': () => cancelQrAndRestore(render),
   'connect-lan': () => connectLanLink(document.querySelector('#lan-url')?.value || '', render),
   'disconnect-lan': () => disconnectLanSession(render),
@@ -391,8 +401,8 @@ export function start() {
       state.lanSession = lanSession;
       state.sharedStatus = sharedStatus;
       render();
-      if (/^#(?:invite=|token=)?[a-f0-9]{64}$/i.test(location.hash || '')) {
-        actions['add-church-profile']();
+      if (isChurchInviteLink(location.href)) {
+        actions['add-church-profile'](location.href);
       }
       if (state.cloudStatus.configured) setTimeout(() => syncCloud(false, true), 0);
     })
@@ -400,7 +410,7 @@ export function start() {
       root.innerHTML = message('No se pudo abrir el cancionero', String(error) + '. Cierra y vuelve a abrir la aplicación; conserva sus datos para recuperarlos.', button('retry-startup', 'Reintentar', 'reset', 'primary'));
     });
   if (hasTauri) {
-    installIncomingLanLink(url => ready.then(() => connectLanLink(url, render, { fromIncoming: true })));
+    installIncomingLanLink(url => ready.then(() => routeIncomingUrl(url, render, inviteUrl => actions['add-church-profile'](inviteUrl))));
   }
   if (!startedPolling) {
     startedPolling = true;

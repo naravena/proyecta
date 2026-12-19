@@ -233,7 +233,34 @@ export async function connectLanLink(url, render, { fromIncoming = false } = {})
   }
 }
 
-export async function scanAndConnectQr(render) {
+export function isChurchInviteLink(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return false;
+  if (/^(?:invite=|token=)?[a-f0-9]{64}$/i.test(clean)) return true;
+  try {
+    const parsed = new URL(clean);
+    const frag = parsed.hash.slice(1).trim().replace(/^(?:invite|token)=/i, '');
+    if (/^[a-f0-9]{64}$/i.test(frag)) return true;
+    const param = (parsed.searchParams.get('invite') || parsed.searchParams.get('token') || '').trim();
+    if (/^[a-f0-9]{64}$/i.test(param)) return true;
+    return parsed.protocol === 'proyecta:' && parsed.hostname === 'invite';
+  } catch {
+    return false;
+  }
+}
+
+export async function routeIncomingUrl(url, render, onInvite) {
+  const clean = String(url || '').trim();
+  if (!clean) return;
+  if (isChurchInviteLink(clean) && typeof onInvite === 'function') {
+    if (state.tab !== 'connect') navigate('connect', render);
+    await onInvite(clean);
+    return;
+  }
+  await connectLanLink(clean, render, { fromIncoming: true });
+}
+
+export async function scanAndConnectQr(render, onInvite) {
   if (!hasTauri || state.qrScanning || state.syncing || state.busy) return;
   state.connection.lanError = '';
   state.connection.lanNotice = '';
@@ -255,7 +282,7 @@ export async function scanAndConnectQr(render) {
     render();
   }
   if (scanned) {
-    await connectLanLink(scanned, render, { fromIncoming: true });
+    await routeIncomingUrl(scanned, render, onInvite);
   }
 }
 

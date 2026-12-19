@@ -67,10 +67,35 @@ class MainActivity : TauriActivity() {
     return (role == "remote" || role == "stage") && key != null && key.length == 32 && key.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
   }
 
+  private fun isHex64(value: String?): Boolean {
+    if (value.isNullOrBlank()) return false
+    return value.length == 64 && value.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+  }
+
+  private fun hasInviteToken(uri: Uri): Boolean {
+    val frag = uri.fragment?.trim().orEmpty()
+    val fragToken = frag.removePrefix("invite=").removePrefix("token=").removePrefix("INVITE=").removePrefix("TOKEN=")
+    return isHex64(fragToken)
+      || isHex64(uri.getQueryParameter("invite")?.trim())
+      || isHex64(uri.getQueryParameter("token")?.trim())
+  }
+
+  private fun isProyectaInviteUri(raw: String?): Boolean {
+    if (raw.isNullOrBlank()) return false
+    val uri = runCatching { Uri.parse(raw.trim()) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase() ?: return false
+    val host = uri.host?.lowercase() ?: return false
+    if (scheme == "proyecta" && host == "invite") return hasInviteToken(uri)
+    if (scheme == "https" && (host == "proyecta-ensayo.pages.dev" || host == "proyecta-ensayo-staging.pages.dev")) {
+      return hasInviteToken(uri)
+    }
+    return false
+  }
+
   private fun captureIntent(intent: Intent?, dispatchLive: Boolean) {
     if (intent?.action != Intent.ACTION_VIEW) return
     val raw = intent.dataString ?: return
-    if (!isProyectaLanUri(raw)) return
+    if (!isProyectaLanUri(raw) && !isProyectaInviteUri(raw)) return
     pendingLanUrl = raw
     if (dispatchLive) {
       val webView = webViewRef ?: return
@@ -384,6 +409,24 @@ pub fn configure_with_home(
         </activity>"#;
         manifest = manifest.replacen("</activity>", intent_filter, 1);
     }
+    if !manifest.contains("proyecta-ensayo.pages.dev") {
+        let invite_filter = r#"            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="proyecta-ensayo.pages.dev" />
+                <data android:host="proyecta-ensayo-staging.pages.dev" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="proyecta" android:host="invite" />
+            </intent-filter>
+        </activity>"#;
+        manifest = manifest.replacen("</activity>", invite_filter, 1);
+    }
 
     let xml = res.join("xml");
     fs::create_dir_all(&xml).map_err(|err| format!("failed to create {}: {err}", xml.display()))?;
@@ -516,7 +559,17 @@ mod tests {
         assert!(manifest.contains("android.permission.CAMERA"));
         assert!(manifest.contains("android:launchMode=\"singleTop\""));
         assert!(manifest.contains("<data android:scheme=\"http\" />"));
+        assert!(manifest.contains("android:autoVerify=\"true\""));
+        assert!(manifest.contains("proyecta-ensayo.pages.dev"));
+        assert!(manifest.contains("proyecta-ensayo-staging.pages.dev"));
+        assert!(manifest.contains("android:scheme=\"proyecta\""));
+        assert_eq!(manifest.matches("proyecta-ensayo.pages.dev").count(), 1);
         assert!(validate_xml(&manifest).is_ok());
+        let activity = fs::read_to_string(
+            android.join("app/src/main/java/es/proyecta/ensayo/MainActivity.kt"),
+        )
+        .unwrap();
+        assert!(activity.contains("isProyectaInviteUri"));
 
         let proguard = fs::read_to_string(android.join("app/proguard-rules.pro")).unwrap();
         assert_eq!(proguard.matches("ComponentRegistrar").count(), 1);

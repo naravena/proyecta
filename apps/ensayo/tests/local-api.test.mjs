@@ -11,34 +11,60 @@ import {readMigrations,applyMigrations} from '../../../tools/turso/migrations.mj
 import {startPwaServer} from './support/server.mjs';
 
 const secret=()=>randomBytes(32).toString('hex');
-test('PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia',async()=>{
- const scratch=await mkdtemp(join(tmpdir(),'proyecta-pwa-api-'));
- let mf,g,server,browser;
- try {
-  const build=await Bun.build({entrypoints:[resolve('apps/api/tests/entry.ts')],outdir:scratch,target:'node'});
-  assert(build.success,JSON.stringify(build.logs));
-  g=gateway('file::memory:');await g.db.execute('PRAGMA foreign_keys=ON');await applyMigrations(g.db,await readMigrations());
-  const bootstrap=secret();
-  mf=new Miniflare(convertV4MiniflareOptions({modules:true,routes:['api.synthetic.test/*'],script:await readFile(join(scratch,'entry.js'),'utf8'),compatibilityDate:'2026-12-09',compatibilityFlags:['nodejs_compat'],bindings:{TURSO_DATABASE_URL:'https://synthetic.turso.io',TURSO_AUTH_TOKEN:secret(),BOOTSTRAP_TOKEN:bootstrap,RATE_LIMIT_KEY:secret(),ALLOWED_ORIGIN:'https://proyecta.test',RP_ID:'proyecta.test'},outboundService:req=>g.fetch(req)}));
-  const worker=await mf.getWorker();let nextIp=1;
-  async function api(path,method='GET',token,body){
-   const response=await worker.fetch('https://api.synthetic.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${nextIp++}`,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{}),...(path==='/members' && method==='POST'?{'Idempotency-Key':crypto.randomUUID()}:{})},body:body?JSON.stringify(body):undefined});
-   return {status:response.status,body:await response.json()};
+
+async function withPwaApiHarness(prefix, run) {
+  const scratch=await mkdtemp(join(tmpdir(),prefix));
+  let mf,g,server,browser;
+  try {
+    const build=await Bun.build({entrypoints:[resolve('apps/api/tests/entry.ts')],outdir:scratch,target:'node'});
+    assert(build.success,JSON.stringify(build.logs));
+    g=gateway('file::memory:');await g.db.execute('PRAGMA foreign_keys=ON');await applyMigrations(g.db,await readMigrations());
+    const bootstrap=secret();
+    mf=new Miniflare(convertV4MiniflareOptions({modules:true,routes:['api.synthetic.test/*'],script:await readFile(join(scratch,'entry.js'),'utf8'),compatibilityDate:'2026-12-09',compatibilityFlags:['nodejs_compat'],bindings:{TURSO_DATABASE_URL:'https://synthetic.turso.io',TURSO_AUTH_TOKEN:secret(),BOOTSTRAP_TOKEN:bootstrap,RATE_LIMIT_KEY:secret(),ALLOWED_ORIGIN:'https://proyecta.test',RP_ID:'proyecta.test'},outboundService:req=>g.fetch(req)}));
+    const worker=await mf.getWorker();let nextIp=1;
+    async function api(path,method='GET',token,body){
+      const response=await worker.fetch('https://api.synthetic.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${nextIp++}`,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{}),...(path==='/members' && method==='POST'?{'Idempotency-Key':crypto.randomUUID()}:{})},body:body?JSON.stringify(body):undefined});
+      return {status:response.status,body:await response.json()};
+    }
+    server=await startPwaServer(resolve('apps/ensayo/web'),()=>0);
+    browser=await chromium.launch();
+    let offline=false;
+    const createContext = async (contextOptions = {}) => {
+      const context=await browser.newContext({serviceWorkers:'block',...contextOptions});
+      await context.route('https://api.synthetic.test/v1/**',async route=>{
+        if(offline)return route.abort('internetdisconnected');
+        const req=route.request(),headers=new Headers(req.headers());headers.delete('origin');headers.set('X-Proyecta-Test-Origin','https://proyecta.test');headers.set('CF-Connecting-IP',`198.51.100.${nextIp++}`);
+        const response=await worker.fetch(req.url(),{method:req.method(),headers,body:req.postData() || undefined});
+        const forwarded=new Headers(response.headers);
+        forwarded.set('Access-Control-Allow-Origin',server.origin);
+        forwarded.set('Access-Control-Allow-Headers','authorization,content-type,idempotency-key');
+        forwarded.set('Access-Control-Allow-Methods','GET,POST,PATCH,PUT,DELETE,OPTIONS');
+        await route.fulfill({status:response.status,headers:Object.fromEntries(forwarded),body:await response.text()});
+      });
+      return context;
+    };
+    await run({
+      api,
+      bootstrap,
+      server,
+      createContext,
+      setOffline: value => { offline = Boolean(value); },
+    });
+  } finally {
+    if(browser)await browser.close();if(server)await server.close();if(mf)await mf.dispose();if(g)await g.close();
+    const rel=relative(resolve(tmpdir()),resolve(scratch));if(!rel.startsWith(prefix) || rel.startsWith('..'))throw new Error('Ruta temporal no válida');
+    await rm(scratch,{recursive:true,force:true,maxRetries:5,retryDelay:100});
   }
+}
+
+test('PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia',async()=>{
+ await withPwaApiHarness('proyecta-pwa-api-', async ({ api, bootstrap, server, createContext, setOffline }) => {
   const password='contraseña sintética administrativa';
   const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Administración sintética',workspaceName:'Iglesia sintética',password});assert.equal(boot.status,200);
   const owner=boot.body;assert.equal((await api('/admin/reinforce','POST',owner.session,{password})).status,200);
   const member=await api('/members','POST',owner.session,{displayName:'Miembro sintético'});assert.equal(member.status,200);
   const invitation=await api('/invitations','POST',owner.session,{});assert.equal(invitation.status,200);
-  server=await startPwaServer(resolve('apps/ensayo/web'),()=>0);
-  browser=await chromium.launch();const context=await browser.newContext({serviceWorkers:'block'});let offline=false;
-  await context.route('https://api.synthetic.test/v1/**',async route=>{
-   if(offline)return route.abort('internetdisconnected');
-   const req=route.request(),headers=new Headers(req.headers());headers.delete('origin');headers.set('X-Proyecta-Test-Origin','https://proyecta.test');headers.set('CF-Connecting-IP',`198.51.100.${nextIp++}`);
-   const response=await worker.fetch(req.url(),{method:req.method(),headers,body:req.postData() || undefined});
-   const forwarded=new Headers(response.headers);forwarded.set('Access-Control-Allow-Origin',server.origin);forwarded.set('Access-Control-Allow-Headers','authorization,content-type,idempotency-key');forwarded.set('Access-Control-Allow-Methods','GET,POST,PUT,OPTIONS');
-   await route.fulfill({status:response.status,headers:Object.fromEntries(forwarded),body:await response.text()});
-  });
+  const context=await createContext();
   const page=await context.newPage();await page.goto(server.baseUrl);
   const linkedId=await page.evaluate(async ({token,userId})=>{
    const {dispatch}=await import('/adapters/collaboration.js');
@@ -51,7 +77,7 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
    return linked.profiles[0].userId;
   },{token:invitation.body.token,userId:member.body.userId});
   assert.equal(linkedId,member.body.userId);
-  offline=true;await context.setOffline(true);
+  setOffline(true);await context.setOffline(true);
   const local=await page.evaluate(async ()=>{
    const {dispatch}=await import('/adapters/collaboration.js');const {invoke}=await import('/adapters/web.js');
    await invoke('save_mobile_song',{draft:{id:null,title:'Canción local',artist:'',author:'Sintético',key:'C',bpm:null,timeSignature:'',chart:'[C]Letra inicial',chords:'',notes:''}});
@@ -60,7 +86,7 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
   });
   assert.equal(local.result.queued,1);
   const before=await api('/sync/snapshot','GET',owner.session);assert.equal(before.body.documents.some(d=>d.entityType==='song' && d.document.id===local.id),false);
-  offline=false;await context.setOffline(false);
+  setOffline(false);await context.setOffline(false);
   await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'reconnect'}));
   let snapshot=await api('/sync/snapshot','GET',owner.session);assert.equal(snapshot.status,200);
   let row=snapshot.body.documents.find(d=>d.entityType==='song' && d.document.id===local.id);assert(row);assert.equal(row.document.song.title,'Canción local');
@@ -74,9 +100,91 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
   const second=await api('/workspaces','POST',bootstrap,{workspaceName:'Otra iglesia',displayName:'Otra administración',password});assert.equal(second.status,200);
   const foreign=await api('/sync/snapshot','GET',second.body.session);assert.equal(foreign.body.documents.some(d=>d.entityType==='song' && d.document.id===local.id),false);
   await context.close();
- } finally {
-  if(browser)await browser.close();if(server)await server.close();if(mf)await mf.dispose();if(g)await g.close();
-  const rel=relative(resolve(tmpdir()),resolve(scratch));if(!rel.startsWith('proyecta-pwa-api-') || rel.startsWith('..'))throw new Error('Ruta temporal no válida');
-  await rm(scratch,{recursive:true,force:true,maxRetries:5,retryDelay:100});
- }
+ });
+},120000);
+
+test('Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móvil y eliminación',async()=>{
+ await withPwaApiHarness('proyecta-mobile-profiles-', async ({ api, bootstrap, server, createContext }) => {
+  const password='contraseña sintética administrativa';
+  const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Admin Iglesia',workspaceName:'Iglesia Móvil',password});
+  assert.equal(boot.status,200);
+  const owner=boot.body;
+  assert.equal((await api('/admin/reinforce','POST',owner.session,{password})).status,200);
+
+  // Crear dos usuarios con nombres distintos y una canción oficial en el servidor
+  const userOne=await api('/members','POST',owner.session,{displayName:'Elias'});assert.equal(userOne.status,200);
+  const userTwo=await api('/members','POST',owner.session,{displayName:'Lucas'});assert.equal(userTwo.status,200);
+  const songId=crypto.randomUUID();
+  const seeded=await api('/sync/operations','POST',owner.session,{operations:[{id:crypto.randomUUID(),action:'song.sync',entityId:songId,baseVersion:0,document:{baseRevision:null,song:{id:songId,title:'Canto Compartido',author:'Iglesia',slides:[{id:crypto.randomUUID(),body:'Verso único'}],chords:'[C]Verso único',key:'C',notes:''}}}]});
+  assert.equal(seeded.status,200);
+  const inv1=await api('/invitations','POST',owner.session,{});assert.equal(inv1.status,200);
+  const inv2=await api('/invitations','POST',owner.session,{});assert.equal(inv2.status,200);
+
+  // Abrir Proyecta Ensayo emulando dispositivo móvil (360x740 táctil)
+  const context=await createContext({viewport:{width:360,height:740},hasTouch:true});
+  const page=await context.newPage();
+  await page.goto(server.baseUrl);
+  await page.getByRole('heading',{name:'Tus canciones',exact:true}).waitFor();
+
+  // Cambio 1: vincular y cargar el primer perfil ("Elias") desde Conectar
+  await page.getByRole('button',{name:'Conectar'}).click();
+  await page.getByRole('button',{name:'Añadir perfil de mi iglesia'}).click();
+  await page.getByLabel('Código de invitación o dispositivo').fill(`https://api.synthetic.test/v1#invite=${inv1.body.token}`);
+  await page.getByRole('button',{name:'Consultar perfiles de la iglesia'}).click();
+  const selector1=page.getByLabel('Perfil existente');
+  await selector1.selectOption(userOne.body.userId);
+  assert.equal(await page.getByLabel('Nombre visible',{exact:true}).inputValue(),'Elias');
+  await page.getByRole('button',{name:'Vincular',exact:true}).click();
+  const modal=page.locator('dialog.shared-dialog');
+  await modal.getByRole('status').filter({hasText:'1 canciones disponibles'}).waitFor();
+  await modal.getByRole('button',{name:'Cerrar',exact:true}).click();
+
+  const card=page.locator('#shared-cloud-state');
+  await card.getByText('Elias · Iglesia Móvil').waitFor();
+  const changeOneSummary=await card.innerText();
+  console.info('[Cambio 1 - Perfil inicial en móvil]\n' + changeOneSummary);
+  await page.getByRole('button',{name:'Canciones',exact:true}).click();
+  await page.getByText('Canto Compartido').first().waitFor();
+
+  // Cambio 2: añadir el segundo usuario ("Lucas") y cambiar al otro perfil en el móvil
+  await page.getByRole('button',{name:'Conectar',exact:true}).click();
+  await page.getByRole('button',{name:'Añadir perfil de mi iglesia'}).click();
+  await page.getByLabel('Código de invitación o dispositivo').fill(`https://api.synthetic.test/v1#invite=${inv2.body.token}`);
+  await page.getByRole('button',{name:'Consultar perfiles de la iglesia'}).click();
+  await page.getByLabel('Perfil existente').selectOption(userTwo.body.userId);
+  assert.equal(await page.getByLabel('Nombre visible',{exact:true}).inputValue(),'Lucas');
+  await page.getByRole('button',{name:'Vincular',exact:true}).click();
+  await modal.getByRole('status').filter({hasText:'1 canciones disponibles'}).waitFor();
+  await modal.getByRole('button',{name:'Cerrar',exact:true}).click();
+
+  await card.getByText('Lucas · Iglesia Móvil').waitFor();
+  const changeTwoSummary=await card.innerText();
+  console.info('[Cambio 2 - Cambio al segundo perfil en móvil]\n' + changeTwoSummary);
+
+  // Verificación de eliminación de perfil desde administración del servidor y revocación inmediata en móvil
+  const deleted=await api(`/members/${userOne.body.userId}`,'DELETE',owner.session);
+  assert.equal(deleted.status,200);
+  const roster=await api('/members','GET',owner.session);
+  assert.equal(roster.body.members.some(m=>m.userId===userOne.body.userId),false);
+  assert.equal(roster.body.members.some(m=>m.userId===userTwo.body.userId),true);
+
+  // Al intentar reactivar el usuario eliminado en el móvil, se detecta la revocación (401)
+  await page.getByRole('button',{name:'Abrir perfiles y colaboración'}).click();
+  const profilePicker=modal.getByLabel('Perfil',{exact:true});
+  const eliasOptionValue=await profilePicker.locator('option',{hasText:'Elias'}).getAttribute('value');
+  assert(eliasOptionValue);
+  await profilePicker.selectOption(eliasOptionValue);
+  await modal.getByRole('button',{name:'Abrir perfil y banda'}).click();
+  await modal.getByText('vuelve a iniciar sesión').first().waitFor();
+
+  // Volver a seleccionar a Lucas confirma que su perfil sigue activo y operativo
+  const lucasOptionValue=await profilePicker.locator('option',{hasText:'Lucas'}).getAttribute('value');
+  assert(lucasOptionValue);
+  await profilePicker.selectOption(lucasOptionValue);
+  await modal.getByRole('button',{name:'Abrir perfil y banda'}).click();
+  await modal.getByRole('status').filter({hasText:'1 canciones disponibles'}).waitFor();
+  await modal.getByRole('button',{name:'Cerrar',exact:true}).click();
+  await card.getByText('Lucas · Iglesia Móvil').waitFor();
+  await context.close();
+ });
 },120000);

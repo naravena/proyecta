@@ -1127,13 +1127,26 @@ async function withIsolatedApp(caseName, body, options = {}) {
                   }
                   return lib;
                 }
+                if (command === 'plugin:barcode-scanner|scan') {
+                  return { content: 'proyecta://invite?invite=' + 'd'.repeat(64) };
+                }
                 return baseInvoke(command, args, options);
               };
             },
             { profileId, memberId },
           );
-          await shell.goToConnect();
+          await page.evaluate(() => {
+            /** @type {any} */ (window).__PROYECTA_RECEIVE_LAN_URL__?.('https://proyecta-ensayo.pages.dev/#' + 'c'.repeat(64));
+          });
+          await page.locator('dialog.shared-dialog .shared-header').getByRole('button', { name: 'Cerrar', exact: true }).waitFor();
+          await page.locator('.shared-profile-choices').getByRole('button', { name: 'Elena', exact: true }).waitFor();
+          await page.locator('dialog.shared-dialog').getByRole('button', { name: 'Escanear QR de invitación', exact: true }).click();
+          await page.locator('.shared-profile-choices').getByRole('button', { name: 'Elena', exact: true }).waitFor();
+          await page.locator('dialog.shared-dialog .shared-header').getByRole('button', { name: 'Cerrar', exact: true }).click();
           await page.getByRole('heading', { name: 'Iglesia y perfil en la nube', exact: true }).waitFor();
+          await page.locator('#shared-cloud-state').getByRole('button', { name: 'Escanear QR de invitación', exact: true }).click();
+          await page.locator('.shared-profile-choices').getByRole('button', { name: 'Elena', exact: true }).waitFor();
+          await page.locator('dialog.shared-dialog .shared-header').getByRole('button', { name: 'Cerrar', exact: true }).click();
           await page.getByRole('button', { name: 'Añadir perfil de mi iglesia', exact: true }).click();
           await page.getByLabel('Código de invitación o dispositivo').fill('c'.repeat(64));
           await page.getByRole('button', { name: 'Consultar perfiles de la iglesia' }).click();

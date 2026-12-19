@@ -50,6 +50,7 @@ export function sharedChurchMarkup() {
     ${state.sharedError ? `<p class="connection-error" role="alert">${esc(state.sharedError)}</p>` : ''}
     <div class="page-actions">
       <button type="button" class="button ${!active || revoked ? 'primary' : 'tonal'}" data-action="add-church-profile">${revoked ? 'Volver a vincular perfil' : 'Añadir perfil de mi iglesia'}</button>
+      ${hasTauri ? '<button type="button" class="button" data-action="scan-qr">Escanear QR de invitación</button>' : ''}
       <button type="button" class="button ${active && !revoked ? 'primary' : ''}" data-action="shared-library">Abrir perfiles y colaboración</button>
       <button type="button" class="button" data-action="sync-songbook">Sincronizar cancionero</button>
     </div>

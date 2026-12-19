@@ -15,7 +15,7 @@ self.addEventListener('fetch',event=>{
   const url=new URL(event.request.url), base=new URL(self.registration.scope);
   if(url.origin!==base.origin || url.search || event.request.headers.has('authorization'))return;
   const relative=url.pathname.slice(base.pathname.length);
-  if(relative==='admin' || relative.startsWith('admin/'))return;
+  if(relative==='admin' || relative.startsWith('admin/') || relative.startsWith('.well-known/'))return;
   const asset=event.request.mode==='navigate' && url.pathname.startsWith(base.pathname) ? './index.html' : './'+relative;
   if(!self.PUBLIC_ASSETS.includes(asset))return;
   event.respondWith(caches.open(self.PUBLIC_CACHE).then(async cache=>{

@@ -1,0 +1,22 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "es.proyecta.ensayo",
+      "sha256_cert_fingerprints": [
+        "EC:7B:EF:FE:8F:36:3D:D0:48:D0:AE:2A:8D:29:80:D3:56:63:D8:44:D1:68:84:CF:81:07:E1:43:04:4E:11:28"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "es.proyecta.ensayo.preview",
+      "sha256_cert_fingerprints": [
+        "EC:7B:EF:FE:8F:36:3D:D0:48:D0:AE:2A:8D:29:80:D3:56:63:D8:44:D1:68:84:CF:81:07:E1:43:04:4E:11:28"
+      ]
+    }
+  }
+]

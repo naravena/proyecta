@@ -68,7 +68,27 @@ async function request(p,path,body,method,operation) {
 }
 async function status() {
   const data = active ? await read(active.scope) || fresh() : null;
-  return {unlocked:Boolean(key || localOpen),profiles:profiles.map(({session,...p})=>({...p,needsAuthentication:!session})),active:active ? {...active,pending:data.pending,connection:active.connection || 'Esperando sincronización'}:null};
+  const availableSongs = data
+    ? Object.values(data.documents || {}).filter(row => row.entityType === 'song' && row.document?.deleted !== true && row.document?.song).length
+    : 0;
+  const activeProfile = active ? profiles.find(item => item.id === active.id) : null;
+  const revoked = Boolean(active && (!activeProfile?.session || active.needsAuthentication));
+  const phase = !active ? null : revoked ? 'reauthorize' : active.phase || (data?.snapshot ? 'download' : 'complete');
+  return {
+    unlocked: Boolean(key || localOpen),
+    profiles: profiles.map(({session, ...p}) => ({...p, needsAuthentication: !session})),
+    active: active ? {
+      ...active,
+      pending: data.pending,
+      availableSongs,
+      phase,
+      needsAuthentication: revoked,
+      lastSyncMs: active.lastSyncMs ?? null,
+      connection: revoked
+        ? 'Sesión caducada o revocada; vuelve a iniciar sesión'
+        : active.connection || 'Esperando sincronización',
+    } : null,
+  };
 }
 export async function officialSongs() {
   if (!active) return [];
@@ -98,6 +118,7 @@ async function cycle() {
   if (!active || document.hidden || Date.now() < retryAt) return;
   const current = {...active}, p = profile(current.id), epoch = generation;
   const still = () => {if (generation !== epoch || active?.scope !== current.scope) throw new Error('El perfil cambió');};
+  active.phase = 'download';
   try {
     const actor = await request(p,'/profile'); still();
     if (actor.userId !== p.userId || actor.workspaceId !== p.workspaceId) throw new Error('La sesión no corresponde a esta cola local');
@@ -155,11 +176,22 @@ async function cycle() {
     }
     if (rejected) throw rejected;
     const position = await read(current.scope);
-    still();active.connection=position?.snapshot?'Descargando cancionero':'Sincronizado'; attempt=0;retryAt=0;
+    still();
+    active.connection=position?.snapshot?'Descargando cancionero':'Sincronizado';
+    active.phase=position?.snapshot?'download':'complete';
+    active.needsAuthentication=false;
+    active.lastSyncMs=Date.now();
+    attempt=0;retryAt=0;
   } catch(error) {
     if (generation === epoch && active?.scope === current.scope) {
       active.connection=error.message;
       active.stopped=error.status===401;
+      active.needsAuthentication=error.status===401;
+      active.phase=error.status===401?'reauthorize':'error';
+      if (error.status===401) {
+        p.session='';
+        try { await vaultSave(); } catch {}
+      }
       retryAt=Date.now()+Math.min(300000,1000*2**Math.min(attempt++,8))*(0.75+Math.random()/2);
     }
   }
@@ -190,9 +222,10 @@ function saveAuthProfile(base, displayName, result, fallbackWorkspaceName = '') 
   };
   profiles = profiles.filter(old => old.id !== p.id);
   profiles.push(p);
-  return vaultSave().then(() => {
-    if(active?.id===p.id){active.stopped=false;retryAt=0;void sync();}
-    return status();
+  return vaultSave().then(async () => {
+    if(active?.id===p.id){active.stopped=false;active.needsAuthentication=false;retryAt=0;void sync();}
+    const report = await status();
+    return { ...report, linkedProfileId: p.id };
   });
 }
 export async function dispatch(r) {
@@ -271,7 +304,7 @@ export async function dispatch(r) {
     case 'activate': {
       const p=profileInfo(r.id);
       if(r.band && !p.bands.some(b=>b.id===r.band)) throw new Error('Banda no disponible');
-      generation++;active={id:p.id,bandId:r.band || null,scope:scopeOf(p,r.band),stopped:!p.session,...(!p.session?{connection:'Copia local disponible; vuelve a iniciar sesión para sincronizar'}:{})};retryAt=0;
+      generation++;active={id:p.id,bandId:r.band || null,scope:scopeOf(p,r.band),stopped:!p.session,needsAuthentication:!p.session,phase:p.session?'download':'reauthorize',lastSyncMs:null,...(!p.session?{connection:'Copia local disponible; vuelve a iniciar sesión para sincronizar'}:{})};retryAt=0;
       await update(active.scope,value=>value || fresh());if(localOpen) await vaultSave();if(p.session) void sync();return status();
     }
     case 'foreground': if(r.active) void sync();return null;

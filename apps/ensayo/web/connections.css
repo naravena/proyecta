@@ -74,9 +74,11 @@ dialog[data-kind^='conflict'] h2 { min-width: 0; overflow-wrap: anywhere; }
   padding: var(--space-5);
   box-shadow: var(--elevation-3);
 }
-.shared-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.shared-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-2); }
 .shared-header h2 { margin: 0; font-size: var(--md-sys-typescale-title-large-size); }
-.shared-header-actions { display: flex; gap: var(--space-2); align-items: center; }
+.shared-header-actions { display: flex; gap: var(--space-2); align-items: center; margin-left: auto; }
+.shared-profile-choices { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
+.shared-profile-choices p { flex-basis: 100%; margin: var(--space-1) 0 0; font-size: var(--md-sys-typescale-label-large-size); }
 .shared-error:empty { margin: 0; }
 .shared-error:not(:empty) {
   padding: var(--space-3) var(--space-4);

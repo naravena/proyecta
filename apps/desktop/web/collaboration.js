@@ -41,13 +41,16 @@ function parseInviteInput(invitation, advancedBase, advancedToken) {
         );
       }
       secret = extractToken(address.hash.slice(1)) ||
-        extractToken(address.searchParams.get("invite"));
+        extractToken(address.searchParams.get("invite")) ||
+        extractToken(address.searchParams.get("token"));
       const apiParam = address.searchParams.get("api");
       if (apiParam) {
         server = apiParam.trim();
       } else if (
-        address.pathname === "/v1" ||
-        address.pathname === "/functions/v1/proyecta/v1"
+        address.protocol === "https:" && (
+          address.pathname === "/v1" ||
+          address.pathname === "/functions/v1/proyecta/v1"
+        )
       ) {
         address.hash = "";
         address.search = "";
@@ -61,8 +64,9 @@ function parseInviteInput(invitation, advancedBase, advancedToken) {
   return { server, secret };
 }
 
-export async function openCollaboration(invoke, openPublication, onChange, { desktop = false, webLocal = false, deviceLocal = false, focusLink = false } = {}) {
-  let pendingInviteCode = consumeInviteFromLocation();
+export async function openCollaboration(invoke, openPublication, onChange, { desktop = false, webLocal = false, deviceLocal = false, focusLink = false, inviteUrl = "", autoInspectInvite = false, onScanQr = null } = {}) {
+  let pendingInviteCode = String(inviteUrl || "").trim() || consumeInviteFromLocation();
+  let pendingAutoInspect = Boolean(autoInspectInvite && pendingInviteCode);
   let userLocked = false;
   const dialog = document.createElement("dialog");
   dialog.className = desktop ? "shared-dialog shared-dialog-desktop" : "shared-dialog";
@@ -282,7 +286,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     await refresh();
   };
   if (desktop) button(actions, "Actualizar", refresh);
-  const close = button(desktop ? actions : dialog, "Cerrar", () => dialog.close());
+  const close = button(actions, "Cerrar", () => dialog.close());
   close.dataset.alwaysAvailable = "";
   dialog.onclose = () => {
     clearInterval(statusTimer);
@@ -811,7 +815,14 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     linking.open = !hasProfiles || Boolean(pendingInviteCode) || focusLink;
     (hasProfiles ? panes.get("devices") || profiles : profiles).append(linking);
     if (desktop) linking.open = true;
-    text(linking, "Pega el enlace o código de invitación de tu iglesia y pulsa «Consultar perfiles de la iglesia» para seleccionar tu perfil creado, o escribe tu nombre para crear uno nuevo.");
+    text(linking, "Escanea el QR de tu iglesia o pega el enlace de invitación para ver los perfiles creados, o escribe tu nombre para crear uno nuevo.");
+    if (typeof onScanQr === "function") {
+      const scanBtn = button(linking, "Escanear QR de invitación", async () => {
+        dialog.close();
+        await onScanQr();
+      });
+      scanBtn.className = "btn primary";
+    }
     const code = field(
       linking,
       "Código de invitación o dispositivo",
@@ -819,17 +830,54 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       pendingInviteCode ? "text" : "password",
     );
     code.autocomplete = "off";
+    const shouldAutoInspect = pendingAutoInspect;
     pendingInviteCode = "";
+    pendingAutoInspect = false;
+    const profileChoices = document.createElement("div");
+    profileChoices.className = "shared-profile-choices";
     const inviteProfile = select(linking, "Perfil existente", [["", "Crear identidad nueva"]]);
-    button(linking, "Consultar perfiles de la iglesia", async () => {
+    linking.append(profileChoices);
+    const renderProfileChoices = (list) => {
+      profileChoices.replaceChildren();
+      if (!list.length) return;
+      text(profileChoices, "Perfiles creados disponibles (toca el tuyo):", "p");
+      for (const item of list) {
+        const choice = button(profileChoices, item.displayName, () => {
+          inviteProfile.value = item.userId;
+          name.value = item.displayName;
+          for (const btn of profileChoices.querySelectorAll("button")) {
+            const active = btn === choice;
+            btn.className = active ? "btn primary" : "btn";
+            btn.setAttribute("aria-pressed", String(active));
+          }
+        });
+        choice.setAttribute("aria-pressed", String(inviteProfile.value === item.userId));
+        if (inviteProfile.value === item.userId) choice.className = "btn primary";
+      }
+    };
+    const inspectProfiles = async () => {
       const {server,secret}=parseInviteInput(code.value,base.value,token.value);
       const result=await send({action:"invitationProfiles",base:server,token:secret});
       inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
       for (const p of result.profiles) inviteProfile.add(new Option(p.displayName,p.userId));
+      renderProfileChoices(result.profiles);
       message.textContent = result.profiles.length
-        ? `${result.profiles.length} perfil(es) disponibles en la iglesia. Elige uno o crea identidad nueva.`
+        ? `${result.profiles.length} perfil(es) disponibles en la iglesia: ${result.profiles.map(p => p.displayName).join(", ")}. Elige uno o crea identidad nueva.`
         : "No hay perfiles pendientes de asignar; puedes crear una identidad nueva.";
-    });
+    };
+    button(linking, "Consultar perfiles de la iglesia", inspectProfiles);
+    if (!desktop && webLocal && typeof navigator !== "undefined" && /android/i.test(navigator.userAgent || "")) {
+      button(linking, "Abrir en Proyecta Ensayo (app)", () => {
+        const { server, secret } = parseInviteInput(code.value, base.value, token.value);
+        const appUrl = new URL("proyecta://invite");
+        appUrl.searchParams.set("invite", secret);
+        if (server && server !== DEFAULT_API_BASE) appUrl.searchParams.set("api", server);
+        window.location.href = appUrl.href;
+      });
+    }
+    if (shouldAutoInspect && code.value.trim()) {
+      queueMicrotask(() => { void safely(inspectProfiles)(); });
+    }
     const identityLink = hasProfiles
       ? select(linking, "Identidad al unirte", [
           ["", "Nueva identidad en este dispositivo"],
