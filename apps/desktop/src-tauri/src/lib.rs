@@ -1161,7 +1161,7 @@ fn select_preview(
 }
 
 #[tauri::command]
-fn project_slide(
+async fn project_slide(
     app: AppHandle,
     store: State<'_, AppStore>,
     id: EntityId,
@@ -1172,7 +1172,9 @@ fn project_slide(
         .lock()
         .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
         .project_slide(id, slide_index)?;
-    commit(&app, &store)
+    let snapshot = commit(&app, &store)?;
+    displays::open_public_for_projection(&app).await?;
+    Ok(snapshot)
 }
 
 #[tauri::command]

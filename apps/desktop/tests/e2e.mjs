@@ -369,7 +369,8 @@ await runSuite(suiteName, smokeOnly ? [{
     await desktopInvoke(operator, 'change_displays', { request: { action: 'assign', id: target.id, role: 'public' } });
     await desktopInvoke(operator, 'add_custom_text', { draft: { title: 'Prueba física', body: 'Texto sintético' } });
     await desktopInvoke(operator, 'change_displays', { request: { action: 'autoOpen', id: target.id, enabled: false } });
-    await desktopInvoke(operator, 'go_live');
+    const selection = (await desktopInvoke(operator, 'get_snapshot')).preview;
+    await desktopInvoke(operator, 'project_slide', { id: selection.entryId, slideIndex: selection.slideIndex });
     assert.equal(context.pages().length, 1, 'La salida desactivada queda cerrada');
     await desktopInvoke(operator, 'change_displays', { request: { action: 'autoOpen', id: target.id, enabled: true } });
     await desktopInvoke(operator, 'set_blank', { blank: true });
@@ -396,6 +397,14 @@ await runSuite(suiteName, smokeOnly ? [{
     await operator.keyboard.press('Escape');
     await closed;
     await operator.locator('.live-card [data-action="toggle-projector"]', { hasText: 'Abrir' }).waitFor();
+
+    const doubleClickOpened = context.waitForEvent('page', { timeout: 5000 });
+    await operator.locator('[data-action="select-slide"]').first().dblclick({ delay: 120 });
+    const doubleClickOutput = await doubleClickOpened;
+    await doubleClickOutput.locator('.configured-output').filter({ hasText: 'Texto sintético' }).waitFor();
+    const doubleClickClosed = doubleClickOutput.waitForEvent('close', { timeout: 5000 });
+    await operator.keyboard.press('Escape');
+    await doubleClickClosed;
 
     await desktopInvoke(operator, 'change_displays', { request: { action: 'assign', id: target.id, role: null } });
     await desktopInvoke(operator, 'toggle_projector');
@@ -461,6 +470,11 @@ await runSuite(suiteName, smokeOnly ? [{
           .click();
 
         await operator.locator('.service-card').first().locator('.service-title').click();
+        const secondSlide = operator.locator('.slide-chip', { hasText: 'Diapo dos' });
+        await secondSlide.dblclick({ delay: 120 });
+        await operator.locator('.slide-chip.is-live', { hasText: 'Diapo dos' }).waitFor();
+        assert.equal((await desktopInvoke(operator, 'get_snapshot')).live.slideIndex, 1);
+        await operator.locator('.slide-chip', { hasText: 'Diapo uno' }).click();
         await operator.locator('.live-card [data-action="toggle-projector"]').click();
         const projector = await waitForView(browser, 'projector', describeFailure);
 
@@ -469,6 +483,7 @@ await runSuite(suiteName, smokeOnly ? [{
 
         await operator.bringToFront();
         await operator.locator('[data-action="edit-theme"]').click();
+        await operator.locator('#theme-font-list option[value="Consolas"]').waitFor({ state: 'attached' });
         const fontOption = operator.locator('#theme-font-list option').evaluateAll(options =>
           options.map(option => option.getAttribute('value')).find(value => value && value === 'Consolas'),
         );

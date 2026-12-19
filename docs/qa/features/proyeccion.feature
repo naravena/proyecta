@@ -60,6 +60,7 @@ Característica: Proyección
     Y WebView2 muestra las diapositivas correctas, recupera la posición tras negro y cierra Proyección
     Y el tema manual cambia el tamaño en pantalla y en vista previa, mientras que el modo automático lo limita al viewport
     Y desde el operador Escape cierra primero el diálogo y después la proyección sin perder la posición
+    Y un doble clic sobre una diapositiva no seleccionada la envía al directo aunque el primer clic actualice la vista previa
 
   @QA-PRO-008 @P0 @aceptación @manual
   Escenario: Segundo monitor y regreso tras desconexión
@@ -122,6 +123,7 @@ Característica: Proyección
     Dado un monitor secundario inequívoco asignado como salida pública
     Cuando se proyecta con apertura automática desactivada y luego activada, mientras el negro está activo
     Entonces solo se abre cuando la preferencia lo permite, respeta negro, cubre su viewport y Escape cierra la salida
+    Y un doble clic vuelve a abrir la salida pública asignada sin habilitar las que tienen apertura automática desactivada
     Y dos salidas públicas siguen la misma búsqueda temporal y solo la principal habilita audio
 
   @QA-PRO-016 @P0 @componente @automatizada

@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (177):** automatizada: 167, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (178):** automatizada: 168, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -83,6 +83,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-MON-002 | [Comprobar radar, captura y coste de recursos en varias topologías](features/monitorizacion.feature) | P0 | aceptación | — | manual |
 | QA-MON-003 | [Separar controles y abrir el radar integrado y flotante sin capturar el escritorio](features/monitorizacion.feature) | P1 | sistema | [`Pantallas: configuración y radar flotante nativos sin iniciar captura`](../../apps/desktop/tests/e2e.mjs) | automatizada |
 | QA-MON-004 | [Iniciar captura DXGI con canvas, leer telemetría FPS y liberar al volver a radar](features/monitorizacion.feature) | P0 | sistema | [`Pantallas: captura real DXGI con canvas, telemetría FPS y liberación al volver a radar`](../../apps/desktop/tests/e2e.mjs) | automatizada |
+| QA-MON-005 | [Codificar BGRA como JPEG sin mezclar canales ni filas](features/monitorizacion.feature) | P1 | componente | [`jpeg_preserves_bgra_colors_and_padded_rows`](../../apps/desktop/src-tauri/src/capture.rs) | automatizada |
 | QA-OFF-001 | [Una edición offline sobrevive a un pull conflictivo](features/offline.feature) | P0 | integración | [`offline_edits_survive_pull_and_require_explicit_conflict_resolution`](../../crates/songbook-store/src/cloud.rs) | automatizada |
 | QA-OFF-002 | [Un ACK tardío no descarta una edición más reciente](features/offline.feature) | P0 | integración | [`late_acknowledgement_never_discards_a_newer_local_edit`](../../crates/songbook-store/src/cloud.rs) | automatizada |
 | QA-OFF-003 | [Un borrado remoto no descarta cambios offline](features/offline.feature) | P0 | integración | [`cloud_delete_does_not_silently_discard_an_offline_edit`](../../crates/songbook-store/src/cloud.rs) | automatizada |

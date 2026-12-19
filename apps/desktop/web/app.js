@@ -540,8 +540,9 @@ async function call(name, args = {}) {
       const nextJson = JSON.stringify(snapshot);
       if (!state || nextJson !== lastOperatorStateJson) {
         lastOperatorStateJson = nextJson;
+        const previousState = state;
         state = snapshot;
-        render();
+        render(previousState);
       }
     }
     return result;
@@ -570,7 +571,7 @@ function nextContent(cursor) {
   return { title: next.title, body: firstResolved.body };
 }
 
-function render() {
+function render(previousState) {
   if (!state) return;
   applyPresentationTheme();
   applyUiTheme();
@@ -579,7 +580,27 @@ function render() {
   else if (view === "projector") renderProjector();
   else if (view === "stage") renderStage();
   else {
-    renderOperator();
+    const previewOnly = workspace === "service" && previousState?.preview
+      && previousState.preview.entryId === state.preview?.entryId
+      && JSON.stringify({ ...previousState, preview: state.preview, version: state.version }) === JSON.stringify(state)
+      && app.querySelector('[data-action="select-slide"]');
+    if (previewOnly) {
+      // Keep click targets connected between the first click and native dblclick.
+      for (const button of app.querySelectorAll('[data-action="select-slide"]')) {
+        const selected = button.dataset.id === state.preview.entryId
+          && Number(button.dataset.index) === state.preview.slideIndex;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-pressed", String(selected));
+        const badges = button.querySelector(".slide-state-badges");
+        badges?.querySelector(".is-preview")?.remove();
+        if (selected) badges?.insertAdjacentHTML("afterbegin", '<span class="state-badge is-preview">Preview</span>');
+      }
+      const template = document.createElement("template");
+      template.innerHTML = renderControlRail(currentEntry(state.preview), currentSlide(state.preview), currentEntry(state.live), currentSlide(state.live));
+      const preview = template.content.querySelector(".preview-card");
+      if (preview) app.querySelector(".preview-card")?.replaceWith(preview);
+      app.querySelector(".v0-control-dock").outerHTML = renderControlDock(currentEntry(state.preview), currentSlide(state.preview), currentEntry(state.live));
+    } else renderOperator();
     requestAnimationFrame(fitStageViewports);
   }
 
@@ -1272,7 +1293,7 @@ document.addEventListener("click", async (event) => {
       case "move-entry": await call("move_service_entry", { id, delta: Number(button.dataset.delta) }); break;
       case "remove-entry": await call("remove_service_entry", { id }); break;
       case "select-entry": await call("select_preview", { id, slideIndex: 0 }); break;
-      case "select-slide": await call("select_preview", { id, slideIndex: Number(button.dataset.index) }); break;
+      case "select-slide": if (event.detail <= 1) await call("select_preview", { id, slideIndex: Number(button.dataset.index) }); break;
       case "slide-view-mode":
         serviceSlideMode = button.dataset.mode || "list";
         localStorage.setItem("proyecta-service-slide-mode", serviceSlideMode);
@@ -1386,12 +1407,13 @@ async function refreshSnapshot({ shouldRender = true } = {}) {
     if (state && nextJson === lastOperatorStateJson) return;
     lastOperatorStateJson = nextJson;
   }
+  const previousState = state;
   state = frame.snapshot;
   if (view !== "operator") {
     outputProfile = frame.profile;
     outputBlack = frame.black;
   }
-  if (shouldRender) render();
+  if (shouldRender) render(previousState);
 }
 
 async function refreshDisplayPanelCache({ shouldRender = true } = {}) {

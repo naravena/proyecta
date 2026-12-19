@@ -403,7 +403,7 @@ mod windows_backend {
     };
     use windows::Win32::Graphics::Imaging::{
         CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat32bppBGRA,
-        IWICImagingFactory, WICBitmapEncoderNoCache,
+        IWICImagingFactory, WICBitmapEncoderNoCache, WICConvertBitmapSource,
     };
     use windows::Win32::System::Com::StructuredStorage::{
         CreateStreamOnHGlobal, IPropertyBag2, PROPBAG2,
@@ -500,8 +500,20 @@ mod windows_backend {
                 frame.SetSize(width, height).map_err(|_| UNAVAILABLE)?;
                 let mut fmt = GUID_WICPixelFormat32bppBGRA;
                 frame.SetPixelFormat(&mut fmt).map_err(|_| UNAVAILABLE)?;
+                // SetPixelFormat negotiates the JPEG format; it does not convert BGRA.
+                let source = self
+                    .factory
+                    .CreateBitmapFromMemory(
+                        width,
+                        height,
+                        &GUID_WICPixelFormat32bppBGRA,
+                        pitch,
+                        bgra,
+                    )
+                    .map_err(|_| UNAVAILABLE)?;
+                let converted = WICConvertBitmapSource(&fmt, &source).map_err(|_| UNAVAILABLE)?;
                 frame
-                    .WritePixels(height, pitch, bgra)
+                    .WriteSource(&converted, std::ptr::null())
                     .map_err(|_| UNAVAILABLE)?;
                 frame.Commit().map_err(|_| UNAVAILABLE)?;
                 encoder.Commit().map_err(|_| UNAVAILABLE)?;
@@ -1180,6 +1192,75 @@ mod windows_backend {
                 if let Ok(state) = shared.state.lock() {
                     if !state.stop {
                         let _ = shared.wake_cv.wait_timeout(state, remaining);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn jpeg_preserves_bgra_colors_and_padded_rows() {
+            use windows::Win32::Graphics::Imaging::WICDecodeMetadataCacheOnLoad;
+            let _com = ComScope::init();
+            let encoder = WicEncoder::new().unwrap();
+            let (width, height) = (65usize, 48usize);
+            let pitch = width * 4 + 12;
+            let mut pixels = vec![0xA5; pitch * height];
+            for y in 0..height {
+                for x in 0..width {
+                    let color = match (x < 32, y < 24) {
+                        (true, true) => [0, 0, 255, 255],
+                        (false, true) => [0, 255, 0, 255],
+                        (true, false) => [255, 0, 0, 255],
+                        (false, false) => [255, 255, 255, 255],
+                    };
+                    pixels[y * pitch + x * 4..y * pitch + x * 4 + 4].copy_from_slice(&color);
+                }
+            }
+            let mut jpeg = Vec::new();
+            encoder
+                .encode_bgra_jpeg(
+                    width as u32,
+                    height as u32,
+                    pitch as u32,
+                    &pixels,
+                    95,
+                    &mut jpeg,
+                )
+                .unwrap();
+            unsafe {
+                let stream = encoder.factory.CreateStream().unwrap();
+                stream.InitializeFromMemory(&jpeg).unwrap();
+                let decoder = encoder
+                    .factory
+                    .CreateDecoderFromStream(
+                        &stream,
+                        std::ptr::null(),
+                        WICDecodeMetadataCacheOnLoad,
+                    )
+                    .unwrap();
+                let frame = decoder.GetFrame(0).unwrap();
+                let (mut w, mut h) = (0, 0);
+                frame.GetSize(&mut w, &mut h).unwrap();
+                assert_eq!((w, h), (width as u32, height as u32));
+                let source = WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGRA, &frame).unwrap();
+                let mut decoded = vec![0; width * height * 4];
+                source
+                    .CopyPixels(std::ptr::null(), (width * 4) as u32, &mut decoded)
+                    .unwrap();
+                for y in [8, 16, 32, 40] {
+                    for x in [8, 24, 40, 56] {
+                        for channel in 0..3 {
+                            let actual = decoded[(y * width + x) * 4 + channel];
+                            let expected = pixels[y * pitch + x * 4 + channel];
+                            assert!(
+                                actual.abs_diff(expected) <= 15,
+                                "({x},{y}) channel {channel}: {actual} != {expected}"
+                            );
+                        }
                     }
                 }
             }
