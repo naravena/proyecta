@@ -1,6 +1,7 @@
 import { state } from './state.js';
 import { esc } from './format.js';
-import { empty } from './components.js';
+import { button, empty } from './components.js';
+import { hasTauri } from './commands.js';
 
 function nextSlideText(snapshot) {
   const cursor = snapshot.live;
@@ -23,6 +24,9 @@ export function remoteMarkup() {
   const session = state.lanSession;
   if (!session?.connected || session.role !== 'remote') {
     const isStage = session?.connected && session.role === 'stage';
+    const action = hasTauri
+      ? `${isStage ? '' : button('scan-qr', 'Escanear QR de Control', 'qr', 'primary')}<button type="button" class="button" data-tab="connect">Ir a Conectar</button>`
+      : `<button type="button" class="button" data-tab="connect">Ir a Conectar</button>`;
     return `<section class="remote-view">
       <h1>Control en vivo</h1>
       ${empty(
@@ -30,7 +34,7 @@ export function remoteMarkup() {
         isStage
           ? `Estás conectado a ${session.hostLabel} con el QR de Escenario. Para manejar diapositivas y pantalla negra, escanea el QR de Control.`
           : 'Escanea el código QR de Control en Proyecta Windows para pasar diapositivas, enviar elementos y controlar la pantalla desde aquí.',
-        `<button type="button" class="button" data-tab="connect">Ir a Conectar</button>`,
+        action,
       )}
     </section>`;
   }
@@ -44,7 +48,7 @@ export function remoteMarkup() {
     return `<section class="remote-view">
       <h1>Control en vivo</h1>
       <div class="connection-error" role="alert">${esc(state.remote.error || 'No se pudo obtener el estado actual de Proyecta.')}</div>
-      <div class="page-actions"><button type="button" class="button" data-tab="connect">Ir a Conectar</button></div>
+      <div class="page-actions">${button('remote-refresh', 'Reintentar', 'reset', 'primary')}${hasTauri ? button('scan-qr', 'Escanear nuevo QR', 'qr') : '<button type="button" class="button" data-tab="connect">Ir a Conectar</button>'}</div>
     </section>`;
   }
 
@@ -100,11 +104,12 @@ export function remoteMarkup() {
             ? `<div class="remote-service-list">${snapshot.service.map((entry, idx) => {
                 const isLiveEntry = cursor?.entryId === entry.id;
                 return `<div class="remote-entry ${isLiveEntry ? 'is-live' : ''}">
-                  <button type="button" class="remote-entry-button" disabled ${isLiveEntry ? 'aria-current="true"' : ''}>
+                  <button type="button" class="remote-entry-button" data-remote-entry="${esc(entry.id)}" ${isLiveEntry ? 'aria-current="true"' : ''}>
                     <span class="remote-entry-num">${idx + 1}</span>
                     <span class="remote-entry-info"><strong>${esc(entry.title)}</strong><span>${entry.slides.length} ${entry.slides.length === 1 ? 'diapositiva' : 'diapositivas'}${entry.key ? ` · ${esc(entry.key)}` : ''}</span></span>
-                    <span class="remote-entry-badge">${isLiveEntry ? 'En vivo' : 'Solo lectura'}</span>
+                    <span class="remote-entry-badge">${isLiveEntry ? 'En vivo' : 'Enviar'}</span>
                   </button>
+                  ${isLiveEntry && entry.slides.length > 1 ? `<div class="remote-slide-chips" aria-label="Diapositivas de ${esc(entry.title)}">${entry.slides.map((slide, sIdx) => `<button type="button" class="remote-slide-chip" data-remote-slide="${sIdx}" data-entry-id="${esc(entry.id)}" aria-pressed="${cursor.slideIndex === sIdx}">${esc(slide.label || String(sIdx + 1))}</button>`).join('')}</div>` : ''}
                 </div>`;
               }).join('')}</div>`
             : '<p class="helper">El servicio está vacío en Proyecta Windows.</p>'}

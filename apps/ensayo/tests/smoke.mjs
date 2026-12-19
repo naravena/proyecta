@@ -1069,6 +1069,83 @@ async function withIsolatedApp(caseName, body, options = {}) {
           );
         }),
     },
+
+    {
+      name: 'Perfiles de iglesia: acceso directo en Conectar y actualización de canciones',
+      fn: (name) =>
+        withIsolatedApp(name, async ({ page, shell }) => {
+          const profileId = 'cee12d71-5fee-435d-ac73-c46035ddbec1';
+          const memberId = 'a35dff07-88ee-45a3-b7ef-02a208c1c151';
+          await page.evaluate(
+            ({ profileId, memberId }) => {
+              /** @type {any} */ const win = window;
+              let linked = false;
+              let synced = false;
+              const baseInvoke = win.__TAURI__.core.invoke;
+              win.mockSharedAction = async (/** @type {any} */ request) => {
+                if (request.action === 'openDeviceProfiles') {
+                  return { unlocked: true, profiles: linked ? [{ id: profileId, userId: memberId, displayName: 'Elena', workspaceName: 'Atelier', bands: [] }] : [], active: null };
+                }
+                if (request.action === 'invitationProfiles') {
+                  return { profiles: [{ userId: memberId, displayName: 'Elena' }] };
+                }
+                if (request.action === 'link') {
+                  linked = true;
+                  return {
+                    unlocked: true,
+                    linkedProfileId: profileId,
+                    profiles: [{ id: profileId, userId: memberId, displayName: 'Elena', workspaceName: 'Atelier', bands: [] }],
+                    active: null,
+                  };
+                }
+                if (request.action === 'activate') {
+                  synced = true;
+                  return {
+                    unlocked: true,
+                    profiles: [{ id: profileId, userId: memberId, displayName: 'Elena', workspaceName: 'Atelier', bands: [] }],
+                    active: { id: profileId, scope: 'scope', connection: 'Sincronizado', phase: 'complete', availableSongs: 1, pending: [] },
+                  };
+                }
+                if (request.action === 'documents' || request.action === 'drafts') return [];
+                return {
+                  unlocked: true,
+                  profiles: linked ? [{ id: profileId, userId: memberId, displayName: 'Elena', workspaceName: 'Atelier', bands: [] }] : [],
+                  active: synced ? { id: profileId, scope: 'scope', connection: 'Sincronizado', phase: 'complete', availableSongs: 1, pending: [] } : null,
+                };
+              };
+              win.__TAURI__.core.invoke = async (/** @type {string} */ command, /** @type {any} */ args, /** @type {any} */ options) => {
+                if (command === 'get_mobile_library') {
+                  const lib = await baseInvoke(command, args, options);
+                  if (synced) {
+                    return {
+                      ...lib,
+                      songs: [
+                        ...lib.songs,
+                        { id: '99999999-9999-4999-8999-999999999999', title: 'Canción de Atelier', artist: 'Atelier', author: '', key: 'G', bpm: 78, timeSignature: '4/4', chords: '', notes: '', slides: [{ id: 's1', body: 'Letra nube', chordsBody: '[G]Letra nube' }] },
+                      ],
+                    };
+                  }
+                  return lib;
+                }
+                return baseInvoke(command, args, options);
+              };
+            },
+            { profileId, memberId },
+          );
+          await shell.goToConnect();
+          await page.getByRole('heading', { name: 'Iglesia y perfil en la nube', exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Añadir perfil de mi iglesia', exact: true }).click();
+          await page.getByLabel('Código de invitación o dispositivo').fill('c'.repeat(64));
+          await page.getByRole('button', { name: 'Consultar perfiles de la iglesia' }).click();
+          await page.getByLabel('Perfil existente').selectOption(memberId);
+          await page.getByRole('button', { name: 'Vincular' }).click();
+          await page.getByText('1 canciones disponibles', { exact: false }).waitFor();
+          await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+          await page.locator('#shared-cloud-state').filter({ hasText: 'Elena · Atelier' }).waitFor();
+          await shell.goToSongs();
+          await page.getByRole('button', { name: /^Canción de Atelier/ }).waitFor();
+        }),
+    },
   ], {
     async setup() {
       server = await startSmokeServer(webRoot);

@@ -15,7 +15,12 @@ async function vaultSave() {
   if (localOpen) {
     const saved=await update('local-profiles',current=>{
       if ((current?.revision || 0)!==vaultRevision) throw new Error('Los perfiles cambiaron en otra pestaña. Reabre el almacén antes de guardar.');
-      return {revision:vaultRevision+1,profiles:profiles.map(({session,...p})=>p)};
+      return {
+        revision:vaultRevision+1,
+        profiles:profiles.map(({session,...p})=>p),
+        lastActive:active ? {id:active.id,bandId:active.bandId} : (current?.lastActive || null),
+        locked: active ? false : Boolean(current?.locked),
+      };
     });
     vaultRevision=saved.revision;return;
   }
@@ -197,7 +202,14 @@ export async function dispatch(r) {
       const saved=await read('local-profiles');
       if (!saved && (await read('vault'))?.ciphertext) throw new Error('Hay perfiles cifrados anteriores: desbloquéalos para migrarlos sin perder datos.');
       generation++;active=null;profiles=(saved?.profiles || []).map(p=>({...p,session:''}));vaultRevision=saved?.revision || 0;localOpen=true;
-      if (!saved) await vaultSave();return status();
+      const last = !saved?.locked ? saved?.lastActive : null;
+      const target = last && profiles.find(p => p.id === last.id);
+      if (target) {
+        const band = last.bandId && target.bands.some(b => b.id === last.bandId) ? last.bandId : null;
+        active={id:target.id,bandId:band,scope:scopeOf(target,band),stopped:true,connection:'Copia local disponible; vuelve a iniciar sesión para sincronizar'};
+        await update(active.scope,value=>value || fresh());
+      }
+      return status();
     }
     case 'migrateLocal': {
       if (!key || localOpen) throw new Error('Desbloquea primero los perfiles anteriores');
@@ -205,7 +217,18 @@ export async function dispatch(r) {
       localOpen=true;key=null;vaultRevision=saved.revision;return status();
     }
     case 'unlock': await unlock(r.phrase);return status();
-    case 'lock': generation++;key=null;localOpen=false;profiles=[];active=null;return status();
+    case 'lock': {
+      const wasLocal = localOpen;
+      generation++;key=null;localOpen=false;profiles=[];active=null;
+      if (wasLocal) {
+        const saved = await update('local-profiles', current => {
+          if (!current) return current;
+          return { ...current, revision: (current.revision || 0) + 1, locked: true };
+        });
+        vaultRevision = saved?.revision || vaultRevision;
+      }
+      return status();
+    }
     case 'status':
     case 'syncStatus':return status();
     case 'invitationProfiles': return request({base:r.base},'/invitations/profiles',{token:r.token});
@@ -249,7 +272,7 @@ export async function dispatch(r) {
       const p=profileInfo(r.id);
       if(r.band && !p.bands.some(b=>b.id===r.band)) throw new Error('Banda no disponible');
       generation++;active={id:p.id,bandId:r.band || null,scope:scopeOf(p,r.band),stopped:!p.session,...(!p.session?{connection:'Copia local disponible; vuelve a iniciar sesión para sincronizar'}:{})};retryAt=0;
-      await update(active.scope,value=>value || fresh());if(p.session) void sync();return status();
+      await update(active.scope,value=>value || fresh());if(localOpen) await vaultSave();if(p.session) void sync();return status();
     }
     case 'foreground': if(r.active) void sync();return null;
     case 'reconnect': if (active) {profile(active.id);active.stopped = false; retryAt = 0; } await sync();return status();

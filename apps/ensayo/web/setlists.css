@@ -1,19 +1,131 @@
-.setlists h1 { font-weight: var(--weight-medium); }
-.setlist-list { display: grid; gap: var(--space-3); }
-.setlists .set-card { display: flex; flex-direction: column; min-height: var(--control-min); border-radius: var(--radius-medium); padding: var(--space-4); }
-.local-notice { padding: var(--space-4); border-radius: var(--radius-medium); background: var(--surface); color: var(--muted); line-height: var(--line-body); font-size: var(--type-label); }
+﻿.setlists h1 { font-weight: var(--weight-medium); }
+.setlist-list { display: grid; gap: var(--space-2); }
+.setlists .set-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 4.5rem;
+  border-radius: var(--md-sys-shape-medium);
+  padding: var(--space-3) var(--space-4);
+}
+.set-card-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--space-1); }
+.set-card-body strong {
+  font-size: var(--md-sys-typescale-title-medium-size);
+  line-height: var(--md-sys-typescale-title-medium-line);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+.set-card-body span {
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--md-sys-typescale-body-medium-line);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.local-notice {
+  padding: var(--space-4);
+  border-radius: var(--md-sys-shape-medium);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface-variant);
+  line-height: var(--line-body);
+  font-size: var(--md-sys-typescale-body-medium-size);
+}
 #setlist-form label, #add-to-setlist-form label { display: block; margin-bottom: var(--space-4); }
 #setlist-form .dialog-heading h2 { min-width: 0; overflow-wrap: anywhere; }
-#setlist-form .setlist-song { flex-wrap: wrap; border-radius: var(--radius-small); font-size: var(--type-body); }
+#setlist-form .setlist-song { flex-wrap: wrap; border-radius: var(--md-sys-shape-small); font-size: var(--md-sys-typescale-body-large-size); }
 #setlist-form .setlist-song strong { min-width: 6rem; }
-#setlist-form .setlist-song small { font-size: var(--type-label); }
+#setlist-form .setlist-song small { font-size: var(--md-sys-typescale-label-large-size); }
 #setlist-form .entry-actions { flex-wrap: wrap; }
-#setlist-form .entry-actions button { min-width: var(--control-min); min-height: var(--control-min); font-size: var(--type-body); border-radius: var(--radius-full); }
-#setlist-form .field, #add-to-setlist-form .field { font-size: var(--type-body); }
-dialog[data-kind='add-to-setlist'] { margin: auto auto var(--safe-bottom); border-radius: var(--radius-large) var(--radius-large) 0 0; }
+#setlist-form .entry-actions button {
+  min-width: var(--control-min);
+  min-height: var(--control-min);
+  font-size: var(--md-sys-typescale-body-large-size);
+  border: 0;
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  border-radius: var(--md-sys-shape-full);
+}
+#setlist-form .field, #add-to-setlist-form .field { font-size: var(--md-sys-typescale-body-large-size); }
 .keep-reading-key { display: flex !important; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; min-height: var(--control-min); line-height: var(--line-body); }
-.keep-reading-key input { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--accent); }
-@media (min-width: 840px) { .setlist-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.keep-reading-key input { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--md-sys-color-primary); }
+
+.setlists-detail-pane { display: none; }
+
+@media (min-width: 600px) and (max-width: 839px) {
+  .setlist-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 599px) {
-  dialog[data-kind='setlist'] { width: calc(100% - var(--safe-left) - var(--safe-right)); max-width: none; max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); border-radius: 0; padding: var(--space-4); }
+  dialog[data-kind='setlist'] {
+    width: calc(100% - var(--safe-left) - var(--safe-right));
+    max-width: none;
+    height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+    max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+    margin: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    border-radius: 0;
+    padding: 0 var(--space-4) var(--space-4);
+  }
+  dialog[data-kind='setlist'] .dialog-heading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--md-sys-color-surface-container-high);
+    padding: var(--space-3) 0;
+    margin-bottom: var(--space-4);
+  }
+}
+
+/* M3 Expanded (>=840px): Canonical List-Detail for Setlists */
+@media (min-width: 840px) {
+  .setlists-layout.has-items {
+    display: grid;
+    grid-template-columns: minmax(19rem, 24rem) minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+  }
+  .setlists-list-pane { min-width: 0; }
+  .setlists .set-card.is-selected {
+    background: var(--md-sys-color-secondary-container);
+  }
+  .setlists-detail-pane {
+    display: block;
+    position: sticky;
+    top: var(--space-4);
+    min-width: 0;
+    padding: var(--space-5);
+    background: var(--md-sys-color-surface-container-low);
+    border-radius: var(--md-sys-shape-large);
+  }
+  .setlist-preview-entries {
+    list-style: none;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-2);
+  }
+  .setlist-preview-row {
+    width: 100%;
+    min-height: 4.5rem;
+    padding: var(--space-3) var(--space-4);
+    border: 0;
+    border-radius: var(--md-sys-shape-medium);
+    background: var(--md-sys-color-surface-container-lowest);
+    color: var(--md-sys-color-on-surface);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    text-align: left;
+  }
+  .entry-index {
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--md-sys-shape-full);
+    background: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+    display: grid;
+    place-items: center;
+    font-size: var(--md-sys-typescale-label-large-size);
+    font-weight: var(--weight-medium);
+    flex: none;
+  }
 }

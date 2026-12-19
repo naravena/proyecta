@@ -9,9 +9,9 @@ export function importPanel() {
   showDialog(`<div class="dialog-heading"><h2>Importar canciones</h2></div>
     <p>Selecciona un archivo ChordPro (.cho, .pro, .chordpro) o un cancionero JSON.</p>
     <p class="helper">Funciona sin Internet. Se añaden canciones nuevas; los duplicados se omiten, sin sobrescribir tus canciones. Máximo 16 MB.</p>
-    <input id="import-file" type="file" accept=".json,.cho,.pro,.chordpro,.chord,.crd,text/plain,application/json" hidden />
+    <input id="import-file" type="file" accept=".json,.cho,.pro,.chordpro,.chord,.crd,text/plain,application/json,application/octet-stream" hidden />
     <p id="file-status" role="status"></p><p id="form-error" role="alert" tabindex="-1"></p>
-    <div class="sheet-actions">${button('choose-import','Elegir archivo','down','primary')}${button('close','Cancelar')}</div>`, 'import');
+    <div class="dialog-actions">${button('close','Cancelar',null,'text-button')}${button('choose-import','Elegir archivo','down','primary')}</div>`, 'import');
 }
 
 export function exportPanel(id = null) {
@@ -22,7 +22,7 @@ export function exportPanel(id = null) {
     <p>${song ? esc(song.title) : `${state.library.songs.length} canciones`} con metadatos, acordes y notas. <strong>No incluye repertorios.</strong></p>
     <p class="helper">Las canciones originales se conservan. Formato disponible: JSON de Proyecta.</p>
     <p id="file-status" role="status"></p><p id="form-error" role="alert" tabindex="-1"></p>
-    <div class="sheet-actions">${button('save-export','Guardar JSON','up','primary')}${button('close','Cancelar')}</div>`, 'export');
+    <div class="dialog-actions">${button('close','Cancelar',null,'text-button')}${button('save-export','Guardar JSON','up','primary')}</div>`, 'export');
 }
 
 function fileError(error) {

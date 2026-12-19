@@ -1,4 +1,4 @@
-.viewer-view { max-width: 72rem; margin: auto; padding-bottom: var(--space-5); }
+﻿.viewer-view { max-width: 72rem; margin: auto; padding-bottom: var(--space-5); }
 .viewer-header {
   display: flex;
   flex-wrap: wrap;

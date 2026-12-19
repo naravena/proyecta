@@ -1,6 +1,7 @@
 import { state } from './state.js';
 import { esc } from './format.js';
-import { empty } from './components.js';
+import { button, empty } from './components.js';
+import { hasTauri } from './commands.js';
 
 function nextStageContent(snapshot) {
   const cursor = snapshot.live;
@@ -101,12 +102,15 @@ function stageCanvas(snapshot, entry, slide) {
 export function viewerMarkup() {
   const session = state.lanSession;
   if (!session?.connected) {
+    const action = hasTauri
+      ? `${button('scan-qr', 'Escanear QR de Proyección', 'qr', 'primary')}<button type="button" class="button" data-tab="connect">Ir a Conectar</button>`
+      : `<button type="button" class="button" data-tab="connect">Ir a Conectar</button>`;
     return `<section class="viewer-view">
       <h1>Visor de proyecciones</h1>
       ${empty(
         'Mira las proyecciones en tiempo real',
         'Escanea el código QR de Proyección / Escenario o Control en Proyecta Windows para ver en tu pantalla la proyección principal o de escenario en modo solo lectura.',
-        `<button type="button" class="button" data-tab="connect">Ir a Conectar</button>`,
+        action,
       )}
     </section>`;
   }
@@ -120,7 +124,7 @@ export function viewerMarkup() {
     return `<section class="viewer-view">
       <h1>Visor de proyecciones</h1>
       <div class="connection-error" role="alert">${esc(state.viewer.error || 'No se pudo obtener la proyección actual.')}</div>
-      <div class="page-actions"><button type="button" class="button" data-tab="connect">Ir a Conectar</button></div>
+      <div class="page-actions">${button('viewer-refresh', 'Reintentar', 'reset', 'primary')}${hasTauri ? button('scan-qr', 'Escanear nuevo QR', 'qr') : '<button type="button" class="button" data-tab="connect">Ir a Conectar</button>'}</div>
     </section>`;
   }
 
@@ -176,6 +180,7 @@ export function viewerMarkup() {
         <details class="panel viewer-info-panel"><summary>Información y canciones offline</summary>
           <h2>Salida activa: ${esc(outputMeta.label)}</h2>
           <p class="helper">Equipo: ${esc(snapshot.hostLabel)}. Modo monitor de <strong>solo lectura</strong>. No altera lo que está proyectando el ordenador principal.</p>
+          ${snapshot.role === 'stage' && hasTauri ? `<div class="page-actions"><button type="button" class="button primary" data-action="download-lan-session" data-connection>Descargar canciones offline</button></div>` : ''}
         </details>
 
         <details class="panel viewer-order-panel"><summary>Orden actual</summary>

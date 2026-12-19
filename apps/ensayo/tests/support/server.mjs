@@ -10,6 +10,8 @@ const SMOKE_ALLOWLIST = new Set([
   'controller.js',
   'state.js',
   'commands.js',
+  'native.js',
+  'motion.js',
   'format.js',
   'components.js',
   'shell.js',

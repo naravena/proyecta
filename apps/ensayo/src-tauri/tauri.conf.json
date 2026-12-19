@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Proyecta Ensayo",
         "width": 430,
         "height": 860

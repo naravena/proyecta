@@ -61,8 +61,9 @@ function parseInviteInput(invitation, advancedBase, advancedToken) {
   return { server, secret };
 }
 
-export async function openCollaboration(invoke, openPublication, onChange, { desktop = false, webLocal = false, deviceLocal = false } = {}) {
+export async function openCollaboration(invoke, openPublication, onChange, { desktop = false, webLocal = false, deviceLocal = false, focusLink = false } = {}) {
   let pendingInviteCode = consumeInviteFromLocation();
+  let userLocked = false;
   const dialog = document.createElement("dialog");
   dialog.className = desktop ? "shared-dialog shared-dialog-desktop" : "shared-dialog";
   const heading = document.createElement("h2");
@@ -142,31 +143,38 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       }
     }
   }
-  const statusTimer = desktop ? setInterval(async () => {
+  const statusTimer = setInterval(async () => {
     const scope = state?.active?.scope;
     if (!dialog.open || !scope || busy) return;
+    const prevPhase = state?.active?.phase;
+    const prevSongs = state?.active?.availableSongs;
     try {
       const current = (await send({action:"syncStatus"})).active;
       if (dialog.open && current?.scope === scope && state?.active?.scope === scope && !busy) {
         updateSync(current);
+        if ((prevPhase !== "complete" && current?.phase === "complete") || current?.availableSongs !== prevSongs) {
+          onChange?.().catch(() => {});
+          if (!desktop && prevPhase !== "complete" && current?.phase === "complete") {
+            await refresh();
+          }
+        }
       }
     } catch { /* Refresh and reconnect remain available. */ }
-  }, 1600) : null;
+  }, 1600);
   const windowsVault = (request) => invoke("windows_vault", { request });
   async function finishAuthentication(request) {
-    if (desktop) {
-      progress.hidden = false;
-      message.textContent = "Autenticando con el servidor";
-    }
+    progress.hidden = false;
+    message.textContent = "Autenticando con el servidor";
     let linked;
     try {
       linked = await send(request);
     } finally {
-      if (desktop) progress.hidden = true;
+      progress.hidden = true;
     }
-    if (desktop && linked?.linkedProfileId) {
+    if (linked?.linkedProfileId) {
       await send({action:"activate", id:linked.linkedProfileId, band:null});
-      selectedSection = "library";
+      if (desktop) selectedSection = "library";
+      onChange?.().catch(() => {});
     }
     await refresh();
   }
@@ -316,7 +324,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     }
     const profiles = section("Perfiles y dispositivo", "profile");
     if (!state.unlocked) {
-      if (webLocal || deviceLocal) {
+      if ((webLocal || deviceLocal) && !userLocked) {
         try {
           await send({action:webLocal ? "openLocal" : "openDeviceProfiles"});
           if (version === renderVersion) await refresh();
@@ -324,6 +332,15 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         } catch (error) {
           text(profiles, error instanceof Error ? error.message : "No se pudieron abrir los perfiles locales.");
         }
+      }
+      if ((webLocal || deviceLocal) && userLocked) {
+        text(profiles, "Los perfiles están bloqueados temporalmente. Tus canciones locales siguen disponibles.");
+        button(profiles, "Abrir perfiles del dispositivo", async () => {
+          userLocked = false;
+          await send({action:webLocal ? "openLocal" : "openDeviceProfiles"});
+          await refresh();
+        }).className = "btn primary";
+        return;
       }
       const windows = desktop ? await windowsVault({ action: "status" }).catch(() => null) : null;
       if (version !== renderVersion) return;
@@ -387,6 +404,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       return;
     }
     button(profiles, "Bloquear perfiles", async () => {
+      userLocked = true;
       await send({ action: "lock" });
       await refresh();
     });
@@ -769,9 +787,10 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     account.append(inviteBox);
     const linking = document.createElement("details");
     text(linking, "Unirme con código o invitación", "summary");
-    linking.open = !hasProfiles || Boolean(pendingInviteCode);
+    linking.open = !hasProfiles || Boolean(pendingInviteCode) || focusLink;
     (hasProfiles ? panes.get("devices") || profiles : profiles).append(linking);
     if (desktop) linking.open = true;
+    text(linking, "Pega el enlace o código de invitación de tu iglesia y pulsa «Consultar perfiles de la iglesia» para seleccionar tu perfil creado, o escribe tu nombre para crear uno nuevo.");
     const code = field(
       linking,
       "Código de invitación o dispositivo",
@@ -780,6 +799,16 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     );
     code.autocomplete = "off";
     pendingInviteCode = "";
+    const inviteProfile = select(linking, "Perfil existente", [["", "Crear identidad nueva"]]);
+    button(linking, "Consultar perfiles de la iglesia", async () => {
+      const {server,secret}=parseInviteInput(code.value,base.value,token.value);
+      const result=await send({action:"invitationProfiles",base:server,token:secret});
+      inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
+      for (const p of result.profiles) inviteProfile.add(new Option(p.displayName,p.userId));
+      message.textContent = result.profiles.length
+        ? `${result.profiles.length} perfil(es) disponibles en la iglesia. Elige uno o crea identidad nueva.`
+        : "No hay perfiles pendientes de asignar; puedes crear una identidad nueva.";
+    });
     const identityLink = hasProfiles
       ? select(linking, "Identidad al unirte", [
           ["", "Nueva identidad en este dispositivo"],
@@ -805,15 +834,8 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     );
     const name = field(linking, "Nombre visible");
     const label = field(linking, "Nombre de este dispositivo", "Proyecta");
-    const inviteProfile = select(linking, "Perfil existente", [["", "Crear identidad nueva"]]);
-    button(linking, "Consultar perfiles de la iglesia", async () => {
-      const {server,secret}=parseInviteInput(code.value,base.value,token.value);
-      const result=await send({action:"invitationProfiles",base:server,token:secret});
-      inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
-      for (const p of result.profiles) inviteProfile.add(new Option(p.displayName,p.userId));
-    });
     inviteProfile.onchange = () => { if (inviteProfile.value) name.value=inviteProfile.selectedOptions[0].textContent || ""; };
-    button(linking, "Vincular", async () => {
+    const linkBtn = button(linking, "Vincular", async () => {
       if (identityLink?.value && inviteProfile.value) throw new Error("Elige un perfil de la iglesia o una identidad vinculada, no ambos.");
       const invitation = code.value;
       const advancedToken = token.value;
@@ -834,6 +856,8 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         ...(inviteProfile.value ? { profileId: inviteProfile.value } : {}),
       });
     });
+    linkBtn.className = "btn primary";
+    if (focusLink) queueMicrotask(() => linking.scrollIntoView({ block: "nearest" }));
     const adminAccess = document.createElement("details");
     text(
       adminAccess,

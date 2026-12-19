@@ -612,6 +612,87 @@ let browser;
         });
       },
     },
+    {
+      name: 'Ensayo: añadir perfil precreado de iglesia lo activa automáticamente y actualiza biblioteca',
+      fn: async () => {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(3000);
+        try {
+          /** @type {any[]} */
+          const actions = [];
+          let statusPolls = 0;
+          let libraryRefreshCalls = 0;
+          const profileId = 'cee12d71-5fee-435d-ac73-c46035ddbec1';
+          const memberId = 'a35dff07-88ee-45a3-b7ef-02a208c1c151';
+          let linked = false;
+          let activated = false;
+          await page.exposeFunction('invokeShared', (/** @type {string} */ _command, /** @type {any} */ { request }) => {
+            actions.push(request);
+            if (request.action === 'openDeviceProfiles') {
+              return { unlocked: true, profiles: [], active: null };
+            }
+            if (request.action === 'invitationProfiles') {
+              return { profiles: [{ userId: memberId, displayName: 'Músico Atelier' }] };
+            }
+            if (request.action === 'link') {
+              linked = true;
+              return {
+                unlocked: true,
+                linkedProfileId: profileId,
+                profiles: [{ id: profileId, userId: memberId, displayName: 'Músico Atelier', workspaceName: 'Atelier', bands: [] }],
+                active: null,
+              };
+            }
+            if (request.action === 'activate') {
+              activated = true;
+              return {
+                unlocked: true,
+                profiles: [{ id: profileId, userId: memberId, displayName: 'Músico Atelier', workspaceName: 'Atelier', bands: [] }],
+                active: { id: profileId, scope: 'scope', connection: 'Descargando cancionero', phase: 'download', availableSongs: 0, downloadedSongs: 1, totalSongs: 3, pending: [] },
+              };
+            }
+            if (request.action === 'syncStatus') {
+              statusPolls++;
+              return {
+                unlocked: true,
+                profiles: [{ id: profileId, userId: memberId, displayName: 'Músico Atelier', workspaceName: 'Atelier', bands: [] }],
+                active: { id: profileId, scope: 'scope', connection: 'Sincronizado', phase: 'complete', availableSongs: 3, downloadedSongs: 3, totalSongs: 3, pending: [] },
+              };
+            }
+            if (request.action === 'documents' || request.action === 'drafts') return [];
+            return {
+              unlocked: true,
+              profiles: linked ? [{ id: profileId, userId: memberId, displayName: 'Músico Atelier', workspaceName: 'Atelier', bands: [] }] : [],
+              active: activated
+                ? { id: profileId, scope: 'scope', connection: statusPolls ? 'Sincronizado' : 'Descargando cancionero', phase: statusPolls ? 'complete' : 'download', availableSongs: statusPolls ? 3 : 0, pending: [] }
+                : null,
+            };
+          });
+          await page.exposeFunction('notifyLibraryChange', () => {
+            libraryRefreshCalls++;
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const { openCollaboration } = await import('/collaboration.js');
+            await openCollaboration(/** @type {any} */ (window).invokeShared, null, /** @type {any} */ (window).notifyLibraryChange, { deviceLocal: true, focusLink: true });
+          });
+          await page.getByLabel('Código de invitación o dispositivo').fill('b'.repeat(64));
+          await page.getByRole('button', { name: 'Consultar perfiles de la iglesia' }).click();
+          await page.getByLabel('Perfil existente').selectOption(memberId);
+          assert.equal(await page.getByLabel('Nombre visible', { exact: true }).inputValue(), 'Músico Atelier');
+          await page.getByRole('button', { name: 'Vincular' }).click();
+          await page.waitForFunction(() => true);
+          await page.getByText('3 canciones disponibles', { exact: false }).waitFor({ timeout: 4000 });
+          assert(actions.some((a) => a.action === 'link' && a.profileId === memberId));
+          assert(actions.some((a) => a.action === 'activate' && a.id === profileId));
+          assert(libraryRefreshCalls >= 1);
+          assert.equal(await page.getByLabel('Clave local', { exact: true }).count(), 0);
+        } finally {
+          await page.close();
+        }
+      },
+    },
   ], {
     async setup() {
       await new Promise((done, reject) => {

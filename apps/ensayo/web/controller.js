@@ -1,17 +1,18 @@
 import { openCollaboration } from './collaboration.js';
 import { state, preference } from './state.js';
 import { invoke, hasTauri } from './commands.js';
-import { loading, message } from './components.js';
+import { loading, message, button } from './components.js';
 import { shell } from './shell.js';
 import { notify, showActivity, applyTheme, showDialog, closeDialog, confirmDelete } from './feedback.js';
-import { navigate, openReader, goBack, installNavigation } from './navigation.js';
-import { syncCloud as synchronize, connectCloud, disconnectCloud, downloadSongs, reviewConflict, chooseConflict, resolveConflict, updateConnectionUI } from './connections.js';
+import { installNativeBehavior, installIncomingLanLink, setKeepScreenOn, setViewerFullscreen, haptic } from './native.js';
+import { installMotion } from './motion.js';
+import { navigate, openReader, goBack, installNavigation, scrollContainer, resetScroll } from './navigation.js';
+import { syncCloud as synchronize, connectCloud, disconnectCloud, downloadSongs, connectLanLink, scanAndConnectQr, cancelQrAndRestore, downloadFromActiveSession, disconnectLanSession, refreshRemoteState, sendRemoteCommand, refreshViewerState, reviewConflict, chooseConflict, resolveConflict, updateConnectionUI, refreshSharedStatus } from './connections.js';
 import { screenMarkup } from './screens.js';
 import { setlistEditorMarkup, addToSetlistMarkup, newOccurrence, moveOccurrence } from './setlists.js';
 import { readerMarkup } from './reader.js';
-import { songById, songList, songActionsMarkup } from './catalog.js';
+import { songById, songList, matchingSongs, songActionsMarkup } from './catalog.js';
 import { songEditorMarkup, songDraft, validateSongForm } from './song-form.js';
-import * as lan from './lan-web.js';
 import { importPanel, exportPanel, saveExport, importSelectedFile } from './song-files.js';
 const root = document.querySelector('#app');
 const modal = document.querySelector('#modal');
@@ -23,13 +24,14 @@ async function refreshCloudStatus() { state.cloudStatus = await invoke('get_clou
 function syncCloud(push=false, quiet=false) { return synchronize(push, quiet, render); }
 
 function setlistEditor(setlist = null) {
+  if (setlist?.id) state.previewSetlistId = setlist.id;
   state.editingSetlist = setlist ? structuredClone(setlist) : { id: crypto.randomUUID(), name: '', date: '', entries: [] };
   drawSetlistEditor();
 }
 
 function captureSetlist() { const form = document.querySelector('#setlist-form'); if (form && state.editingSetlist) { state.editingSetlist.name = form.elements.name.value; state.editingSetlist.date = form.elements.date.value; } }
 
-const songWrites = new Set(['save_mobile_song', 'delete_mobile_song', 'download_mobile_songbook']);
+const songWrites = new Set(['save_mobile_song', 'delete_mobile_song', 'download_mobile_songbook', 'download_from_lan_session']);
 async function mutate(command, args) {
   if (state.busy) return null;
   state.busy = true;
@@ -76,54 +78,72 @@ async function addToSetlist(context) {
   state.addToSetlist = { songId: context.id, semitones: context.semitones, readingKey: view.key, preferredSetlistId: context.setlistId };
   showDialog(addToSetlistMarkup(), 'add-to-setlist');
 }
+function previewSongId() {
+  const list = matchingSongs();
+  return (state.previewSongId && list.some(song => song.id === state.previewSongId)) ? state.previewSongId : list[0]?.id;
+}
+async function openSharedPanel({ focusLink = false } = {}) {
+  await openCollaboration(
+    invoke,
+    null,
+    () => refreshSharedStatus({ refreshLibrary: true, render }),
+    { webLocal: !hasTauri, deviceLocal: hasTauri, focusLink },
+  );
+}
 const actions = {
-  'shared-library': async () => { await openCollaboration(invoke, null, async () => { state.library = await invoke('get_mobile_library'); render(); }, {webLocal: !hasTauri,deviceLocal:hasTauri}); },
+  'shared-library': () => openSharedPanel({ focusLink: false }),
+  'add-church-profile': () => openSharedPanel({ focusLink: true }),
   'sync-songbook': async () => {
     try {
-      const status=await invoke('shared_action',{request:{action:'status'}}),active=status.active;
-      if(!active) throw new Error('Abre primero un perfil de la iglesia.');
-      const profile=status.profiles.find(p=>p.id===active.id);
-      if(!confirm(`¿Sincronizar las canciones locales con ${profile?.workspaceName || profile?.workspaceId || 'la iglesia activa'}?`)) return;
-      const result=await invoke('shared_action',{request:{action:'syncLocalSongbook',scope:active.scope}});
-      notify(result.needsAuthentication ? `${result.queued} cambio(s) guardado(s); inicia sesión para enviarlos.` : `${result.queued} cambio(s) preparado(s); revisa los pendientes y conflictos en colaboración.`);
+      state.sharedError = '';
+      state.sharedNotice = '';
+      const status = await invoke('shared_action', { request: { action: 'status' } });
+      const active = status.active;
+      if (!active) throw new Error('Abre primero un perfil de la iglesia.');
+      const profile = status.profiles.find(p => p.id === active.id);
+      if (!confirm(`¿Sincronizar las canciones locales con ${profile?.workspaceName || profile?.workspaceId || 'la iglesia activa'}?`)) return;
+      const result = await invoke('shared_action', { request: { action: 'syncLocalSongbook', scope: active.scope } });
+      await refreshSharedStatus({ refreshLibrary: true, render });
+      const msg = result.needsAuthentication
+        ? `${result.queued} cambio(s) guardado(s); inicia sesión para enviarlos.`
+        : `${result.queued} cambio(s) preparado(s); revisa los pendientes y conflictos en colaboración.`;
+      notify(msg);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'No se pudo sincronizar el cancionero.';
+      notify(msg);
     }
-    catch(error){notify(error instanceof Error ? error.message : 'No se pudo sincronizar el cancionero.');}
   },
-  async 'connect-lan'() {
-    const input = document.querySelector('#lan-url');
-    const url = input.value.trim();
-    input.value = '';
-    try {
-      const result = await lan.connect(url);
-      state.lanSession = result.session;
-      state.remote = { snapshot: result.snapshot, error: '', connectionState: 'connected' };
-      state.viewer = { snapshot: result.snapshot, error: '', output: 'projector', clean: false };
-      state.connection.lanError = '';
-      navigate(result.session.role === 'remote' ? 'live' : 'viewer', render);
-    } catch { state.connection.lanError = 'No se pudo conectar. Comprueba el enlace, la red y los permisos del navegador.'; render(); }
-  },
-  'disconnect-lan'() { lan.disconnect(); state.lanSession = null; state.remote.snapshot = null; state.viewer.snapshot = null; navigate('connect', render); },
-  'remote-next': () => sendLan({ type: 'step_live', delta: 1 }),
-  'remote-prev': () => sendLan({ type: 'step_live', delta: -1 }),
-  'remote-toggle-blank': () => sendLan({ type: 'set_blank', blank: state.remote.snapshot?.blankMode !== 'black' }),
-  'remote-go-live': () => sendLan({ type: 'go_live' }),
-  'remote-clear-alert': () => sendLan({ type: 'clear_alert' }),
-  'viewer-clean'() { state.viewer.clean = !state.viewer.clean; render(); },
   theme() { state.dark = !state.dark; preference.set('ensayo-dark', state.dark); render(); },
   async 'cloud-sync'() { await syncCloud(true); },
   async 'cloud-pull'() { await syncCloud(false); },
   'cloud-disconnect': () => disconnectCloud(render),
+  'scan-qr': () => scanAndConnectQr(render),
+  'cancel-qr': () => cancelQrAndRestore(render),
+  'connect-lan': () => connectLanLink(document.querySelector('#lan-url')?.value || '', render),
+  'disconnect-lan': () => disconnectLanSession(render),
+  'download-lan-session': () => downloadFromActiveSession(render),
+  'remote-refresh': () => refreshRemoteState({}, render),
+  'remote-next': () => sendRemoteCommand({ type: 'step_live', delta: 1 }, render),
+  'remote-prev': () => sendRemoteCommand({ type: 'step_live', delta: -1 }, render),
+  'remote-toggle-blank': () => sendRemoteCommand({ type: 'set_blank', blank: state.remote.snapshot?.blankMode !== 'black' }, render),
+  'remote-go-live': () => sendRemoteCommand({ type: 'go_live' }, render),
+  'remote-clear-alert': () => sendRemoteCommand({ type: 'clear_alert' }, render),
+  'viewer-clean'() { state.viewer.clean = !state.viewer.clean; haptic('selection'); render(); },
+  'viewer-refresh': () => refreshViewerState({}, render),
   'choose-local': () => chooseConflict(true),
   'choose-remote': () => chooseConflict(false),
   'confirm-conflict': () => resolveConflict(render),
-  'new-song': () => songEditor(), 'edit-song': () => editSong(state.reader?.id),
+  'new-song': () => songEditor(),
+  'edit-song': () => editSong(state.reader?.id),
   'edit-selected-song': () => editSong(state.selectedSongId),
+  'edit-preview-song': () => editSong(previewSongId()),
   'export-selected-song': () => exportPanel(state.selectedSongId),
   'delete-selected-song': () => deleteSong(state.selectedSongId),
   'save-export': saveExport,
   'choose-import'() { const input = document.querySelector('#import-file'); input.value = ''; input.click(); },
   'all-songs'() { state.inSetlistsOnly = false; render(); },
   'setlist-songs'() { state.inSetlistsOnly = true; render(); },
+  'clear-filters'() { state.query = ''; state.inSetlistsOnly = false; render(); },
   close: closeDialog,
   back() { goBack(render); },
   'transpose-down'() { transposeTo(state.reader.semitones - 1); },
@@ -148,50 +168,36 @@ const actions = {
   'edit-setlist-again': () => drawSetlistEditor(),
   'add-to-setlist': () => addToSetlist(state.reader),
   'add-selected-to-setlist': () => addToSetlist({id:state.selectedSongId,semitones:0}),
+  'add-preview-to-setlist': () => { const id = previewSongId(); if (id) addToSetlist({ id, semitones: 0 }); },
   'delete-setlist'() { captureSetlist(); confirmDelete('Eliminar repertorio','Se elimina solo este repertorio y sus apariciones. Las canciones seguirán en tu cancionero.','confirm-delete-setlist','edit-setlist-again'); },
   async 'confirm-delete-setlist'() { if (await mutate('delete_mobile_setlist',{id:state.editingSetlist.id})) { closeDialog(); render(); notify('Repertorio eliminado.'); } },
   async 'save-key'() { const setlist = structuredClone(state.library.setlists.find(item=>item.id===state.reader.setlistId)); const entry=setlist?.entries.find(item=>item.id===state.reader.entryId); if (!entry) return; entry.semitones=state.reader.semitones; if (await mutate('save_mobile_setlist',{setlist})) { renderReader(); notify('Tono guardado solo en este repertorio.'); } },
   'previous-song': () => moveSong(-1), 'next-song': () => moveSong(1),
   download: () => downloadSongs(render),
+  'retry-startup': () => start(),
 };
-async function sendLan(command) {
-  if (sendingLan) return;
-  sendingLan = true;
-  lanRevision++;
-  const session = state.lanSession;
-  try { const snap = await lan.action(command); if (state.lanSession === session) { state.remote.snapshot = snap; state.viewer.snapshot = snap; render(); } }
-  catch { if (state.lanSession === session) notify('No se pudo enviar la orden. No se volverá a enviar automáticamente.'); }
-  finally { lanRevision++; sendingLan = false; }
-}
-let pollingLan = false;
-let sendingLan = false;
-let lanRevision = 0;
-async function pollLan() {
-  if (pollingLan || sendingLan || !state.lanSession || document.hidden || !['live', 'viewer'].includes(state.tab)) return;
-  const session = state.lanSession;
-  const revision = lanRevision;
-  pollingLan = true;
-  try {
-    const snap = await lan.refresh();
-    if (state.lanSession !== session || revision !== lanRevision) return;
-    const changed = state.viewer.snapshot?.version !== snap.version;
-    state.viewer.snapshot = snap; state.remote.snapshot = snap;
-    state.remote.connectionState = 'connected';
-    const status = document.querySelector('[data-lan-status]'); if (status) status.textContent = 'Conectado';
-    if (changed && !document.activeElement?.closest('#remote-alert-form')) render();
-  } catch {
-    if (state.lanSession === session) { state.remote.connectionState = 'reconnecting'; const status = document.querySelector('[data-lan-status]'); if (status) status.textContent = 'Conexión interrumpida · contenido posiblemente desactualizado'; }
-  } finally { pollingLan = false; }
-}
-function moveSong(delta) { const setlist=state.library.setlists.find(item=>item.id===state.reader.setlistId); const index=setlist?.entries.findIndex(entry=>entry.id===state.reader.entryId); const entry=setlist?.entries[index+delta]; if (entry) { state.reader={id:entry.songId,semitones:entry.semitones,setlistId:setlist.id,entryId:entry.id}; window.scrollTo(0,0); render(); } }
+
+function moveSong(delta) { const setlist=state.library.setlists.find(item=>item.id===state.reader.setlistId); const index=setlist?.entries.findIndex(entry=>entry.id===state.reader.entryId); const entry=setlist?.entries[index+delta]; if (entry) { state.reader={id:entry.songId,semitones:entry.semitones,setlistId:setlist.id,entryId:entry.id}; resetScroll(); render(); } }
+
 document.addEventListener('click', async event => {
   const target=event.target.closest('button'); if (!target || target.disabled || state.busy || state.pendingAction || state.submitting || state.filePending) return;
   state.pendingAction = target.dataset.action || target.dataset.resolveId || 'navigation';
   try {
     if (target.dataset.reviewConflict) { if (!state.syncing) reviewConflict(target.dataset.reviewConflict); return; }
-    if (target.dataset.action && actions[target.dataset.action]) { target.disabled=true; try { await actions[target.dataset.action](); } finally { target.disabled=false; } }
-    else if (target.dataset.tab) navigate(target.dataset.tab, render);
-    else if (target.dataset.viewerOutput) { state.viewer.output = target.dataset.viewerOutput; render(); }
+    if (target.dataset.action && actions[target.dataset.action]) {
+      target.disabled=true;
+      try { await actions[target.dataset.action](); }
+      finally { if (target.isConnected) target.disabled=false; }
+    }
+    else if (target.dataset.connectFilter) { state.connectFilter = target.dataset.connectFilter; render(); }
+    else if (target.dataset.tab) {
+      navigate(target.dataset.tab, render);
+      if (target.dataset.tab === 'live' && state.lanSession?.role === 'remote') refreshRemoteState({ quiet: Boolean(state.remote.snapshot) }, render);
+      if (target.dataset.tab === 'viewer' && state.lanSession?.connected) refreshViewerState({ quiet: Boolean(state.viewer.snapshot) }, render);
+    }
+    else if (target.dataset.viewerOutput) { state.viewer.output = target.dataset.viewerOutput; haptic('selection'); render(); }
+    else if (target.dataset.remoteEntry) { await sendRemoteCommand({ type: 'send_entry_live', entryId: target.dataset.remoteEntry, slideIndex: 0 }, render); }
+    else if (target.dataset.remoteSlide !== undefined) { await sendRemoteCommand({ type: 'send_entry_live', entryId: target.dataset.entryId, slideIndex: Number(target.dataset.remoteSlide) }, render); }
     else if (target.dataset.songMenu) {
       state.selectedSongId = target.dataset.songMenu;
       showDialog(songActionsMarkup(state.selectedSongId), 'song-actions');
@@ -201,11 +207,16 @@ document.addEventListener('click', async event => {
       const entry = setlist?.entries.find(item => item.id === target.dataset.readerEntry);
       if (entry && songById(entry.songId)) {
         state.reader = {id:entry.songId, semitones:entry.semitones, setlistId:setlist.id, entryId:entry.id};
-        window.scrollTo(0,0); render();
+        resetScroll(); render();
       }
     }
     else if (target.dataset.song) openSong(target.dataset.song);
     else if (target.dataset.setlist) setlistEditor(state.library.setlists.find(item=>item.id===target.dataset.setlist));
+    else if (target.dataset.openSetlistId) {
+      const setlist = state.library.setlists.find(item => item.id === target.dataset.openSetlistId);
+      const entry = setlist?.entries.find(item => item.id === target.dataset.openEntryId);
+      if (setlist && entry) openSong(entry.songId, { setlistId: setlist.id, entryId: entry.id, semitones: entry.semitones });
+    }
     else if (target.dataset.move !== undefined) {
       captureSetlist(); moveOccurrence(target.dataset.move, Number(target.dataset.delta)); drawSetlistEditor();
       modal.querySelector(`[data-move="${target.dataset.move}"][data-delta="${target.dataset.delta}"]`)?.focus();
@@ -228,7 +239,10 @@ document.addEventListener('submit',async event=>{
     event.preventDefault();
     const text = event.target.elements.text.value.trim();
     const destination = event.target.elements.destination.value;
-    if (text && ['projector', 'stage', 'both'].includes(destination)) await sendLan({ type: 'send_alert', text, destination });
+    if (text && ['projector', 'stage', 'both'].includes(destination)) {
+      await sendRemoteCommand({ type: 'send_alert', text, destination }, render);
+      event.target.reset();
+    }
     return;
   }
   if (!['song-form','setlist-form','cloud-form','add-to-setlist-form'].includes(formId)) return;
@@ -277,10 +291,13 @@ function transposeTo(semitones) {
   renderReader();
 }
 function readPosition() {
-  return { y: window.scrollY, charts: [...document.querySelectorAll('.reader .chart')].map(chart => chart.scrollLeft) };
+  const scroller = scrollContainer();
+  return { y: scroller ? scroller.scrollTop : window.scrollY, charts: [...document.querySelectorAll('.reader .chart')].map(chart => chart.scrollLeft) };
 }
 function restorePosition(position) {
-  window.scrollTo(0, position.y);
+  const scroller = scrollContainer();
+  if (scroller) scroller.scrollTop = position.y;
+  else window.scrollTo(0, position.y);
   document.querySelectorAll('.reader .chart').forEach((chart, index) => { chart.scrollLeft = position.charts[index] || 0; });
 }
 document.addEventListener('dialog-closed', () => {
@@ -292,9 +309,18 @@ document.addEventListener('dialog-closed', () => {
 });
 function render() {
   applyTheme();
+  setViewerFullscreen(Boolean(!state.reader && state.tab === 'viewer' && state.viewer?.clean && state.lanSession?.connected));
   state.readerRequest++;
+  setKeepScreenOn(Boolean(
+    state.reader
+    || (state.tab === 'live' && state.lanSession?.role === 'remote')
+    || (state.tab === 'viewer' && state.lanSession?.connected)
+  ));
   if (state.reader) { renderReader(); return; }
+  const scrollTop = scrollContainer()?.scrollTop || 0;
   root.innerHTML = screenMarkup();
+  const scroll = scrollContainer();
+  if (scroll) scroll.scrollTop = scrollTop;
   updateConnectionUI();
 }
 async function renderReader() {
@@ -303,6 +329,7 @@ async function renderReader() {
   const position = readPosition();
   const focusAction = document.activeElement?.dataset.action;
   if (!songById(context.id)) { state.reader = null; render(); return; }
+  setKeepScreenOn(true);
   try {
     const song = await invoke('mobile_rehearsal_view', { id: context.id, semitones: context.semitones });
     if (state.reader !== context || request !== state.readerRequest) return;
@@ -322,29 +349,76 @@ async function songEditor(song = null) {
   showDialog(songEditorMarkup(song), 'song');
 }
 function drawSetlistEditor() { showDialog(setlistEditorMarkup(), 'setlist'); }
-function openSong(id, context = {}) { openReader(id, context, render); }
+function openSong(id, context = {}) { state.previewSongId = id; openReader(id, context, render); }
 
+let startedPolling = false;
 export function start() {
   root.innerHTML = loading('Abriendo tu cancionero…');
+  installNativeBehavior();
   installNavigation(render);
+  installMotion({
+    modal,
+    onSheetDismiss: () => closeDialog(),
+    onPullRefresh: () => {
+      haptic('selection');
+      if (state.sharedStatus?.active) {
+        invoke('shared_action', { request: { action: 'reconnect' } })
+          .then(() => refreshSharedStatus({ refreshLibrary: true, render }))
+          .catch(() => {});
+        return;
+      }
+      if (state.cloudStatus.configured) {
+        syncCloud(false);
+        return;
+      }
+      invoke('get_mobile_library')
+        .then(data => { state.library = data; render(); notify('Cancionero local actualizado.'); })
+        .catch(error => notify(String(error), { actionLabel: 'Reintentar', onAction: () => actions['cloud-pull']() }));
+    },
+  });
   applyTheme();
-  Promise.all([invoke('get_mobile_library'), invoke('get_cloud_status')])
-    .then(([data, status]) => {
+  const ready = invoke('shared_action', { request: { action: hasTauri ? 'openDeviceProfiles' : 'openLocal' } })
+    .catch(() => null)
+    .then(shared => Promise.all([
+      invoke('get_mobile_library'),
+      invoke('get_cloud_status'),
+      hasTauri ? invoke('get_lan_session').catch(() => null) : Promise.resolve(null),
+      shared || invoke('shared_action', { request: { action: 'status' } }).catch(() => null),
+    ]))
+    .then(([data, status, lanSession, sharedStatus]) => {
       state.library = data;
       state.cloudStatus = status;
+      state.lanSession = lanSession;
+      state.sharedStatus = sharedStatus;
       render();
       if (/^#(?:invite=|token=)?[a-f0-9]{64}$/i.test(location.hash || '')) {
-        actions['shared-library']();
+        actions['add-church-profile']();
       }
       if (state.cloudStatus.configured) setTimeout(() => syncCloud(false, true), 0);
     })
     .catch(error => {
-      root.innerHTML = message('No se pudo abrir el cancionero', String(error) + '. Cierra y vuelve a abrir la aplicación; conserva sus datos para recuperarlos.');
+      root.innerHTML = message('No se pudo abrir el cancionero', String(error) + '. Cierra y vuelve a abrir la aplicación; conserva sus datos para recuperarlos.', button('retry-startup', 'Reintentar', 'reset', 'primary'));
     });
-  setInterval(() => {
-    if (!document.hidden && !modal.open && !state.reader && state.cloudStatus.configured) syncCloud(false, true);
-  }, 30000);
-  setInterval(pollLan, 2000);
+  if (hasTauri) {
+    installIncomingLanLink(url => ready.then(() => connectLanLink(url, render, { fromIncoming: true })));
+  }
+  if (!startedPolling) {
+    startedPolling = true;
+    setInterval(() => {
+      if (!document.hidden && !modal.open && !state.reader && state.cloudStatus.configured) syncCloud(false, true);
+    }, 30000);
+    setInterval(() => {
+      if (!document.hidden && !modal.open && !state.reader && state.sharedStatus?.active && ['authentication', 'download', 'apply'].includes(state.sharedStatus.active.phase)) {
+        refreshSharedStatus({ render });
+      }
+    }, 1500);
+    setInterval(() => {
+      if (!document.hidden && !modal.open && !state.reader && !state.qrScanning) {
+        if (state.tab === 'live' && state.lanSession?.role === 'remote') refreshRemoteState({ quiet: true }, render);
+        else if (state.tab === 'viewer' && state.lanSession?.connected) refreshViewerState({ quiet: true }, render);
+      }
+    }, 650);
+  }
 }
 
 const sharedSignal=request=>invoke('shared_action',{request}).catch(()=>{});

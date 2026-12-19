@@ -49,6 +49,35 @@ export async function installTauriTestHarness(page, rustInvoke, exportPath) {
           win.commandCounts ||= {};
           win.commandCounts[command] = (win.commandCounts[command] || 0) + 1;
 
+          if (command === 'shared_action') {
+            if (typeof win.mockSharedAction === 'function') {
+              return win.mockSharedAction(args?.request);
+            }
+            return { unlocked: true, profiles: [], active: null };
+          }
+          if (command === 'get_lan_session') return win.mockLanSession || null;
+          if (command === 'connect_lan_session' && typeof win.mockConnectLan === 'function') {
+            return win.mockConnectLan(args);
+          }
+          if (command === 'get_lan_remote_state' && typeof win.mockLanRemote === 'function') {
+            return win.mockLanRemote();
+          }
+          if (command === 'get_lan_viewer_state' && typeof win.mockLanViewer === 'function') {
+            return win.mockLanViewer();
+          }
+          if (command === 'send_lan_control' && typeof win.mockLanControl === 'function') {
+            return win.mockLanControl(args);
+          }
+          if (command === 'disconnect_lan_session') {
+            win.mockLanSession = null;
+            return null;
+          }
+          if (command === 'download_from_lan_session') {
+            return win.rustInvoke('import_mobile_songs', {
+              filename: 'lan.cho',
+              content: '{title: Descarga LAN de prueba}\n{key: G}\n[G]Letra desde sesión LAN',
+            });
+          }
           if (command === 'sync_cloud') {
             win.lastSyncPush = args.push;
             if (win.failCloud) throw new Error('No se pudo completar la conexión con Turso');

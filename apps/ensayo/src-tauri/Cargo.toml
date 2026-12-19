@@ -22,4 +22,5 @@ tokio = { version = "1", features = ["time"] }
 proyecta-songbook-store = { path = "../../../crates/songbook-store" }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+tauri-plugin-barcode-scanner = "2"
 reqwest = { version = "0.12", default-features = false }

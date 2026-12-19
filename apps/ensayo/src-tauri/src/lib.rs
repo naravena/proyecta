@@ -1,3 +1,14 @@
+#[cfg(not(mobile))]
+use tauri_plugin_barcode_scanner as _;
+
+mod lan;
+
+use lan::{
+    execute_remote_command, fetch_lan_snapshot, lan_http_client, parse_lan_link,
+    parse_stage_songbook_url, remote_snapshot_from, summary_from_snapshot, viewer_snapshot_from,
+    LanLinkSummary, LanRemoteSnapshot, LanRole, LanSessionStatus, LanSessionStore,
+    LanViewerSnapshot, ParsedLanLink, RemoteControlCommand,
+};
 use lumenstage_core::{
     rehearsal::{EditableSong, ImportSummary, RehearsalLibrary, Setlist, MAX_IMPORT_BYTES},
     EntityId, Song,
@@ -6,7 +17,7 @@ use proyecta_songbook_store::{cloud::CloudStatus, SongbookStore};
 use proyecta_turso_sync::{Cloud, WriteResult};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{net::IpAddr, sync::Mutex, time::Duration};
+use std::{sync::Mutex, time::Duration};
 use tauri::{Manager, State};
 
 struct MobileStore(Mutex<SongbookStore>, AtomicBool);
@@ -367,50 +378,8 @@ fn resolve_cloud_conflict(
     cloud_report(&store, 0, 0)
 }
 
-fn songbook_url(input: &str) -> Result<reqwest::Url, String> {
-    let mut url =
-        reqwest::Url::parse(input.trim()).map_err(|_| "Pega el enlace de Escenario de Proyecta")?;
-    let ip = url
-        .host_str()
-        .and_then(|host| host.trim_matches(['[', ']']).parse::<IpAddr>().ok());
-    let local = match ip {
-        Some(IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
-        Some(IpAddr::V6(ip)) => {
-            ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local()
-        }
-        None => false,
-    };
-    let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-    let valid_key = query
-        .get("key")
-        .is_some_and(|key| key.len() == 32 && key.chars().all(|c| c.is_ascii_hexdigit()));
-    if url.scheme() != "http"
-        || !local
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || query.get("role").map(String::as_str) != Some("stage")
-        || !valid_key
-    {
-        return Err("Usa el enlace de Escenario de la misma red local (role=stage), no el de control remoto".into());
-    }
-    url.set_path("/api/songbook");
-    url.set_fragment(None);
-    Ok(url)
-}
-
-#[tauri::command]
-async fn download_mobile_songbook(
-    store: State<'_, MobileStore>,
-    shared: State<'_, SharedStore>,
-    url: String,
-) -> Result<ImportedLibrary, String> {
-    let url = songbook_url(&url)?;
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(12))
-        .build()
-        .map_err(|_| "No se pudo preparar la conexión local")?;
+async fn fetch_songbook(url: reqwest::Url) -> Result<String, String> {
+    let client = lan_http_client(12)?;
     let mut response = client.get(url).send().await.map_err(|_| "No se pudo conectar. Abre Proyecta y activa LAN en el PC; ambos dispositivos deben estar en la misma red")?;
     if !response.status().is_success() {
         return Err(match response.status().as_u16() {
@@ -431,8 +400,150 @@ async fn download_mobile_songbook(
         }
         bytes.extend_from_slice(&chunk);
     }
-    let content = String::from_utf8(bytes).map_err(|_| "El PC no devolvió un cancionero válido")?;
+    String::from_utf8(bytes).map_err(|_| "El PC no devolvió un cancionero válido".into())
+}
+
+#[tauri::command]
+async fn download_mobile_songbook(
+    store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
+    url: String,
+) -> Result<ImportedLibrary, String> {
+    let url = parse_stage_songbook_url(&url)?;
+    let content = fetch_songbook(url).await?;
     import_mobile_songs(store, shared, content, "proyecta.json".into())
+}
+
+#[tauri::command]
+fn inspect_lan_link(url: String) -> Result<LanLinkSummary, String> {
+    let parsed = parse_lan_link(&url)?;
+    Ok(LanLinkSummary {
+        role: parsed.role,
+        host_label: parsed.host_label,
+    })
+}
+
+#[tauri::command]
+async fn connect_lan_session(
+    lan: State<'_, LanSessionStore>,
+    url: String,
+) -> Result<LanSessionStatus, String> {
+    let parsed = parse_lan_link(&url)?;
+    let snapshot = fetch_lan_snapshot(&parsed).await?;
+    let status = summary_from_snapshot(&parsed, &snapshot);
+    let mut guard = lan
+        .0
+        .lock()
+        .map_err(|_| "No se pudo guardar la sesión LAN".to_owned())?;
+    *guard = Some((parsed, status.clone()));
+    Ok(status)
+}
+
+#[tauri::command]
+fn get_lan_session(lan: State<'_, LanSessionStore>) -> Result<Option<LanSessionStatus>, String> {
+    let guard = lan
+        .0
+        .lock()
+        .map_err(|_| "No se pudo consultar la sesión LAN".to_owned())?;
+    Ok(guard.as_ref().map(|(_, status)| status.clone()))
+}
+
+#[tauri::command]
+fn disconnect_lan_session(lan: State<'_, LanSessionStore>) -> Result<(), String> {
+    let mut guard = lan
+        .0
+        .lock()
+        .map_err(|_| "No se pudo cerrar la sesión LAN".to_owned())?;
+    *guard = None;
+    Ok(())
+}
+
+#[tauri::command]
+async fn download_from_lan_session(
+    store: State<'_, MobileStore>,
+    shared: State<'_, SharedStore>,
+    lan: State<'_, LanSessionStore>,
+) -> Result<ImportedLibrary, String> {
+    let songbook_url = {
+        let guard = lan
+            .0
+            .lock()
+            .map_err(|_| "No se pudo consultar la sesión LAN".to_owned())?;
+        let (parsed, _): &(ParsedLanLink, LanSessionStatus) = guard
+            .as_ref()
+            .ok_or_else(|| "No hay ninguna sesión LAN conectada".to_owned())?;
+        parsed.songbook_url()?
+    };
+    let content = fetch_songbook(songbook_url).await?;
+    import_mobile_songs(store, shared, content, "proyecta.json".into())
+}
+
+fn require_remote_link(lan: &State<'_, LanSessionStore>) -> Result<ParsedLanLink, String> {
+    let guard = lan
+        .0
+        .lock()
+        .map_err(|_| "No se pudo consultar la sesión LAN".to_owned())?;
+    let (parsed, _) = guard
+        .as_ref()
+        .ok_or_else(|| "No hay ninguna sesión de control conectada".to_owned())?;
+    if parsed.role != LanRole::Remote {
+        return Err("El enlace conectado es de solo lectura (Escenario); escanea el QR de Control para operar Proyecta".into());
+    }
+    Ok(parsed.clone())
+}
+
+fn update_lan_summary(
+    lan: &State<'_, LanSessionStore>,
+    parsed: &ParsedLanLink,
+    snapshot: &lumenstage_core::AppSnapshot,
+) {
+    if let Ok(mut guard) = lan.0.lock() {
+        if let Some((current, status)) = guard.as_mut() {
+            if current == parsed {
+                *status = summary_from_snapshot(parsed, snapshot);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn get_lan_remote_state(
+    lan: State<'_, LanSessionStore>,
+) -> Result<LanRemoteSnapshot, String> {
+    let parsed = require_remote_link(&lan)?;
+    let snapshot = fetch_lan_snapshot(&parsed).await?;
+    update_lan_summary(&lan, &parsed, &snapshot);
+    Ok(remote_snapshot_from(&parsed, snapshot))
+}
+
+#[tauri::command]
+async fn send_lan_control(
+    lan: State<'_, LanSessionStore>,
+    command: RemoteControlCommand,
+) -> Result<LanRemoteSnapshot, String> {
+    let parsed = require_remote_link(&lan)?;
+    let snapshot = execute_remote_command(&parsed, command).await?;
+    update_lan_summary(&lan, &parsed, &snapshot);
+    Ok(remote_snapshot_from(&parsed, snapshot))
+}
+
+#[tauri::command]
+async fn get_lan_viewer_state(
+    lan: State<'_, LanSessionStore>,
+) -> Result<LanViewerSnapshot, String> {
+    let parsed = {
+        let guard = lan
+            .0
+            .lock()
+            .map_err(|_| "No se pudo consultar la sesión LAN".to_owned())?;
+        let (parsed, _) = guard
+            .as_ref()
+            .ok_or_else(|| "No hay ninguna sesión de proyección conectada".to_owned())?;
+        parsed.clone()
+    };
+    let snapshot = fetch_lan_snapshot(&parsed).await?;
+    update_lan_summary(&lan, &parsed, &snapshot);
+    Ok(viewer_snapshot_from(&parsed, snapshot))
 }
 
 #[tauri::command]
@@ -447,11 +558,18 @@ async fn shared_action(
     }
     let request = match request {
         proyecta_songbook_store::collaboration::Command::OpenDeviceProfiles => {
-            return shared
+            let allow_restore = !store
                 .0
                 .lock()
-                .map_err(|_| "Almacén bloqueado")?
-                .open_device_profiles();
+                .map_err(|_| "Biblioteca bloqueada")?
+                .cloud_status()?
+                .write_enabled;
+            let mut collab = shared.0.lock().map_err(|_| "Almacén bloqueado")?;
+            let status = collab.open_device_profiles()?;
+            if allow_restore {
+                return collab.restore_device_profile(true);
+            }
+            return Ok(status);
         }
         proyecta_songbook_store::collaboration::Command::MigrateDeviceProfiles { phrase } => {
             return shared
@@ -501,20 +619,29 @@ async fn shared_action(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_fs::init());
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    builder
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             let store = SongbookStore::open(&directory.join("songbook.sqlite3")).map_err(std::io::Error::other)?;
             app.manage(MobileStore(Mutex::new(store),AtomicBool::new(false)));
             app.manage(SharedStore(Mutex::new(proyecta_songbook_store::collaboration::Collaboration::new(directory))));
+            app.manage(LanSessionStore::default());
+            let window = app.config().app.windows.iter().find(|window| window.label == "main")
+                .ok_or_else(|| std::io::Error::other("Falta la configuración de la ventana principal"))?;
+            tauri::WebviewWindowBuilder::from_config(app, window)?.build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![shared_action, get_mobile_library, save_mobile_song, delete_mobile_song,
             import_mobile_songs, export_mobile_library, save_mobile_setlist, delete_mobile_setlist,
-            mobile_rehearsal_view, download_mobile_songbook, get_cloud_status, connect_cloud, sync_cloud, disconnect_cloud, resolve_cloud_conflict])
+            mobile_rehearsal_view, download_mobile_songbook, inspect_lan_link, connect_lan_session,
+            get_lan_session, disconnect_lan_session, download_from_lan_session, get_lan_remote_state,
+            send_lan_control, get_lan_viewer_state, get_cloud_status, connect_cloud, sync_cloud, disconnect_cloud, resolve_cloud_conflict])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar Proyecta Ensayo; conserva los datos de la aplicación para recuperarlos");
 }
@@ -523,10 +650,53 @@ pub fn run() {
 mod tests {
     use super::*;
     #[test]
+    fn songbook_download_enforces_streaming_size_limit() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        for size in [MAX_IMPORT_BYTES, MAX_IMPORT_BYTES + 1] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+                let chunk = [b'a'; 8192];
+                let mut remaining = size;
+                while remaining > 0 {
+                    let len = remaining.min(chunk.len());
+                    if stream.write_all(&chunk[..len]).is_err() {
+                        break;
+                    }
+                    remaining -= len;
+                }
+            });
+            let result = tauri::async_runtime::block_on(fetch_songbook(
+                format!("http://{addr}/api/songbook").parse().unwrap(),
+            ));
+            server.join().unwrap();
+            if size == MAX_IMPORT_BYTES {
+                assert_eq!(result.unwrap().len(), MAX_IMPORT_BYTES);
+            } else {
+                assert_eq!(
+                    result.unwrap_err(),
+                    "El cancionero supera el límite de 16 MB"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn lan_download_only_accepts_local_stage_links() {
         let key = "0123456789abcdef0123456789abcdef";
         assert_eq!(
-            songbook_url(&format!("http://192.168.1.3:8080/?role=stage&key={key}"))
+            parse_stage_songbook_url(&format!("http://192.168.1.3:8080/?role=stage&key={key}"))
                 .unwrap()
                 .path(),
             "/api/songbook"
@@ -537,8 +707,11 @@ mod tests {
             "http://8.8.8.8",
             "http://user@192.168.1.3",
         ] {
-            assert!(songbook_url(&format!("{host}/?role=stage&key={key}")).is_err());
+            assert!(parse_stage_songbook_url(&format!("{host}/?role=stage&key={key}")).is_err());
         }
-        assert!(songbook_url(&format!("http://192.168.1.3/?role=remote&key={key}")).is_err());
+        assert!(
+            parse_stage_songbook_url(&format!("http://192.168.1.3/?role=remote&key={key}"))
+                .is_err()
+        );
     }
 }
