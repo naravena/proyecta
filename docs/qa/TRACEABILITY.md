@@ -4,7 +4,7 @@ Generada desde [el catálogo Gherkin](features/) por el verificador de QA.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (181):** automatizada: 171, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (182):** automatizada: 172, parcial: 2, manual: 5, pendiente: 2, bloqueada: 1.
 
 | ID | Escenario | Prioridad | Nivel | Prueba implementada | Cobertura |
 | --- | --- | --- | --- | --- | --- |
@@ -80,6 +80,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-IMP-009 | [Exportar e importar canciones sin pérdida ni duplicados](features/importacion.feature) | P1 | integración | [`Importación y exportación: JSON (cancelar/error/éxito), duplicados, JSON roto, sourceMetadata y ChordPro`](../../apps/ensayo/tests/smoke.mjs) | automatizada |
 | QA-INT-001 | [Invitación de uso único, caducidad y revocación](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: invitation races, expiration, revocation and transactional rollback preserve recoverability`](../../apps/api/tests/runtime.test.mjs) | automatizada |
 | QA-INT-002 | [Vincular y revocar un dispositivo de la misma identidad](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: members link devices without duplicate identities or PIN, revocation is immediate`](../../apps/api/tests/runtime.test.mjs) | automatizada |
+| QA-INT-003 | [Administrador añade, modifica nombre o rol y borra integrantes sin afectar al propietario ni a otras iglesias](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: church admin adds, renames, updates roles and deletes members while protecting owner and other churches`](../../apps/api/tests/runtime.test.mjs)<br>[`selected_profile_commands_require_uuid_and_idempotency`](../../crates/songbook-store/src/collaboration.rs)<br>[`Desktop: crear integrante y seleccionar perfil existente`](../../apps/desktop/tests/collaboration.mjs) | automatizada |
 | QA-MON-001 | [Acotar el tamaño de captura y liberar el turno después de un fallo](features/monitorizacion.feature) | P1 | componente | [`capture_limits_resolution_and_frees_worker_slot_on_stop`](../../apps/desktop/src-tauri/src/capture.rs) | automatizada |
 | QA-MON-002 | [Comprobar radar, captura y coste de recursos en varias topologías](features/monitorizacion.feature) | P0 | aceptación | — | manual |
 | QA-MON-003 | [Separar controles y abrir el radar integrado y flotante sin capturar el escritorio](features/monitorizacion.feature) | P1 | sistema | [`Pantallas: configuración y radar flotante nativos sin iniciar captura`](../../apps/desktop/tests/e2e.mjs) | automatizada |

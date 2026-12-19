@@ -16,3 +16,13 @@ Característica: Integrantes
     Dado un miembro con una sesión activa
     Cuando vincula un segundo dispositivo y después lo revoca
     Entonces no se duplica la identidad ni se pide PIN y la revocación es inmediata
+
+  @QA-INT-003 @P0 @integración_de_sistemas @automatizada
+  Escenario: Administrador añade, modifica nombre o rol y borra integrantes sin afectar al propietario ni a otras iglesias
+    # Entorno: API workerd/libSQL, cliente Rust (songbook-store) y UI integrada Desktop
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: church admin adds, renames, updates roles and deletes members while protecting owner and other churches
+    # Prueba: crates/songbook-store/src/collaboration.rs :: selected_profile_commands_require_uuid_and_idempotency
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop: crear integrante y seleccionar perfil existente
+    Dado un administrador autorizado de una iglesia con integrantes y grupos
+    Cuando crea un integrante, modifica su nombre visible o rol y elimina un integrante no propietario
+    Entonces los cambios se reflejan en la lista, grupos e invitaciones, y al eliminar se revocan sus sesiones activas sin permitir borrar al propietario ni cruzar datos de otra iglesia
