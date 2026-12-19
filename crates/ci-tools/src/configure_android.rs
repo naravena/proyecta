@@ -1,5 +1,6 @@
 //! Apply reproducible Proyecta settings after `bun run android:init` (CLI pinned).
 
+use proyecta_android_scripts::xml::validate_xml;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -12,20 +13,95 @@ const EXPECTED_CERT_SHA256: &str =
 
 const MAIN_ACTIVITY_KT: &str = r#"package es.proyecta.ensayo
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
+  @Volatile private var webViewRef: WebView? = null
+  @Volatile private var pendingLanUrl: String? = null
+
+  private inner class AndroidBridge {
+    @JavascriptInterface
+    fun setViewerFullscreen(enabled: Boolean) {
+      runOnUiThread {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (enabled) controller.hide(WindowInsetsCompat.Type.systemBars())
+        else controller.show(WindowInsetsCompat.Type.systemBars())
+      }
+    }
+
+    @JavascriptInterface
+    fun consumePendingLanUrl(): String? {
+      val current = pendingLanUrl
+      pendingLanUrl = null
+      return current
+    }
+  }
+
+  private fun isProyectaLanUri(raw: String?): Boolean {
+    if (raw.isNullOrBlank()) return false
+    val uri = runCatching { Uri.parse(raw.trim()) }.getOrNull() ?: return false
+    if (uri.scheme != "http" || !uri.userInfo.isNullOrEmpty()) return false
+    val host = uri.host ?: return false
+    val parts = host.split('.')
+    if (parts.size != 4) return false
+    val octets = parts.map { it.toIntOrNull() ?: return false }
+    if (octets.any { it !in 0..255 }) return false
+    val isPrivate = octets[0] == 10
+      || (octets[0] == 172 && octets[1] in 16..31)
+      || (octets[0] == 192 && octets[1] == 168)
+      || octets[0] == 127
+      || (octets[0] == 169 && octets[1] == 254)
+    if (!isPrivate) return false
+    val role = uri.getQueryParameter("role")
+    val key = uri.getQueryParameter("key")
+    return (role == "remote" || role == "stage") && key != null && key.length == 32 && key.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+  }
+
+  private fun captureIntent(intent: Intent?, dispatchLive: Boolean) {
+    if (intent?.action != Intent.ACTION_VIEW) return
+    val raw = intent.dataString ?: return
+    if (!isProyectaLanUri(raw)) return
+    pendingLanUrl = raw
+    if (dispatchLive) {
+      val webView = webViewRef ?: return
+      val quoted = JSONObject.quote(raw)
+      webView.post {
+        webView.evaluateJavascript("window.__PROYECTA_RECEIVE_LAN_URL__?.($quoted)", null)
+      }
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    captureIntent(intent, dispatchLive = false)
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { view, insets ->
       val padding = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
       view.setPadding(padding.left, padding.top, padding.right, padding.bottom)
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    captureIntent(intent, dispatchLive = true)
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webViewRef = webView
+    webView.addJavascriptInterface(AndroidBridge(), "ProyectaAndroidBridge")
   }
 }
 "#;
@@ -65,6 +141,29 @@ fn user_home_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "could not determine home directory".to_string())
 }
 
+fn prepend_maven_mirror(content: &str, mirror_expr: &str) -> String {
+    let mut out = String::with_capacity(content.len() + mirror_expr.len() * 2);
+    for line in content.split_inclusive('\n') {
+        let indent_len = line
+            .bytes()
+            .take_while(|b| *b == b' ' || *b == b'\t')
+            .count();
+        let indent = &line[..indent_len];
+        let rest = &line[indent_len..];
+        if let Some(after) = rest.strip_prefix("mavenCentral()") {
+            out.push_str(indent);
+            out.push_str(mirror_expr);
+            out.push('\n');
+            out.push_str(indent);
+            out.push_str("mavenCentral()");
+            out.push_str(after);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
 /// Configure the generated Android project under `ensayo_root` using explicit `home_dir` and `validation` flag.
 pub fn configure_with_home(
     ensayo_root: &Path,
@@ -74,8 +173,10 @@ pub fn configure_with_home(
     static GRADLE_PROP_RE: OnceLock<Regex> = OnceLock::new();
     static EXECUTABLE_RE: OnceLock<Regex> = OnceLock::new();
 
-    let gradle_prop_re = GRADLE_PROP_RE
-        .get_or_init(|| Regex::new(r"^\s*org\.gradle\.(?:caching|parallel)\s*=").unwrap());
+    let gradle_prop_re = GRADLE_PROP_RE.get_or_init(|| {
+        Regex::new(r"^\s*org\.gradle\.(?:caching|parallel|configuration-cache|workers\.max)\s*=")
+            .unwrap()
+    });
     let executable_re =
         EXECUTABLE_RE.get_or_init(|| Regex::new(r"val executable = [^\n]+").unwrap());
 
@@ -93,10 +194,34 @@ pub fn configure_with_home(
         .filter(|line| !gradle_prop_re.is_match(line))
         .collect();
     let updated_properties = format!(
-        "{}\norg.gradle.caching=true\norg.gradle.parallel=true\n",
+        "{}\norg.gradle.caching=true\norg.gradle.parallel=true\norg.gradle.configuration-cache=false\norg.gradle.workers.max=4\n",
         lines.join("\n").trim_end()
     );
     write_text(&properties_path, &updated_properties)?;
+
+    // Prepend Google's official Maven Central mirror to avoid Maven Central 429 rate limits on CI.
+    let mirror_url = "https://maven-central.storage-download.googleapis.com/maven2/";
+    for rel in [
+        "settings.gradle",
+        "settings.gradle.kts",
+        "build.gradle.kts",
+        "buildSrc/build.gradle.kts",
+    ] {
+        let gradle_file = android.join(rel);
+        if !gradle_file.exists() {
+            continue;
+        }
+        let content = read_normalized(&gradle_file)?;
+        if content.contains(mirror_url) || !content.contains("mavenCentral()") {
+            continue;
+        }
+        let mirror_expr = if rel.ends_with(".kts") {
+            format!("maven {{ url = uri(\"{mirror_url}\") }}")
+        } else {
+            format!("maven {{ url \"{mirror_url}\" }}")
+        };
+        write_text(&gradle_file, &prepend_maven_mirror(&content, &mirror_expr))?;
+    }
 
     // Validation builds are unsigned: never generate a replacement for the existing key.
     let keystore = home_dir.join(".android/proyecta-ensayo-preview.jks");
@@ -198,6 +323,21 @@ pub fn configure_with_home(
     let activity_path = android.join("app/src/main/java/es/proyecta/ensayo/MainActivity.kt");
     write_text(&activity_path, MAIN_ACTIVITY_KT)?;
 
+    // ML Kit discovers Firebase component registrars from manifest metadata via reflection.
+    // Retain their public constructors in optimized APKs, including barcode dependencies.
+    let proguard_path = android.join("app/proguard-rules.pro");
+    let rules = if proguard_path.exists() {
+        read_normalized(&proguard_path)?
+    } else {
+        String::new()
+    };
+    let keep_registrars =
+        "-keep public class * implements com.google.firebase.components.ComponentRegistrar { public <init>(); }";
+    if !rules.contains(keep_registrars) {
+        let updated = format!("{}\n{}\n", rules.trim_end(), keep_registrars);
+        write_text(&proguard_path, &updated)?;
+    }
+
     let res = android.join("app/src/main/res");
     write_text(&res.join("drawable/proyecta_icon.xml"), VECTOR_ICON_XML)?;
 
@@ -208,6 +348,13 @@ pub fn configure_with_home(
             "android:allowBackup=\"true\"",
             "android:allowBackup=\"false\"",
         );
+    if !manifest.contains("android.permission.CAMERA") {
+        manifest = manifest.replacen(
+            "<application",
+            "<uses-permission android:name=\"android.permission.CAMERA\" />\n    <application",
+            1,
+        );
+    }
     if !manifest.contains("android:allowBackup=") {
         manifest = manifest.replacen(
             "<application",
@@ -220,6 +367,22 @@ pub fn configure_with_home(
             "android:exported=\"true\">",
             "android:exported=\"true\"\n            android:windowSoftInputMode=\"adjustResize\">",
         );
+    }
+    if !manifest.contains("android:launchMode=") {
+        manifest = manifest.replace(
+            "android:windowSoftInputMode=",
+            "android:launchMode=\"singleTop\"\n            android:windowSoftInputMode=",
+        );
+    }
+    if !manifest.contains("<data android:scheme=\"http\"") {
+        let intent_filter = r#"            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+            </intent-filter>
+        </activity>"#;
+        manifest = manifest.replacen("</activity>", intent_filter, 1);
     }
 
     let xml = res.join("xml");
@@ -252,6 +415,8 @@ pub fn configure_with_home(
             1,
         );
     }
+    validate_xml(&manifest)
+        .map_err(|err| format!("AndroidManifest.xml inválido tras configurar: {err}"))?;
     write_text(&manifest_path, &manifest)?;
 
     println!("Android configurado: API 36, APK de pruebas, red local y áreas seguras.");
@@ -313,7 +478,7 @@ mod tests {
             ),
             (
                 "app/src/main/AndroidManifest.xml",
-                "<application android:allowBackup=\"true\"><activity android:exported=\"true\"></activity></application>",
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?><manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"><application android:allowBackup=\"true\"><activity android:exported=\"true\"></activity></application></manifest>",
             ),
         ];
 
@@ -345,6 +510,16 @@ mod tests {
 
         configure_with_home(root, root, validation).expect("second validation run should succeed");
         assert_eq!(fs::read_to_string(&gradle).unwrap(), expected);
+
+        let manifest =
+            fs::read_to_string(android.join("app/src/main/AndroidManifest.xml")).unwrap();
+        assert!(manifest.contains("android.permission.CAMERA"));
+        assert!(manifest.contains("android:launchMode=\"singleTop\""));
+        assert!(manifest.contains("<data android:scheme=\"http\" />"));
+        assert!(validate_xml(&manifest).is_ok());
+
+        let proguard = fs::read_to_string(android.join("app/proguard-rules.pro")).unwrap();
+        assert_eq!(proguard.matches("ComponentRegistrar").count(), 1);
     }
 
     #[test]

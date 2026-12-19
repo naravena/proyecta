@@ -8,6 +8,7 @@ members = [
   "crates/songbook-store",
   "crates/turso-sync",
   "crates/ci-tools",
+  "crates/android-scripts",
 ]
 
 [workspace.package]

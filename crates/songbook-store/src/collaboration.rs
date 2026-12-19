@@ -17,6 +17,7 @@ pub struct Collaboration {
     generation: u64,
     active: Option<(Uuid, Option<Uuid>, String, PathBuf, ApiSyncTask)>,
     revoked_profiles: HashSet<Uuid>,
+    device_mode: bool,
 }
 impl Collaboration {
     pub fn has_active(&self) -> bool {
@@ -29,6 +30,7 @@ impl Collaboration {
             active: None,
             generation: 0,
             revoked_profiles: HashSet::new(),
+            device_mode: false,
         }
     }
     pub fn mark_session_revoked(&mut self, id: Uuid) {
@@ -110,6 +112,7 @@ impl Collaboration {
         let key = self.device_key()?;
         self.lock();
         self.vault = Some(Vault::open(&destination, key)?);
+        self.device_mode = true;
         self.status()
     }
     pub fn migrate_device_profiles(&mut self, phrase: String) -> Result<Value, String> {
@@ -135,6 +138,7 @@ impl Collaboration {
         migrated.save()?;
         self.lock();
         self.vault = Some(migrated);
+        self.device_mode = true;
         self.status()
     }
     pub fn lock(&mut self) {
@@ -143,7 +147,14 @@ impl Collaboration {
             task.abort();
         }
         self.revoked_profiles.clear();
+        self.device_mode = false;
         self.vault = None;
+    }
+    pub fn lock_explicitly(&mut self) {
+        if self.device_mode {
+            let _ = self.mark_device_locked();
+        }
+        self.lock();
     }
     pub fn profile(&self, id: Uuid) -> Result<Profile, String> {
         self.vault
@@ -231,7 +242,66 @@ impl Collaboration {
         let scope = sync.scope();
         let task = sync.spawn(path.clone(), foreground);
         self.active = Some((id, band, scope, path, task));
+        if self.device_mode {
+            let _ = self.save_device_active_selection(id, band);
+        }
         self.status()
+    }
+    fn device_active_path(&self) -> PathBuf {
+        self.root.join("device-active.json")
+    }
+    fn write_device_active_payload(&self, payload: &Value) -> Result<(), String> {
+        let bytes = serde_json::to_vec(payload)
+            .map_err(|_| "No se pudo serializar la selección del dispositivo".to_owned())?;
+        let temp = self.root.join("device-active.json.tmp");
+        std::fs::write(&temp, &bytes)
+            .map_err(|_| "No se pudo guardar la selección del dispositivo".to_owned())?;
+        std::fs::rename(&temp, self.device_active_path())
+            .map_err(|_| "No se pudo actualizar la selección del dispositivo".to_owned())?;
+        Ok(())
+    }
+    fn save_device_active_selection(&self, id: Uuid, band: Option<Uuid>) -> Result<(), String> {
+        // Persist only non-secret identifiers (profile and band UUIDs) for reopening offline cache.
+        self.write_device_active_payload(&json!({"id": id, "band": band, "locked": false}))
+    }
+    fn mark_device_locked(&self) -> Result<(), String> {
+        let mut payload = std::fs::read_to_string(self.device_active_path())
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .filter(|val| val.is_object())
+            .unwrap_or_else(|| json!({}));
+        payload["locked"] = json!(true);
+        self.write_device_active_payload(&payload)
+    }
+    pub fn restore_device_profile(&mut self, foreground: bool) -> Result<Value, String> {
+        if !self.device_mode || self.vault.is_none() || self.active.is_some() {
+            return self.status();
+        }
+        let Ok(raw) = std::fs::read_to_string(self.device_active_path()) else {
+            return self.status();
+        };
+        let Ok(parsed) = serde_json::from_str::<Value>(&raw) else {
+            return self.status();
+        };
+        if parsed["locked"].as_bool() == Some(true) {
+            return self.status();
+        }
+        let Some(id) = parsed["id"].as_str().and_then(|v| Uuid::parse_str(v).ok()) else {
+            return self.status();
+        };
+        let band = parsed["band"]
+            .as_str()
+            .and_then(|v| Uuid::parse_str(v).ok());
+        if self.profile(id).is_err() || self.revoked_profiles.contains(&id) {
+            return self.status();
+        }
+        match self.activate_foreground(id, band, foreground) {
+            Ok(status) => Ok(status),
+            Err(_) if band.is_some() => self
+                .activate_foreground(id, None, foreground)
+                .or_else(|_| self.status()),
+            Err(_) => self.status(),
+        }
     }
     pub fn signal(&self, signal: SyncSignal) {
         if let Some((_, _, _, _, (sender, _, _))) = &self.active {
@@ -961,7 +1031,7 @@ pub async fn dispatch(
                 }
                 Command::Unlock { phrase } => state.unlock(phrase),
                 Command::Lock => {
-                    state.lock();
+                    state.lock_explicitly();
                     state.status()
                 }
                 Command::Status | Command::SyncStatus => state.status(),
@@ -1654,5 +1724,116 @@ mod editing_metadata_tests {
         assert_eq!(edited["chords"], "[D]Nueva letra");
         assert_eq!(edited["title"], "Editada");
         assert_eq!(serde_json::to_value(original).unwrap(), source);
+    }
+    #[tokio::test]
+    async fn device_profiles_restore_last_active_profile_without_exposing_secrets() {
+        let root = std::env::temp_dir().join(format!("device-restore-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let id = Uuid::new_v4();
+        let song_id = Uuid::new_v4();
+        let workspace_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        let session_secret = "b".repeat(64);
+        {
+            let mut state = Collaboration::new(root.clone());
+            state.open_device_profiles().unwrap();
+            state
+                .add_profile(Profile {
+                    id,
+                    base: "https://synthetic.invalid/v1".into(),
+                    user_id,
+                    workspace_id,
+                    workspace_name: "Atelier".into(),
+                    display_name: "Músico".into(),
+                    session: session_secret.clone(),
+                    bands: vec![],
+                })
+                .unwrap();
+            state.activate_foreground(id, None, false).unwrap();
+            let (_, _, scope, path, _) = state.active.as_ref().unwrap();
+            SongbookStore::open(path)
+                .unwrap()
+                .accept_api_page(
+                    scope,
+                    &json!({
+                        "cursor": "c1",
+                        "complete": true,
+                        "documents": [{
+                            "entityType": "song",
+                            "document": {
+                                "id": song_id,
+                                "version": 1,
+                                "revision": 1,
+                                "deleted": false,
+                                "song": {
+                                    "id": song_id,
+                                    "title": "Canto Atelier",
+                                    "author": "",
+                                    "slides": [{"id": Uuid::new_v4(), "body": "Coro"}],
+                                    "chords": "[C]Coro"
+                                }
+                            }
+                        }]
+                    }),
+                    true,
+                )
+                .unwrap();
+            assert_eq!(state.official_songs().unwrap().len(), 1);
+        }
+        let active_file = std::fs::read_to_string(root.join("device-active.json")).unwrap();
+        assert!(!active_file.contains(&session_secret));
+
+        let mut reopened = Collaboration::new(root.clone());
+        reopened.open_device_profiles().unwrap();
+        let status = reopened.restore_device_profile(false).unwrap();
+        assert_eq!(status["active"]["id"], json!(id));
+        let songs = reopened.official_songs().unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].title, "Canto Atelier");
+        reopened.lock();
+        drop(reopened);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn device_profiles_respect_explicit_user_lock_across_restart() {
+        let root = std::env::temp_dir().join(format!("device-lock-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let id = Uuid::new_v4();
+        let workspace_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        {
+            let mut state = Collaboration::new(root.clone());
+            state.open_device_profiles().unwrap();
+            state
+                .add_profile(Profile {
+                    id,
+                    base: "https://synthetic.invalid/v1".into(),
+                    user_id,
+                    workspace_id,
+                    workspace_name: "Atelier".into(),
+                    display_name: "Músico".into(),
+                    session: "c".repeat(64),
+                    bands: vec![],
+                })
+                .unwrap();
+            state.activate_foreground(id, None, false).unwrap();
+            state.lock_explicitly();
+        }
+
+        let mut reopened = Collaboration::new(root.clone());
+        reopened.open_device_profiles().unwrap();
+        let status = reopened.restore_device_profile(false).unwrap();
+        assert!(status["active"].is_null());
+
+        let status = reopened.activate_foreground(id, None, false).unwrap();
+        assert_eq!(status["active"]["id"], json!(id));
+
+        let mut after_unlock = Collaboration::new(root.clone());
+        after_unlock.open_device_profiles().unwrap();
+        let restored = after_unlock.restore_device_profile(false).unwrap();
+        assert_eq!(restored["active"]["id"], json!(id));
+        after_unlock.lock();
+        drop(after_unlock);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

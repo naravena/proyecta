@@ -1,0 +1,25 @@
+[package]
+name = "proyecta-android-scripts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "android-startup-smoke"
+path = "src/bin/android_startup_smoke.rs"
+
+[[bin]]
+name = "android-e2e-smoke"
+path = "src/bin/android_e2e_smoke.rs"
+
+[[bin]]
+name = "android-lan-scanner-smoke"
+path = "src/bin/android_lan_scanner_smoke.rs"
+
+[[bin]]
+name = "android-viewer-fullscreen-smoke"
+path = "src/bin/android_viewer_fullscreen_smoke.rs"
+
+[[bin]]
+name = "android-lan-live-regression"
+path = "src/bin/android_lan_live_regression.rs"

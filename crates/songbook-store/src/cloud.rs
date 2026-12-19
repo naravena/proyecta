@@ -662,6 +662,32 @@ mod tests {
         assert!(db.load().unwrap().songs.is_empty());
     }
     #[test]
+    fn offline_queue_survives_reopening_with_the_same_operation() {
+        let dir = std::env::temp_dir().join(format!("proyecta-queue-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("songbook.sqlite3");
+        let operation;
+        {
+            let mut db = SongbookStore::open(&path).unwrap();
+            db.accept_cloud(&config(), &[remote()]).unwrap();
+            db.update(|library| {
+                library.songs[0].notes = "Edición sin conexión".into();
+                Ok(())
+            })
+            .unwrap();
+            operation = db.pending_songs().unwrap().remove(0);
+        }
+        {
+            let db = SongbookStore::open(&path).unwrap();
+            let pending = db.pending_songs().unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].operation_id, operation.operation_id);
+            assert_eq!(pending[0].expected_version, operation.expected_version);
+            assert_eq!(db.load().unwrap().songs[0].notes, "Edición sin conexión");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn disconnect_keeps_songs_and_forgets_the_token() {
         let mut db = store();
         db.accept_cloud(&config(), &[remote()]).unwrap();
