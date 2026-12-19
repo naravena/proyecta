@@ -150,17 +150,41 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
   }
   const member=path.match(/^\/members\/([^/]+)$/);
   if(member && method==='PATCH'){
-    const user=id(member[1]),b=await body(req,['role','expectedVersion']);ensure(typeof b.role==='string' && ['admin','editor','viewer'].includes(b.role));
+    const user=id(member[1]),b=await body(req,['expectedVersion'],['role','displayName']);
+    ensure(b.role!==undefined || b.displayName!==undefined);
+    const nextRole=b.role===undefined?undefined:b.role;
+    if(nextRole!==undefined) ensure(typeof nextRole==='string' && ['admin','editor','viewer'].includes(nextRole));
+    const nextName=b.displayName===undefined?undefined:name(b.displayName);
     return write(db,async tx=>{
       const a=await authenticate(tx,hash);admin(a,false);
       ensure(!await row(tx,'SELECT 1 FROM workspace_owners WHERE workspace_id=? AND user_id=?',a.workspace,user),403,'FORBIDDEN');
       const target=await row(tx,'SELECT * FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',a.workspace,user);ensure(target,404,'NOT_FOUND');
       ensure(Number.isSafeInteger(b.expectedVersion) && b.expectedVersion===target.version,409,'CONFLICT');
-      if(target.role==='admin' && b.role!=='admin') ensure(await row(tx,"SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id<>? AND role='admin' AND deleted_at IS NULL",a.workspace,user),409,'CONFLICT');
-      await tx.execute(statement('UPDATE workspace_members SET role=?,version=version+1 WHERE workspace_id=? AND user_id=?',String(b.role),a.workspace,user));
-      if(b.role==='admin' && target.role!=='admin') await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL AND token_hash IN (SELECT token_hash FROM selected_profile_sessions)',now(),user,a.workspace));
-      await tx.execute(statement('UPDATE sessions SET reinforced_until=0 WHERE user_id=?',user));
-      await audit(tx,a,'member.role',user);return {ok:true};
+      const roleToSave=typeof nextRole==='string'?nextRole:String(target.role);
+      if(typeof nextRole==='string' && target.role==='admin' && nextRole!=='admin') ensure(await row(tx,"SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id<>? AND role='admin' AND deleted_at IS NULL",a.workspace,user),409,'CONFLICT');
+      await tx.execute(statement('UPDATE workspace_members SET role=?,version=version+1 WHERE workspace_id=? AND user_id=?',roleToSave,a.workspace,user));
+      if(nextName!==undefined) await tx.execute(statement('UPDATE users SET display_name=? WHERE id=?',nextName,user));
+      if(typeof nextRole==='string'){
+        if(nextRole==='admin' && target.role!=='admin') await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL AND token_hash IN (SELECT token_hash FROM selected_profile_sessions)',now(),user,a.workspace));
+        await tx.execute(statement('UPDATE sessions SET reinforced_until=0 WHERE user_id=?',user));
+      }
+      await audit(tx,a,nextName!==undefined && nextRole===undefined?'member.update':'member.role',user);return {ok:true};
+    });
+  }
+  if(member && method==='DELETE'){
+    const user=id(member[1]);
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);admin(a,false);
+      ensure(user!==a.user,403,'FORBIDDEN');
+      ensure(!await row(tx,'SELECT 1 FROM workspace_owners WHERE workspace_id=? AND user_id=?',a.workspace,user),403,'FORBIDDEN');
+      const target=await row(tx,'SELECT * FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',a.workspace,user);ensure(target,404,'NOT_FOUND');
+      if(target.role==='admin') ensure(await row(tx,"SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id<>? AND role='admin' AND deleted_at IS NULL",a.workspace,user),409,'CONFLICT');
+      const ts=now();
+      const deletedAt=new Date(ts).toISOString();
+      await tx.execute(statement('UPDATE workspace_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',deletedAt,a.workspace,user));
+      await tx.execute(statement('UPDATE band_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',deletedAt,a.workspace,user));
+      await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE workspace_id=? AND user_id=? AND revoked_at IS NULL',ts,a.workspace,user));
+      await audit(tx,a,'member.delete',user);return {ok:true};
     });
   }
   return undefined;

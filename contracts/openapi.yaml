@@ -1003,7 +1003,7 @@
     "/members/{userId}": {
       "patch": {
         "operationId": "patch_members__userId",
-        "summary": "Reinforced admin changes church role; owner and last admin protected",
+        "summary": "Church admin updates member display name and/or church role; owner and last admin protected",
         "x-phase": 3,
         "responses": {
           "200": {
@@ -1052,6 +1052,48 @@
             }
           }
         }
+      },
+      "delete": {
+        "operationId": "delete_members__userId",
+        "summary": "Church admin deletes a non-owner member from the church and revokes their workspace sessions",
+        "x-phase": 3,
+        "responses": {
+          "200": {
+            "description": "Success. Security responses use Cache-Control: no-store."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
       }
     },
     "/audit": {
@@ -1700,6 +1742,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
           "role": {
             "type": "string",
             "enum": [
@@ -1714,7 +1761,6 @@
           }
         },
         "required": [
-          "role",
           "expectedVersion"
         ]
       },

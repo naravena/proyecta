@@ -740,3 +740,38 @@ test('workerd: admin creates members without repeated step-up while non-admins, 
   assert.equal((await s.request('/members','POST',login.body.session,{displayName:'Tras revocar'},{'Idempotency-Key':crypto.randomUUID()})).status,401);
  }finally{await s.close();}
 });
+
+test('workerd: church admin adds, renames, updates roles and deletes members while protecting owner and other churches',async()=>{
+ const s=await setup();try{
+  const a=await s.owner(),g=await band(s,a);
+  const created=await s.request('/members','POST',a.session,{displayName:'Elias'},{'Idempotency-Key':crypto.randomUUID()});assert.equal(created.status,200);
+  const dup=await s.request('/members','POST',a.session,{displayName:'Elias'},{'Idempotency-Key':crypto.randomUUID()});assert.equal(dup.status,200);
+  assert.equal((await s.request(`/bands/${g}/members`,'POST',a.session,{userId:created.body.userId})).status,200);
+  const inv=await invite(s,a,g);
+  const linked=(await s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'Elias',deviceLabel:'Pixel',profileId:created.body.userId})).body;
+  assert.equal((await s.request(`/members/${created.body.userId}`,'PATCH',linked.session,{displayName:'Hack',expectedVersion:1})).status,403);
+  assert.equal((await s.request(`/members/${created.body.userId}`,'DELETE',linked.session)).status,403);
+  assert.equal((await s.request(`/members/${created.body.userId}`,'PATCH',a.session,{displayName:'Elías Principal',role:'editor',expectedVersion:1})).status,200);
+  assert.equal((await s.request(`/members/${created.body.userId}`,'PATCH',a.session,{displayName:'Stale',expectedVersion:1})).status,409);
+  assert.equal((await s.request(`/members/${a.userId}`,'PATCH',a.session,{displayName:'Otro dueño',expectedVersion:1})).status,403);
+  assert.equal((await s.request(`/members/${a.userId}`,'DELETE',a.session)).status,403);
+  const listed=(await s.request('/members','GET',a.session)).body.members;
+  const updated=listed.find(m=>m.userId===created.body.userId);
+  assert.equal(updated.displayName,'Elías Principal');assert.equal(updated.role,'editor');assert.equal(updated.version,2);
+  const inv2=await invite(s,a);
+  const profiles2=(await s.request('/invitations/profiles','POST',undefined,{token:inv2.token})).body.profiles;
+  assert(!profiles2.some(p=>p.userId===created.body.userId));
+  assert.equal((await s.request(`/members/${dup.body.userId}`,'DELETE',a.session)).status,200);
+  assert.equal((await s.request(`/members/${created.body.userId}`,'DELETE',a.session)).status,200);
+  assert.equal((await s.request(`/members/${created.body.userId}`,'DELETE',a.session)).status,404);
+  assert.equal((await s.request('/profile','GET',linked.session)).status,401);
+  const afterMembers=(await s.request('/members','GET',a.session)).body.members;
+  assert(!afterMembers.some(m=>m.userId===created.body.userId || m.userId===dup.body.userId));
+  const afterBands=(await s.request('/bands','GET',a.session)).body.bands[0].members;
+  assert(!afterBands.some(m=>m.userId===created.body.userId));
+  const other=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Iglesia Ajena',displayName:'Admin Ajeno',password});assert.equal(other.status,200);
+  const foreign=await s.request('/members','POST',other.body.session,{displayName:'Integrante Ajeno'},{'Idempotency-Key':crypto.randomUUID()});assert.equal(foreign.status,200);
+  assert.equal((await s.request(`/members/${foreign.body.userId}`,'PATCH',a.session,{displayName:'Cruzado',expectedVersion:1})).status,404);
+  assert.equal((await s.request(`/members/${foreign.body.userId}`,'DELETE',a.session)).status,404);
+ }finally{await s.close();}
+});
