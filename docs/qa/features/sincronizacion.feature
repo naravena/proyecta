@@ -229,3 +229,14 @@ Característica: Sincronización
     Dada una copia local previa del cancionero en caché
     Cuando se inicia una descarga nueva y falla o se interrumpe antes de completarse
     Entonces la copia local anterior permanece íntegra y disponible offline
+
+  @QA-SIN-028 @P0 @integración @automatizada
+  Escenario: Ensayo restaura el perfil activo al reiniciar y conserva las canciones oficiales offline
+    # Entorno: Rust y almacenamiento privado de dispositivo aislado
+    # Prueba: crates/songbook-store/src/collaboration.rs :: device_profiles_restore_last_active_profile_without_exposing_secrets
+    # Prueba: crates/songbook-store/src/collaboration.rs :: device_profiles_respect_explicit_user_lock_across_restart
+    Dado un dispositivo móvil con un perfil de iglesia activado y canciones oficiales en caché
+    Cuando se reinicia el adaptador nativo y se reabre el almacén del dispositivo sin bloqueo manual ni Turso heredado con envío
+    Entonces se reactiva automáticamente el último perfil y banda sin pedir clave ni guardar credenciales fuera de la bóveda
+    Y las canciones oficiales descargadas siguen disponibles en la biblioteca aunque no haya conexión
+    Y si el usuario bloqueó explícitamente los perfiles, la reapertura no reactiva ninguno automáticamente

@@ -226,3 +226,12 @@ Característica: Autenticación
     Dado un equipo Windows nuevo sin almacén previo
     Cuando se abre la biblioteca compartida y aunque luego se bloquee el perfil
     Entonces no se muestra el formulario manual de clave local y la biblioteca y proyección offline siguen funcionando
+
+  @QA-AUT-028 @P0 @integración @automatizada
+  Escenario: Ensayo permite añadir y activar un perfil precreado de iglesia directamente
+    # Entorno: Chromium y transporte móvil/UI simulado; autorización real verificada en QA-AUT-024
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Ensayo: añadir perfil precreado de iglesia lo activa automáticamente y actualiza biblioteca
+    # Prueba: apps/ensayo/tests/smoke.mjs :: Perfiles de iglesia: acceso directo en Conectar y actualización de canciones
+    Dado Proyecta Ensayo en modo dispositivo móvil o web
+    Cuando el usuario abre el acceso directo para añadir un perfil de su iglesia, consulta la invitación y elige un perfil precreado
+    Entonces se vincula sin pedir clave local manual, activa automáticamente el perfil vinculado y refresca el cancionero al completar la sincronización

@@ -109,3 +109,24 @@ Característica: Offline
     Dado un iPhone con la PWA de aceptación instalada y datos sintéticos
     Cuando se corta la red, se reabre y después se recupera la conexión
     Entonces la aplicación sigue leyendo los datos locales y no pierde la cola
+
+  @QA-OFF-012 @P1 @integración @automatizada
+  Escenario: Ensayo mantiene control/visor LAN y selector ChordPro tras alinear Android
+    # Entorno: Rust/SQLite local y UI Ensayo en Chromium; IPC Tauri simulado
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: accepted_windows_socket_inherits_nonblocking_mode
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: bad_request_diagnostic_never_exposes_untrusted_response
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: desktop_remote_actions_match_windows_lan_contract
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: expired_remote_link_is_rejected_by_real_http
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: lan_state_distinguishes_invalid_response_from_connection_failure
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: parses_remote_and_stage_local_links_and_blocks_unsafe_origins
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: read_only_state_recovers_from_repeated_windows_would_block
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: real_http_state_and_action_use_expected_contract
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: stage_and_invalid_control_commands_never_reach_network
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: state_does_not_retry_other_400_or_authorization_failure
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: viewer_snapshot_exposes_outputs_and_respects_stage_vs_remote_notes
+    # Prueba: apps/ensayo/src-tauri/src/lib.rs :: songbook_download_enforces_streaming_size_limit
+    # Prueba: crates/songbook-store/src/cloud.rs :: offline_queue_survives_reopening_with_the_same_operation
+    # Prueba: apps/ensayo/tests/smoke.mjs :: Servidor estático, tema persistente y diseño responsive (200% texto / 48px)
+    Dado Proyecta Ensayo con soporte nativo LAN y selector de archivos ChordPro
+    Cuando se conectan enlaces de Control o Escenario y se consulta la vista
+    Entonces se respetan el modo de solo lectura, la estabilidad de sondeo y la compatibilidad de selector en Android

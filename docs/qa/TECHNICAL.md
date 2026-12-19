@@ -34,3 +34,7 @@ Comprobaciones automatizadas de infraestructura, contratos y adaptadores que no 
 | QA-TEC-028 | Trabajadores concurrentes, fallo original y orden de JUnit | `apps/ensayo/tests/runner.test.mjs :: runner exit and JUnit: parallel` | componente · Bun local |
 | QA-TEC-029 | Socket LAN aceptado espera petición diferida | `apps/desktop/src-tauri/src/lan.rs :: accepted_socket_waits_for_delayed_request` | componente · Windows; TCP local, sin aceptación física |
 | QA-TEC-030 | Despliegue web condicionado a validación | `crates/ci-tools/src/lib.rs :: test_web_production_deploy_requires_validated_main_push` | componente · verificación de tooling local |
+| QA-TEC-031 | Análisis estricto de límites UIAutomator ADB | `crates/android-scripts/src/adb.rs :: parses_bounds_strictly` | componente · verificación de tooling ADB |
+| QA-TEC-032 | Redacción de URLs, tokens y secretos en logs ADB | `crates/android-scripts/src/adb.rs :: redacts_urls_hex_and_secrets` | componente · verificación de tooling ADB |
+| QA-TEC-033 | Análisis de nodos UIAutomator y entidades XML | `crates/android-scripts/src/xml.rs :: parses_uiautomator_nodes_and_entities` | componente · verificación de tooling ADB |
+| QA-TEC-034 | Validación estricta de XML para AndroidManifest | `crates/android-scripts/src/xml.rs :: validates_well_formed_and_rejects_broken_manifest` | componente · verificación de tooling ADB |
