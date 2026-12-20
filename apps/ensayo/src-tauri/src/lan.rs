@@ -814,7 +814,11 @@ mod tests {
             // 2) Second request simulates expired key returning 403.
             let (mut s2, _) = listener.accept().unwrap();
             let _ = s2.read(&mut buf);
-            write!(s2, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            write!(
+                s2,
+                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
         });
 
         let lost_err = tauri::async_runtime::block_on(navigate_director(

@@ -150,7 +150,6 @@ fn encode_packet(
 #[tauri::command]
 pub(super) async fn capture_display(
     window: tauri::WebviewWindow,
-    app: AppHandle,
     x: i32,
     y: i32,
     resolution: u32,
@@ -161,6 +160,7 @@ pub(super) async fn capture_display(
     if !matches!(window.label(), "main" | "radar") {
         return Err("Captura exclusiva del operador".into());
     }
+    let app = tauri::Manager::app_handle(&window).clone();
     let config = CaptureConfig::normalized(resolution, quality, fps);
     tauri::async_runtime::spawn_blocking(move || {
         capture_frame_sync(&app, x, y, config, last_seq.unwrap_or(0)).map(Response::new)
@@ -1318,7 +1318,11 @@ mod windows_backend {
                     stream.InitializeFromMemory(&jpeg).unwrap();
                     let decoder = encoder
                         .factory
-                        .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)
+                        .CreateDecoderFromStream(
+                            &stream,
+                            std::ptr::null(),
+                            WICDecodeMetadataCacheOnLoad,
+                        )
                         .unwrap();
                     let frame = decoder.GetFrame(0).unwrap();
                     let (mut out_w, mut out_h) = (0, 0);

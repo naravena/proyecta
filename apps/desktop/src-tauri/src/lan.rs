@@ -868,7 +868,10 @@ mod tests {
         );
         assert_eq!(
             authorize_endpoint(
-                &req("POST", &format!("/api/action?role=remote&key={control_key}")),
+                &req(
+                    "POST",
+                    &format!("/api/action?role=remote&key={control_key}")
+                ),
                 control_key,
                 stage_key,
                 director_key
@@ -928,7 +931,10 @@ mod tests {
                 format!("/api/director/action?role=remote&key={control_key}"),
             ),
             // Key rotated / reopened session rejects previous keys.
-            ("GET", format!("/api/state?role=remote&key=old{control_key}")),
+            (
+                "GET",
+                format!("/api/state?role=remote&key=old{control_key}"),
+            ),
             ("GET", format!("/?role=stage&key={control_key}")),
         ] {
             assert_eq!(
@@ -966,11 +972,13 @@ mod tests {
         snapshot.service[0].background_image = Some("C:\\MARCADOR_FONDO\\bg.png".into());
         snapshot.service[0].media_missing = true;
         snapshot.last_navigator = Some(lumenstage_core::direction::Navigator::Director);
-        snapshot.projection_history.push(lumenstage_core::ProjectionRecord {
-            timestamp_ms: 1,
-            song_id: snapshot.songs[0].id,
-            title: "MARCADOR_HISTORIAL".into(),
-        });
+        snapshot
+            .projection_history
+            .push(lumenstage_core::ProjectionRecord {
+                timestamp_ms: 1,
+                song_id: snapshot.songs[0].id,
+                title: "MARCADOR_HISTORIAL".into(),
+            });
         snapshot.songs[0].title = "MARCADOR_BIBLIOTECA".into();
         snapshot.songs[0].source_metadata = Some(serde_json::json!({"path":"MARCADOR_META"}));
         snapshot.alert = Some(AlertMessage {
@@ -1024,7 +1032,11 @@ mod tests {
         }
 
         let songbook_json = serde_json::to_string(&portable_songbook(&snapshot.songs)).unwrap();
-        for forbidden in ["MARCADOR_META", "MARCADOR_HISTORIAL", "MARCADOR_RUTA_PRIVADA"] {
+        for forbidden in [
+            "MARCADOR_META",
+            "MARCADOR_HISTORIAL",
+            "MARCADOR_RUTA_PRIVADA",
+        ] {
             assert!(!songbook_json.contains(forbidden));
         }
     }

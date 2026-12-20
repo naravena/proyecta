@@ -1613,7 +1613,14 @@ mod tests {
             step_outputs_for_topology(&prefs, &mut active, &placed, &resumed, Some(&d_op));
         assert_eq!(
             desired_resumed.get(&format!("projector-{pub_slot}")),
-            Some(&(&d_pub, OutputState { enabled: true, hidden: false, black: true }))
+            Some(&(
+                &d_pub,
+                OutputState {
+                    enabled: true,
+                    hidden: false,
+                    black: true
+                }
+            ))
         );
         assert!(!desired_resumed.contains_key(&format!("projector-{pnp_slot}")));
 
@@ -1634,7 +1641,10 @@ mod tests {
         // 6) Public profile sanitization strips chords, notes, and song even when assigned "director".
         let mut public_profile = prefs.profiles["director"].clone();
         sanitize_public_profile(&mut public_profile);
-        assert!(!public_profile.fields.iter().any(|f| f == "chords" || f == "notes" || f == "song"));
+        assert!(!public_profile
+            .fields
+            .iter()
+            .any(|f| f == "chords" || f == "notes" || f == "song"));
 
         // 7) Auto-arming public outputs never touches Stage or closed/unrecoverable monitors.
         let mut arm_state = BTreeMap::new();

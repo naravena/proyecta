@@ -197,3 +197,12 @@ Característica: Proyección
     Dado un servicio activo con un elemento multimedia cuyo archivo fue movido o no es accesible y pantalla negra activa
     Cuando el operador reintenta, cancela o vuelve a localizar el medio y finalmente lo omite
     Entonces solo el operador ve el aviso y las opciones de recuperación, se conservan el servicio, la posición y el negro, los eventos tardíos se ignoran y el público no recibe rutas ni avisos técnicos
+
+  @QA-PRO-024 @P0 @integración_de_sistemas @parcial
+  Escenario: Integración completa de servicio sintético con director LAN, salidas separadas, corte de red y medio ausente
+    # Entorno: Desktop Windows con segundo monitor, dispositivo físico Android/PWA en Wi-Fi real y medio local ausente
+    # Entorno de prueba: WebView2 real (operador, proyección y escenario), navegadores Chromium contra servidor LAN local y corte simulado por rutas; falta hardware físico externo
+    # Prueba: apps/desktop/tests/e2e.mjs :: Integración S7.4: servicio sintético completo con director LAN, pantalla pública, escenario, corte de red y medio ausente
+    Dado un servicio sintético con una canción repetida, notas privadas y un vídeo ausente
+    Cuando el director salta a la segunda aparición y cambia acordes, el operador activa negro, cae y vuelve la red, se omite el medio ausente y se sustituye el servicio
+    Entonces cada salida y cliente recibe solo los campos permitidos, el negro y el servicio sobreviven y los enlaces anteriores quedan invalidados

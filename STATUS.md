@@ -1,5 +1,24 @@
 # Estado
 
+## Checklist S7.4 · LAN, pantallas, captura y medios ausentes
+
+Estados: **implementado** (verificado en entorno local/simulado, pendiente aceptación física), **parcial** (requiere hardware externo o prueba física).
+
+| Bloque | Estado | Evidencia por entorno y siguiente acción |
+| --- | --- | --- |
+| A · Sesiones LAN y privacidad | implementado | Desktop Rust (`lan.rs`: `lan_endpoints_enforce_role_key_and_origin_separation`, `lan_serialized_payloads_never_leak_synthetic_private_markers`), `output_snapshot` y Desktop WebView2 (`Dirección LAN: permisos separados...`) verifican separación de enlaces/capacidades (`remote`/`stage`/`director`), ausencia de marcadores privados y cierre/reapertura con invalidación (`QA-ESC-009` vinculada a `REQ-LAN-004`). Pendiente aceptación en Wi-Fi aislada sin Internet y Android APK/PWA física. |
+| B · Pérdida de red y recuperación | implementado | Desktop web (`remote.html`, `stage-remote.html`, `director-remote.html`), Ensayo web/Tauri (`connections.js`, `remote.js`, `controller.js`, `lan-web.js`, `lan.rs`), WebKit PWA (`pwa-lan-acceptance.mjs` 6/6) y WebView2/Chromium comprueban bloqueo de controles al caer red, recuperación del estado vigente sin replay, descarte fuera de orden, doble pulsación y detención tras 403 (`QA-ESC-010` vinculada a `REQ-LAN-005`). Pendiente corte Wi-Fi físico en Android instalado y Safari PWA instalada. |
+| C · Pantallas Windows | implementado | `displays.rs` (`simulated_topology_transitions_preserve_identity_and_never_promote_stage_to_public`, `topology_plans_many_outputs_and_recovers_only_unique_targets`) y `e2e.mjs` verifican desarmado `recoverable=false`, recuperación inequívoca por EDID, cambio de pantalla principal, duplicación/extensión, DPI mixto, suspensión/reanudación y separación Escenario/Público. Pendiente aceptación física multi-monitor HDMI/DP (`QA-PRO-008/012/015`). |
+| D · Radar y captura local | implementado | `capture.rs` (`capture_limits_resolution_and_frees_worker_slot_on_stop`, `jpeg_preserves_bgra_colors_and_padded_rows`, `jpeg_encodes_scaled_synthetic_patterns_without_persisting_files`), `lib.rs` (ACL ventana `radar`), `displays.rs` (`captureWorkers`) y WebView2 (`QA-MON-003/004`) verifican radar sin captura, liberación al volver a radar o fallar y ausencia de persistencia/envío LAN. Pendiente medición física prolongada (`QA-MON-002`). |
+| E · Medios locales ausentes | implementado | `lib.rs` (`retry_media`, `relocate_media`, `omit_media`, `missing_media_state_recovers_via_retry_relocate_omit_without_leaking_to_public`), `media.rs` (`missing_media_recovery_and_late_events_preserve_transport_state`), `app.js` y WebView2 (`QA-PRO-023` vinculada a `REQ-MEDIA-005`) verifican detección, reintento, cancelación/relocalización y omisión solo en operador sin perder servicio/negro ni filtrar avisos/rutas al público. Pendiente audio/vídeo en 2.º monitor físico (`QA-PRO-009`). |
+| F · Integración y aceptación | parcial | WebView2 + Chromium (`Integración S7.4`, `QA-PRO-024`) ejercita canción repetida, salto de director, cambio de acordes, negro, corte/recuperación de red, medio ausente, sustitución de servicio y caducidad 403. [Protocolo físico](docs/STAGING.md#protocolo-reproducible-de-aceptación-física-s74-datos-sintéticos) documentado por entorno. Pendiente aceptación física en hardware real (`Android APK instalada`, `Safari PWA`, `2.º monitor Windows`). |
+
+Evidencia local tras el último cambio (no extrapolar a aceptación física):
+- `lumenstage-core`: 24/24; `proyecta-desktop`: 30/30 (1 omitida OSIS externo); `proyecta-mobile`: 15/15; `proyecta-ci-tools`: 10/10; `cargo fmt --all -- --check` y `cargo clippy --workspace --all-targets --locked -- -D warnings` correctos.
+- `check-qa`: 212 escenarios (`automatizada: 183, parcial: 21, manual: 5, pendiente: 2, bloqueada: 1`), `test:quick` (`runner` 8/8, `tsc`) correcto.
+- `test:desktop` (Windows WebView2 real): 15/15; `test:ensayo` (Chromium + bridge Rust/SQLite): 8/8; `test:clients` (`sync:clients --check` + UI compartida): 14/14; `pwa-lan-acceptance.mjs` (WebKit móvil): 6/6; `test:pwa` (Chromium + WebKit tras `build:web`): 16/16.
+- Siguen abiertos aparte de S7.4: aceptación física de S7.1/S7.2, `REQ-REP-005/006` y `REQ-LIVE-004` sin escenario vinculado. No se ejecutaron `push`, despliegues ni cambios en producción/Atelier.
+
 ## S7.3 · Seguimiento automático del director
 
 Implementado: enlace exclusivo de Dirección musical desde Desktop, navegación desde Ensayo sin confirmación, revisión e idempotencia, primera orden válida, recuperación de estado sin reenvío, prioridad de negro/parada y cambios musicales u orden futuro sin alterar la diapositiva activa. Sustituir el servicio invalida la conexión anterior y requiere reactivar la dirección desde Desktop. Consulte [Proyección](docs/specs/live.md), [LAN](docs/specs/lan.md) y el [contrato](contracts/live-director-lan-v1.md).

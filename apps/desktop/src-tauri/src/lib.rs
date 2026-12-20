@@ -1275,7 +1275,10 @@ fn relocate_media_in_snapshot(
     Ok(())
 }
 
-fn next_available_cursor(snapshot: &AppSnapshot, omitted_id: EntityId) -> Option<lumenstage_core::Cursor> {
+fn next_available_cursor(
+    snapshot: &AppSnapshot,
+    omitted_id: EntityId,
+) -> Option<lumenstage_core::Cursor> {
     let index = snapshot
         .service
         .iter()

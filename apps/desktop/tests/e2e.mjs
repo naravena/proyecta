@@ -1242,6 +1242,152 @@ const desktopCases = smokeOnly ? [{
         assert.equal(snap.blankMode, 'black');
       }),
   },
+  {
+    name: 'Integración S7.4: servicio sintético completo con director LAN, pantalla pública, escenario, corte de red y medio ausente',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        const songId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+        const occ1Id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+        const occ2Id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+        const missingId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+        const slideV1 = '11111111-1111-4111-8111-111111111111';
+        const slideC1 = '22222222-2222-4222-8222-222222222222';
+        const slideV2 = '33333333-3333-4333-8333-333333333333';
+        const slideC2 = '44444444-4444-4444-8444-444444444444';
+        await mkdir(dataDir, { recursive: true });
+        await writeFile(join(dataDir, 'library.json'), JSON.stringify({
+          songs: [{
+            id: songId, title: 'Canto Repetido', author: 'Sintético', key: 'C', chords: '[C]Verso inicial',
+            slides: [
+              { id: slideV1, label: 'Verso', body: 'Verso inicial', chordsBody: '[C]Verso inicial' },
+              { id: slideC1, label: 'Coro', body: 'Coro final', chordsBody: '[G]Coro final' },
+            ],
+          }],
+          service: [
+            {
+              id: occ1Id, sourceId: songId, kind: 'song', title: 'Canto Repetido', key: 'C', notes: 'MARCADOR_NOTA_F',
+              slides: [
+                { id: slideV1, label: 'Verso', body: 'Verso inicial', chordsBody: '[C]Verso inicial' },
+                { id: slideC1, label: 'Coro', body: 'Coro final', chordsBody: '[G]Coro final' },
+              ],
+            },
+            {
+              id: occ2Id, sourceId: songId, kind: 'song', title: 'Canto Repetido', key: 'C', notes: 'MARCADOR_NOTA_F',
+              slides: [
+                { id: slideV2, label: 'Verso', body: 'Verso inicial', chordsBody: '[C]Verso inicial' },
+                { id: slideC2, label: 'Coro', body: 'Coro final', chordsBody: '[G]Coro final' },
+              ],
+            },
+            {
+              id: missingId, kind: 'video', title: 'Vídeo ausente F',
+              mediaPath: join(dataDir, 'media', 'no-existe-f.mp4'),
+              slides: [{ id: missingId, body: 'Vídeo ausente F' }],
+            },
+          ],
+          preview: { entryId: occ1Id, slideIndex: 0 },
+        }));
+
+        const { operator, browser, describeFailure } = await startApp();
+        await desktopInvoke(operator, 'toggle_projector');
+        const projector = await waitForView(browser, 'projector', describeFailure);
+        await desktopInvoke(operator, 'open_stage_window');
+        const stage = await waitForView(browser, 'stage', describeFailure);
+        await operator.locator('.preview-card [data-action="go-live"]').click();
+        await projector.locator('.projector-content').filter({ hasText: 'Verso inicial' }).waitFor();
+
+        const lan = await desktopInvoke(operator, 'start_lan');
+        const directorUrl = new URL(lan.directorUrls[0]); directorUrl.hostname = '127.0.0.1';
+        const remoteUrl = new URL(lan.controlUrls[0]); remoteUrl.hostname = '127.0.0.1';
+        const stageUrl = new URL(lan.stageUrls[0]); stageUrl.hostname = '127.0.0.1';
+
+        const webBrowser = await chromium.launch();
+        try {
+          const context = await webBrowser.newContext();
+          const dirPage = await context.newPage();
+          const remotePage = await context.newPage();
+          const stagePage = await context.newPage();
+          let dropLan = false;
+          for (const p of [dirPage, remotePage, stagePage]) {
+            await p.route('**/*', async (route) => {
+              if (dropLan) return route.abort('failed');
+              return route.continue();
+            });
+          }
+          await dirPage.goto(directorUrl.toString());
+          await remotePage.goto(remoteUrl.toString());
+          await stagePage.goto(stageUrl.toString());
+          await dirPage.locator('#active').filter({ hasText: 'Canto Repetido' }).waitFor();
+          await remotePage.locator('#live').filter({ hasText: 'Verso inicial' }).waitFor();
+          await stagePage.locator('#notes').filter({ hasText: 'MARCADOR_NOTA_F' }).waitFor();
+
+          // Director jumps to occurrence 2, Coro (slide index 1).
+          await dirPage.locator('#destination').selectOption(`${occ2Id}:1`);
+          await dirPage.locator('#jump').click();
+          await projector.locator('.projector-content').filter({ hasText: 'Coro final' }).waitFor();
+          await stage.locator('.stage-current-text').filter({ hasText: 'Coro final' }).waitFor();
+          await remotePage.locator('#live').filter({ hasText: 'Coro final' }).waitFor();
+          assert.equal((await desktopInvoke(operator, 'get_snapshot')).live.entryId, occ2Id);
+
+          // Director changes chords for the active slide; stage sees chords, projector & public remote do not.
+          const dirState = await (await fetch(new URL('/api/director/state' + directorUrl.search, directorUrl))).json();
+          const musicRes = await fetch(new URL('/api/director/action' + directorUrl.search, directorUrl), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: dirState.sessionId,
+              connectionEpoch: await dirPage.evaluate(() => undefined) ?? (await (await fetch(new URL('/api/director/session' + directorUrl.search, directorUrl), { method: 'POST' })).json()).connectionEpoch,
+              commandId: crypto.randomUUID(),
+              expectedRevision: dirState.revision,
+              entryId: occ2Id,
+              slideIndex: 1,
+              change: { type: 'music', chart: '[D]Coro final', targetKey: 'D' },
+            }),
+          });
+          assert.equal(musicRes.status, 200);
+          await stagePage.locator('#chords').filter({ hasText: /D/ }).waitFor();
+          const projectorText = (await projector.locator('.projector-view').textContent()) || '';
+          assert(!projectorText.includes('[D]') && !projectorText.includes('MARCADOR_NOTA_F'));
+          const remoteJson = await (await fetch(new URL('/api/state' + remoteUrl.search, remoteUrl))).text();
+          assert(!remoteJson.includes('[D]') && !remoteJson.includes('MARCADOR_NOTA_F'));
+
+          // Operator enables blackout; stage remains visible, projector and remote reflect black.
+          await desktopInvoke(operator, 'set_blank', { blank: true });
+          await remotePage.locator('#live').filter({ hasText: 'Pantalla negra' }).waitFor();
+          await stagePage.locator('#current').filter({ hasText: 'Coro final' }).waitFor();
+
+          // Cut and recover Wi-Fi/LAN; verify controls disable and recover without replay.
+          dropLan = true;
+          await remotePage.locator('#connection').filter({ hasText: /Sin conexión/i }).waitFor({ timeout: 6000 });
+          await dirPage.locator('#status').filter({ hasText: /Conexión perdida|Sin conexión/i }).waitFor({ timeout: 6000 });
+          assert.equal(await remotePage.locator('#next').isDisabled(), true);
+          assert.equal(await dirPage.locator('#jump').isDisabled(), true);
+          dropLan = false;
+          await remotePage.locator('#connection').filter({ hasText: /Conectado/i }).waitFor({ timeout: 6000 });
+          await dirPage.locator('#reconnect').click();
+          await dirPage.locator('#status').filter({ hasText: /Conectado por LAN/i }).waitFor({ timeout: 6000 });
+
+          // Operator handles missing media without leaking notice/path to projector or LAN clients.
+          await operator.locator('.service-card', { hasText: 'Vídeo ausente F' }).locator('.service-title').click();
+          await operator.locator('.preview-card .missing-media-actions').waitFor();
+          assert(!(await projector.locator('.projector-view').innerHTML()).includes('no-existe-f.mp4'));
+          await desktopInvoke(operator, 'omit_media', { id: missingId });
+          assert.equal((await desktopInvoke(operator, 'get_snapshot')).blankMode, 'black');
+
+          // Replace service and verify previous director link/session is invalidated.
+          await desktopInvoke(operator, 'create_service');
+          const afterReplace = await (await fetch(new URL('/api/director/state' + directorUrl.search, directorUrl))).json();
+          assert.equal(afterReplace.stopped, true);
+          assert.notEqual(afterReplace.sessionId, dirState.sessionId);
+
+          // Stop & reopen LAN and confirm old links return 403.
+          await desktopInvoke(operator, 'stop_lan');
+          const reopenedLan = await desktopInvoke(operator, 'start_lan');
+          const newRemote = new URL(reopenedLan.controlUrls[0]); newRemote.hostname = '127.0.0.1';
+          assert.equal((await fetch(new URL('/api/state' + remoteUrl.search, newRemote))).status, 403);
+        } finally {
+          await webBrowser.close();
+        }
+      }),
+  },
 ];
 await runSuite(suiteName, desktopCases.filter(test => !process.argv.includes('--director-lan') || test.name.startsWith('Dirección LAN:')), {
   async setup() {

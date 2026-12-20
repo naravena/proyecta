@@ -492,3 +492,18 @@ sin sobrescribir ni modificar proyecta-dev.
      propietario, creación del grupo, invitación aceptada, carga de las 91
      canciones oficiales, edición/publicación de repertorio, sincronización
      cruzada y funcionamiento offline.
+
+## Protocolo reproducible de aceptación física S7.4 (datos sintéticos)
+
+No utilizar datos de producción, servicios reales ni sesiones activas durante la
+comprobación. Registrar versión/SHA, equipo, entorno (**Desktop WebView2 Windows 11**,
+**Android APK ARM64 instalada**, **PWA instalada** o **Navegador móvil**) y
+veredicto `PASS/FAIL` por separado.
+
+| Paso | Entorno | Procedimiento | Resultado esperado | Evidencia pendiente |
+| --- | --- | --- | --- | --- |
+| 1. Salidas y pantallas | Desktop Windows 11 (2+ monitores HDMI/DP, DPI mixto) | Asignar monitor público (auto-apertura activa) y monitor escenario con notas privadas y acordes. Reiniciar app; proyectar selección; desconectar y reconectar HDMI; duplicar y volver a extender; suspender y reanudar Windows. | No abre salidas al iniciar; al proyectar abre solo la pública asignada; durante HDMI/duplicación/suspensión no filtra contenido privado al monitor público; solo pantallas con EDID único recuperan su estado previo sin migrar a otro monitor. | Captura de protocolo con 2.º monitor físico (`--physical-output`) y suspensión real. |
+| 2. Radar y captura | Desktop Windows 11 (WebView2) | Abrir Pantallas → Radar (sin vídeo) y Radar flotante; después activar Captura real y volver a Radar. | Radar no inicia trabajadores de captura ni muestra fotogramas; el flotante no accede a producción; Captura real muestra canvas y telemetría FPS; al volver a Radar o cerrar se liberan los trabajadores sin guardar ni enviar imágenes. | Medición prolongada y multi-monitor real según [DESKTOP-DISPLAYS](DESKTOP-DISPLAYS.md). |
+| 3. LAN y privacidad sin Internet | Desktop + Android APK ARM64 + Navegador/PWA en Wi-Fi local aislada (sin Internet) | Preparar servicio sintético con canción repetida, notas privadas y avisos solo escenario. Conectar 3 clientes distintos: Control público, Escenario y Dirección musical. | Mando público y proyección no muestran acordes, tono, notas ni avisos privados; Escenario sí recibe notas y sigue operativo durante negro público; cruzar claves/rutas devuelve HTTP 403. | Prueba física en Wi-Fi aislada sin Internet en Android APK, navegador y PWA instalada. |
+| 4. Pérdida Wi-Fi y recuperación | Android APK instalada y PWA/navegador móvil | Con Dirección y Control conectados, cortar Wi-Fi del móvil (sin Internet ni LAN), pulsar controles, restaurar Wi-Fi; luego detener y reabrir LAN en Desktop (o sustituir servicio). | Al caer Wi-Fi se desactivan controles y no se reenvía orden atrasada al volver; la biblioteca local de Ensayo sigue operable; tras sustituir servicio Dirección queda detenida; tras cerrar/reabrir LAN el enlace previo caduca (HTTP 403) y no reconecta silenciosamente. | Corte real de radio Wi-Fi en Android instalado y Safari PWA instalada. |
+| 5. Medios ausentes | Desktop Windows 11 (WebView2) | Abrir un servicio con un MP4/MP3 movido después de abrir. Probar Reintentar (antes y después de restaurar), Volver a localizar (cancelar y elegir archivo), y Omitir con pantalla negra activa. | Solo el operador ve el aviso y los botones; proyección pública y clientes LAN no ven rutas ni avisos técnicos; cancelar/reintentar/localizar/omitir preservan servicio, posición y pantalla negra. | Verificación multimedia con audio/vídeo en segundo monitor físico (`QA-PRO-009`). |

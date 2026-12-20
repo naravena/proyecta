@@ -12,7 +12,7 @@ Estado: bloque 9 de S6 ratificado para el alcance indicado.
 | REQ-MEDIA-002 | observado | Seleccionar o proyectar un pasaje espontáneo conserva el servicio y el negro; la división en diapositivas conserva referencia y posición. | QA-BIB-001, QA-BIB-002, QA-BIB-007, QA-BIB-008 |
 | REQ-MEDIA-003 | observado | El archivo multimedia local se reproduce sin sustituir el servicio y los avisos obsoletos del transporte no cambian su estado actual. | QA-PRO-009, QA-PRO-013, QA-PRO-016 |
 | REQ-MEDIA-004 | confirmado | Desktop importa y consulta módulos bíblicos locales sin Internet. Proyectar un pasaje espontáneo no sustituye el servicio ni quita el negro público. No se añade un catálogo bíblico de iglesia. | QA-BIB-002, QA-BIB-003, QA-BIB-007, QA-BIB-008 |
-| REQ-MEDIA-005 | confirmado | Si un medio no está disponible, se identifica al operador, que puede omitirlo o volver a localizarlo sin perder el servicio. Los avisos técnicos no se muestran al público. | QA-PRO-023 |
+| REQ-MEDIA-005 | confirmado | Si un medio no está disponible, se identifica al operador, que puede omitirlo o volver a localizarlo sin perder el servicio. Los avisos técnicos no se muestran al público. | QA-PRO-023, QA-PRO-024 |
 
 ## Evidencia y límites
 

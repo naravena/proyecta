@@ -308,29 +308,31 @@ mod tests {
     fn missing_media_recovery_and_late_events_preserve_transport_state() {
         let missing_id = EntityId::new_v4();
         let next_id = EntityId::new_v4();
-        let mut snapshot = AppSnapshot::default();
-        snapshot.service = vec![
-            lumenstage_core::ServiceEntry {
-                id: missing_id,
-                kind: ItemKind::Video,
-                title: "Video ausente".into(),
-                media_path: Some("C:\\inaccesible\\video.mp4".into()),
-                media_missing: true,
-                ..Default::default()
-            },
-            lumenstage_core::ServiceEntry {
-                id: next_id,
-                kind: ItemKind::Video,
-                title: "Video bueno".into(),
-                media_path: Some("C:\\ok\\video.mp4".into()),
-                media_missing: false,
-                ..Default::default()
-            },
-        ];
-        snapshot.live = Some(lumenstage_core::Cursor {
-            entry_id: missing_id,
-            slide_index: 0,
-        });
+        let mut snapshot = AppSnapshot {
+            service: vec![
+                lumenstage_core::ServiceEntry {
+                    id: missing_id,
+                    kind: ItemKind::Video,
+                    title: "Video ausente".into(),
+                    media_path: Some("C:\\inaccesible\\video.mp4".into()),
+                    media_missing: true,
+                    ..Default::default()
+                },
+                lumenstage_core::ServiceEntry {
+                    id: next_id,
+                    kind: ItemKind::Video,
+                    title: "Video bueno".into(),
+                    media_path: Some("C:\\ok\\video.mp4".into()),
+                    media_missing: false,
+                    ..Default::default()
+                },
+            ],
+            live: Some(lumenstage_core::Cursor {
+                entry_id: missing_id,
+                slide_index: 0,
+            }),
+            ..Default::default()
+        };
 
         let mut transport = Transport::default();
         transport.select(&snapshot);
