@@ -15,9 +15,11 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | G · Sincronización multidispositivo | implementado | Conflicto simultáneo, reintento idempotente y conservación de la cola sin reenvío tras login verificados localmente; falta prueba física cruzada y continuidad de un directo durante el vínculo. |
 | H · Superadministración | implementado | Alta, consulta, edición versionada y baja auditadas; reset solo de credenciales existentes. Backoffice y portal técnico usan sesiones distintas. Falta aceptación con el entorno autorizado. |
 | I · Integración y experiencia | en curso | Paridad de incorporación individual y confirmaciones sobre fuentes compartidas; pendientes el resto de flujos y aceptación por plataforma. |
-| J · Regresión y aceptación | bloqueado | Mi 8 autorizado por ADB. Preview 0.2.1 (2001) anterior a S7.1: esquema propio abre la actividad, HTTPS aún no se abre automáticamente. Falta APK de prueba firmada del commit actual, escaneo QR y continuidad del directo. |
+| J · Regresión y aceptación | en curso | APK ARM64 aislada del código de S7.1 compilada, firmada e instalada en el Mi 8. El enlace por esquema propio llega a la pantalla de invitación; los enlaces HTTPS no están verificados para la firma de prueba. Pendientes lectura óptica, vinculación contra API de aceptación y continuidad del directo. |
 
 ## Registro
+
+- Validación física J del código de `99fbf5e`: APK ARM64 con identificador de prueba `es.proyecta.ensayo.s71test` y firma local v2/v3 verificada. Se instaló junto a la preview sin sustituir sus datos. Android abrió en frío la pantalla de invitación con `proyecta://invite`; el error contra `api.invalid` era esperado. El escáner nativo abrió el permiso de cámara. El HTTPS de staging sigue resolviendo al selector con la firma de prueba. Sin asociación manual de enlaces, despliegue ni acceso a Atelier.
 
 - Comprobación física J con la APK ya instalada: ADB autorizado, `proyecta://invite` con código sintético y API reservada `api.invalid` lanzó `MainActivity` en frío. No se pudo confirmar la pantalla de destino en el árbol accesible. Los enlaces HTTPS de staging no estaban verificados para la preview y Android devolvió el selector. La única APK disponible en el worktree era una compilación anterior sin firma; no se reinstaló nada, no se cambió la asociación de enlaces y no se usó Atelier.
 
