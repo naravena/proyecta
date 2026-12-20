@@ -36,6 +36,22 @@ async function setup({samePlatformToken=false}={}){
   return {mf,g,request,bootstrap,platform,owner,async close(){await mf.dispose();await g.close();}};
 }
 
+test('workerd catalog exposes compatibility revisions only to members of the song church',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),song=proposal().document.song;
+    assert.equal((await operations(s,owner,[action('song.sync',song.id,0,{song,baseRevision:null})])).status,200);
+    const path='/sync/catalog/'+song.id;
+    const catalog=await s.request(path,'GET',owner.session);
+    assert.equal(catalog.status,200);
+    assert.deepEqual(catalog.body,{id:song.id,version:1,revision:1,creatorUserId:owner.userId,song,structure:null,originalMusic:null});
+    const outsider=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Other church',displayName:'Other admin',password});
+    assert.equal(outsider.status,200);
+    assert.equal((await s.request(path,'GET',outsider.body.session)).status,404);
+    assert.equal((await s.request(path,'GET',secret())).status,401);
+  }finally{await s.close();}
+});
+
 test('workerd: owner bootstraps before the initial songbook reaches the snapshot',async()=>{
   const s=await setup();
   try{

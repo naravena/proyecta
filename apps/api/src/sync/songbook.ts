@@ -12,7 +12,10 @@ export async function songbook(tx:Transaction,a:Identity,op:Operation){
     ensure((current?Number(current.version):0)===op.baseVersion && (current?.current_revision??null)===d.baseRevision && (!current || current.deleted_at===null),409,'CONFLICT');
     const revision=Number(current?.current_revision??0)+1,version=Number(current?.version??0)+1;
     if(current)await tx.execute(statement("UPDATE songs SET current_revision=?,version=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=? AND id=?",revision,version,a.workspace,songId));
-    else await tx.execute(statement('INSERT INTO songs(workspace_id,id,current_revision,version) VALUES (?,?,?,?)',a.workspace,songId,revision,version));
+    else {
+      await tx.execute(statement('INSERT INTO songs(workspace_id,id,current_revision,version) VALUES (?,?,?,?)',a.workspace,songId,revision,version));
+      await tx.execute(statement('INSERT INTO catalog_song_creators(workspace_id,song_id,user_id) VALUES (?,?,?)',a.workspace,songId,a.user));
+    }
     await tx.execute(statement('INSERT INTO song_revisions(workspace_id,song_id,revision,song_json,created_by) VALUES (?,?,?,?,?)',a.workspace,songId,revision,JSON.stringify(song),a.user));
     await feed(tx,a,op,'song',songId,version,{id:songId,version,revision,deleted:false,song});
     await audit(tx,a,'song.sync',songId);return {entityId:songId,version,revision};
@@ -28,7 +31,10 @@ export async function songbook(tx:Transaction,a:Identity,op:Operation){
       ensure((current?.current_revision??null)===proposal.base_revision && (!current || current.deleted_at===null),409,'STALE_PROPOSAL');
       const song=validateSong(JSON.parse(String(proposal.song_json))),revision=Number(current?.current_revision??0)+1,version=Number(current?.version??0)+1;
       if(current)await tx.execute(statement("UPDATE songs SET current_revision=?,version=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=? AND id=?",revision,version,a.workspace,songId));
-      else await tx.execute(statement('INSERT INTO songs(workspace_id,id,current_revision,version) VALUES (?,?,?,?)',a.workspace,songId,revision,version));
+      else {
+        await tx.execute(statement('INSERT INTO songs(workspace_id,id,current_revision,version) VALUES (?,?,?,?)',a.workspace,songId,revision,version));
+        await tx.execute(statement('INSERT INTO catalog_song_creators(workspace_id,song_id,user_id) VALUES (?,?,?)',a.workspace,songId,String(proposal.author_user_id)));
+      }
       await tx.execute(statement('INSERT INTO song_revisions(workspace_id,song_id,revision,song_json,created_by) VALUES (?,?,?,?,?)',a.workspace,songId,revision,JSON.stringify(song),a.user));
       await feed(tx,a,op,'song',songId,version,{id:songId,version,revision,deleted:false,song});
       await audit(tx,a,d.autoApprove?'proposal.autoapprove':'proposal.approve',op.entityId);

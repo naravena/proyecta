@@ -41,6 +41,30 @@ test('upgrade preserves previous identities, revisions, roles, feed and idempote
   assert.deepEqual((await db.execute('PRAGMA foreign_key_check')).rows,[]);
 });
 
+test('collaborative songbook upgrade preserves legacy revisions and isolates immutable arrangements',async t=>{
+  const db=await database(t,true);
+  await seed(db);
+  const migration='0013_collaborative_songbook.sql';
+  const previous=migrations.filter(entry=>entry.name<migration);
+  await applyMigrations(db,previous);
+  const before=await db.execute('SELECT * FROM song_revisions');
+  const next=migrations.find(entry=>entry.name===migration);
+  assert.ok(next,'collaborative songbook migration is registered');
+  await assert.rejects(applyMigrations(db,[...previous,{...next,statements:[...next.statements,'INSERT INTO absent VALUES (1)']}]));
+  assert.equal((await db.execute("SELECT count(*) AS n FROM sqlite_master WHERE name='song_structures'")).rows[0].n,0);
+  assert.deepEqual(await applyMigrations(db,migrations),[migration]);
+  assert.deepEqual((await db.execute('SELECT * FROM song_revisions')).rows,before.rows);
+  assert.equal((await db.execute('SELECT count(*) AS n FROM catalog_song_creators')).rows[0].n,0);
+  await db.execute("INSERT INTO song_structures VALUES ('w','song',1,'[]')");
+  await db.execute("INSERT INTO song_arrangements VALUES ('w','song','member',1,1,'{}',NULL,NULL)");
+  await assert.rejects(db.execute("INSERT INTO song_arrangements VALUES ('other','song','member',1,1,'{}',NULL,NULL)"));
+  await assert.rejects(db.execute("INSERT INTO song_arrangements VALUES ('w','song','owner',1,2,'{}',NULL,NULL)"));
+  await assert.rejects(db.execute("UPDATE song_arrangements SET music_json='{\"key\":\"D\"}'"));
+  await assert.rejects(db.execute("DELETE FROM song_structures"));
+  assert.deepEqual((await db.execute('PRAGMA foreign_key_check')).rows,[]);
+  assert.deepEqual(await applyMigrations(db,migrations),[]);
+});
+
 test('individual onboarding migration preserves general invitations and existing device links',async t=>{
   const db=await database(t,true);
   const migration='0008_individual_onboarding.sql';

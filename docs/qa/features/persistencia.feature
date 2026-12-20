@@ -176,3 +176,11 @@ Característica: Persistencia
     Dado Ensayo sin datos reales y con IPC simulado
     Cuando se cambia el tema y se prueba el diseño con texto al 200 por ciento
     Entonces persiste el tema y se comprueba la adaptación y los objetivos táctiles del caso
+
+  @QA-PST-023 @P0 @integración @automatizada
+  Escenario: Actualización de cancionero no altera revisiones previas ni cruza iglesias
+    # Entorno: herramientas de migración, libSQL local y datos sintéticos
+    # Prueba: tools/turso/test/ecosystem.test.mjs :: collaborative songbook upgrade preserves legacy revisions and isolates immutable arrangements
+    Dada una base anterior con una canción sin autoría verificada
+    Cuando se interrumpe la actualización, se reintenta y se prueban referencias musicales inválidas
+    Entonces se preserva la revisión anterior sin inventar autoría y se rechazan cambios a revisiones inmutables y referencias a otra iglesia

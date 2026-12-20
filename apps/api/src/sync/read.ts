@@ -54,6 +54,30 @@ async function visible(db:DB,a:Identity,band:string,type:string,entity:string){
   return false; // New entity types fail closed until an explicit scope rule exists.
 }
 export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:string){
+  const catalog=path.match(/^\/sync\/catalog\/([^/]+)$/);
+  if(catalog && req.method==='GET'){
+    const songId=id(catalog[1]);
+    ensure(!new URL(req.url).search);
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);
+      const song=await row(tx,`SELECT s.version,s.current_revision,r.song_json,c.user_id AS creator
+        FROM songs s JOIN song_revisions r
+          ON r.workspace_id=s.workspace_id AND r.song_id=s.id AND r.revision=s.current_revision
+        LEFT JOIN catalog_song_creators c ON c.workspace_id=s.workspace_id AND c.song_id=s.id
+        WHERE s.workspace_id=? AND s.id=? AND s.deleted_at IS NULL`,a.workspace,songId);
+      ensure(song,404,'NOT_FOUND');
+      const structure=await row(tx,`SELECT revision,sections_json FROM song_structures
+        WHERE workspace_id=? AND song_id=? ORDER BY revision DESC LIMIT 1`,a.workspace,songId);
+      const music=await row(tx,`SELECT revision,structure_revision,music_json FROM song_original_music
+        WHERE workspace_id=? AND song_id=? ORDER BY revision DESC LIMIT 1`,a.workspace,songId);
+      return {
+        id:songId,version:song.version,revision:song.current_revision,creatorUserId:song.creator,
+        song:JSON.parse(String(song.song_json)),
+        structure:structure?{revision:structure.revision,sections:JSON.parse(String(structure.sections_json))}:null,
+        originalMusic:music?{revision:music.revision,structureRevision:music.structure_revision,music:JSON.parse(String(music.music_json))}:null,
+      };
+    });
+  }
   if(!['/sync/snapshot','/sync/changes'].includes(path) || req.method!=='GET')return undefined;
   const url=new URL(req.url);ensure([...url.searchParams.keys()].every(k=>['bandId','cursor'].includes(k)));
   const band=url.searchParams.has('bandId')?id(url.searchParams.get('bandId')):'';

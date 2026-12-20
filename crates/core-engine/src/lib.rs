@@ -1,4 +1,5 @@
 pub mod bible;
+pub mod catalog;
 pub mod publication;
 pub mod rehearsal;
 

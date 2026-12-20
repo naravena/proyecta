@@ -109,3 +109,19 @@ Característica: Cancionero
     Dada una canción con tono original y una aparición con tono fijado
     Cuando cada cantante guarda una preferencia distinta para la canción
     Entonces se conservan ambos tonos, el original y la aparición no cambian, y no se añade una interpretación al historial
+
+  @QA-CAN-014 @P0 @componente @automatizada
+  Escenario: Los acordes no se desplazan a líneas distintas tras editar la letra
+    # Entorno: núcleo Rust; revisión de anclajes sin interfaz ni API
+    # Prueba: crates/core-engine/src/catalog.rs :: arrangement_tracks_unchanged_lines_not_positions_or_duplicate_text
+    Dada una letra con líneas repetidas y arreglos con inversiones y extensiones
+    Cuando se reordena una línea intacta, se reescribe otra y se reemplaza una tercera por un texto idéntico con otro identificador
+    Entonces solo la línea intacta conserva su fila de acordes y las demás quedan para revisión sin perder contenido
+
+  @QA-CAN-015 @P0 @integración_de_sistemas @automatizada
+  Escenario: El detalle de catálogo no expone revisiones entre iglesias
+    # Entorno: API workerd/libSQL local con dos iglesias sintéticas
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd catalog exposes compatibility revisions only to members of the song church
+    Dada una canción guardada por el administrador de una iglesia
+    Cuando se consulta desde esa iglesia, otra iglesia y sin sesión
+    Entonces solo la primera recibe la canción y su autor de catálogo
