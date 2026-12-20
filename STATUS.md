@@ -15,9 +15,11 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | G · Sincronización multidispositivo | implementado | Conflicto simultáneo, reintento idempotente y conservación de la cola sin reenvío tras login verificados localmente; falta prueba física cruzada y continuidad de un directo durante el vínculo. |
 | H · Superadministración | implementado | Alta, consulta, edición versionada y baja auditadas; reset solo de credenciales existentes. Backoffice y portal técnico usan sesiones distintas. Falta aceptación con el entorno autorizado. |
 | I · Integración y experiencia | en curso | Paridad de incorporación individual y confirmaciones sobre fuentes compartidas; pendientes el resto de flujos y aceptación por plataforma. |
-| J · Regresión y aceptación | bloqueado | Regresión selectiva local verde; falta aceptación cruzada con APK, App Links/QR y continuidad del directo. ADB sin dispositivo autorizado; no se desplegó. |
+| J · Regresión y aceptación | bloqueado | Mi 8 autorizado por ADB. Preview 0.2.1 (2001) anterior a S7.1: esquema propio abre la actividad, HTTPS aún no se abre automáticamente. Falta APK de prueba firmada del commit actual, escaneo QR y continuidad del directo. |
 
 ## Registro
+
+- Comprobación física J con la APK ya instalada: ADB autorizado, `proyecta://invite` con código sintético y API reservada `api.invalid` lanzó `MainActivity` en frío. No se pudo confirmar la pantalla de destino en el árbol accesible. Los enlaces HTTPS de staging no estaban verificados para la preview y Android devolvió el selector. La única APK disponible en el worktree era una compilación anterior sin firma; no se reinstaló nada, no se cambió la asociación de enlaces y no se usó Atelier.
 
 - S7.1-D–H: `0010–0012` son migraciones aditivas. El relevo se consume de forma atómica solo por el sucesor con su contraseña; un fallo de auditoría revierte todo, una carrera solo confirma una aceptación y no modifica propietarios anteriores a la migración. El saliente conserva su perfil como integrante. F/G incorpora modo solo local y cuarentena persistente; una sesión nueva autoriza una descarga fresca, no la cola anterior. H separa las credenciales de soporte de las del portal técnico, con auditoría y sin leer contraseñas anteriores. Evidencia: API 37/37, contratos/migraciones 21/21, Rust/SQLite 42/42, clientes 14/14, Desktop WebView2 11/11, Ensayo Rust/SQLite 8/8, PWA Chromium/WebKit 16/16, PWA/API 4/4, Website 9/9, adaptador Pages 4/4. Trazabilidad: 195 escenarios (13 parciales). No se tocó Atelier ni se inició S7.2.
 
