@@ -470,7 +470,7 @@ function renderControlDock(previewEntry, previewSlide, liveEntry) {
   return '<footer class="v0-control-dock" aria-label="Controles persistentes de proyección">' +
     '<div class="v0-dock-status"><span class="live-indicator ' + status.state + '"><i></i>' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Sin proyección") + '</strong><span>' + (previewEntry ? "Selección: " + esc(previewEntry.title) + (previewSlide?.label ? " · " + esc(previewSlide.label) : "") : "Selecciona una diapositiva") + '</span></div>' +
     '<div class="v0-dock-controls"><button class="btn" data-action="prev-live" title="Anterior (flecha izquierda)">← Anterior</button><button class="btn primary" data-action="go-live" ' + (previewSlide ? "" : "disabled") + '>Proyectar selección <kbd>Enter</kbd></button><button class="btn" data-action="next-live" title="Siguiente (flecha derecha)">Siguiente →</button><span class="v0-dock-divider"></span><button class="btn ' + (state.blankMode === "black" ? "is-selected" : "") + '" data-action="blank">' + (state.blankMode === "black" ? "Mostrar pantalla" : "Pantalla negra") + '</button><button class="btn ' + (projectorOpen ? "is-projector-open" : "") + '" data-action="toggle-projector">' + (projectorOpen ? "Cerrar proyección" : "Abrir proyección") + '</button></div>' +
-    '<div class="v0-dock-tools"><button class="small-btn" data-action="send-alert">Aviso</button>' + (state.alert ? '<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>' : "") + '<span class="v0-shortcut-hint">← / → · Espacio</span></div></footer>';
+    '<div class="v0-dock-tools"><button class="small-btn" data-action="send-alert">Aviso</button>' + (state.alert ? '<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>' : "") + (lanInfo.running ? '<button class="small-btn" data-action="director-stop">' + (lanInfo.directorStopped ? 'Reactivar dirección' : 'Parar dirección') + '</button>' : '') + '<span class="v0-shortcut-hint">' + (state.lastNavigator ? 'Último cambio: ' + (state.lastNavigator === 'director' ? 'director' : 'operador') : '← / → · Espacio') + '</span></div></footer>';
 }
 function notify(message) {
   let node = document.querySelector(".toast");
@@ -487,8 +487,9 @@ function showLanLinks() {
   }).join("");
   const control = cards(lanInfo.controlUrls, lanInfo.controlQrSvgs || [], "Control remoto", "Escanea con el móvil conectado a la misma red.");
   const stage = cards(lanInfo.stageUrls, lanInfo.stageQrSvgs || [], "Vista de escenario", "Abre la vista privada para quien dirige la reunión.");
+  const director = cards(lanInfo.directorUrls || [], lanInfo.directorQrSvgs || [], "Dirección musical", "Comparte este enlace solo con el director. Sus saltos cambian el directo sin confirmación.");
   const noAddress = !control && !stage ? `<div class="lan-empty"><strong>No se encontró una dirección de esta red</strong><p>Comprueba que el PC está conectado a la Wi-Fi o red local y vuelve a abrir esta ventana.</p></div>` : "";
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal lan-modal"><h2>Conectar dispositivos por LAN</h2><p>El móvil o la tablet deben estar en la misma red que este PC. LAN funciona solo en la red local, no por Internet. Para acceso remoto utiliza la app web conectada a la iglesia.</p><div class="lan-access-note"><strong>Acceso privado</strong><span>El QR de control permite manejar la proyección. Comparte cada QR solo con la persona adecuada.</span></div><div class="lan-cards">${control}${stage}</div>${noAddress}<p class="lan-firewall-note">Si Windows pregunta, permite la conexión en redes privadas.</p><div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn danger" data-action="lan-stop">Detener servidor LAN</button></div></section></div>`;
+  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal lan-modal"><h2>Conectar dispositivos por LAN</h2><p>El móvil o la tablet deben estar en la misma red que este PC. LAN funciona solo en la red local, no por Internet. Para acceso remoto utiliza la app web conectada a la iglesia.</p><div class="lan-access-note"><strong>Acceso privado</strong><span>Comparte cada QR solo con la persona adecuada.</span></div><div class="lan-cards">${control}${stage}${director}</div>${noAddress}<p class="lan-firewall-note">Si Windows pregunta, permite la conexión en redes privadas.</p><div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn" data-action="director-stop">${lanInfo.directorStopped ? "Reactivar dirección" : "Parar mando de dirección"}</button><button class="btn danger" data-action="lan-stop">Detener servidor LAN</button></div></section></div>`;
 }
 
 async function copyLanUrl(button) {
@@ -1188,7 +1189,11 @@ function showSharedWorkspace() {
     sharedHost.className = "shared-panel win-integrated-panel";
     sharedCleanup = mountSharedWorkspace(sharedHost, {
       invoke,
-      openPublication: (id) => call("open_shared_publication", { id }),
+      openPublication: async (id) => {
+        const result=await call("open_shared_publication",{id});
+        if(lanInfo.running)lanInfo=await call("get_lan_status");
+        return result;
+      },
       onClose: closeIntegratedWorkspace,
       onStateChange: async () => {
         try {
@@ -1263,7 +1268,7 @@ document.addEventListener("click", async (event) => {
       case "edit-song": await showSongEditor(state.songs.find((song) => song.id === id)); break;
       case "delete-song": if (confirm("¿Eliminar esta canción de la biblioteca? Los servicios ya preparados conservarán su copia.")) await call("delete_song", { id }); break;
       case "add-song": await call("add_song_to_service", { id }); workspace = "service"; render(); break;
-      case "create-service": if (!state.service.length || confirm("¿Crear un servicio nuevo y vaciar el actual?")) { await call("create_service"); workspace = "service"; } break;
+      case "create-service": if (!state.service.length || confirm("¿Crear un servicio nuevo y vaciar el actual?")) { await call("create_service"); if(lanInfo.running)lanInfo=await call("get_lan_status"); workspace = "service"; } break;
       case "new-custom": showCustomTextEditor(); break;
       case "edit-service-metadata": showServiceMetadataEditor(); break;
       case "edit-theme": showThemeEditor(); break;
@@ -1326,8 +1331,12 @@ document.addEventListener("click", async (event) => {
         render();
         notify("Control LAN detenido");
         break;
+      case "director-stop":
+        lanInfo = await call("set_director_stopped", { stopped: !lanInfo.directorStopped });
+        if (overlay.querySelector(".lan-modal")) showLanLinks(); else render();
+        break;
       case "save-service": { const path = await call("save_service_as"); if (path) notify(`Servicio guardado: ${path}`); break; }
-      case "open-service": { const loaded = await call("open_service_dialog"); if (loaded) workspace = "service"; render(); break; }
+      case "open-service": { const loaded = await call("open_service_dialog"); if (loaded) { if(lanInfo.running)lanInfo=await call("get_lan_status"); workspace = "service"; } render(); break; }
       case "send-alert": showAlertEditor(); break;
       case "stage-cue": showAlertEditor("stage"); break;
       case "clear-alert": await call("clear_alert"); break;

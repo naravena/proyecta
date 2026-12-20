@@ -158,3 +158,31 @@ Característica: Proyección
     Dada una canción larga añadida al servicio
     Cuando se recorren los modos Lista, Compacto expandible y Cuadrícula, se corrige una diapositiva en el servicio y se inspecciona la vista previa proporcional
     Entonces el modo Lista muestra todas las líneas sin recorte, la corrección no muta la biblioteca y el modo de diapositivas persiste al recargar
+  @QA-PRO-020 @P0 @integración_de_sistemas @parcial
+  Escenario: El director repite o salta sin confirmación y sin confundir consulta con navegación
+    # Entorno: Desktop, Ensayo y cliente musical por LAN aislada con una canción repetida
+    # Entorno de prueba: WebView2 real y petición LAN en loopback; núcleo Rust comprueba independencia de preview. Falta Ensayo instalado y escenario físico.
+    # Prueba: apps/desktop/tests/e2e.mjs :: Dirección LAN: salto en directo, carrera de revisión, negro y reconexión
+    # Prueba: crates/core-engine/src/direction.rs :: navigation_arbitrates_by_revision_and_respects_blackout_and_reconnection
+    Dado un directo con dos apariciones de una misma canción y una sesión de dirección autorizada
+    Cuando el director navega explícitamente a la segunda aparición, repite su sección y después abre una variante personal mientras el operador prepara preview
+    Entonces las cuatro vistas reflejan los saltos aceptados y ni la consulta ni el preview cambian la posición
+
+  @QA-PRO-021 @P0 @integración_de_sistemas @parcial
+  Escenario: Los cambios musicales y el orden futuro conservan la diapositiva pública activa
+    # Entorno: Desktop, escenario y Ensayo en una sesión LAN con datos sintéticos
+    # Entorno de prueba: WebView2/loopback comprueba privacidad y acordes; núcleo Rust verifica el orden futuro, la letra y la posición. Falta un dispositivo musical físico.
+    # Prueba: apps/desktop/tests/e2e.mjs :: Dirección LAN: salto en directo, carrera de revisión, negro y reconexión
+    # Prueba: crates/core-engine/src/direction.rs :: music_and_future_order_leave_the_current_lyric_and_position_intact
+    Dada una diapositiva activa y varias secciones futuras
+    Cuando se modifican los acordes y el tono y se reordenan secciones futuras
+    Entonces las vistas musicales autorizadas muestran el arreglo actualizado, la diapositiva pública no cambia y ninguna vista pública recibe campos privados
+
+  @QA-PRO-022 @P0 @integración_de_sistemas @parcial
+  Escenario: Órdenes simultáneas y controles de seguridad del operador
+    # Entorno: Desktop y Ensayo con barrera de sincronización
+    # Entorno de prueba: WebView2 y cliente HTTP local con misma revisión; pendiente validación con dispositivos físicos.
+    # Prueba: apps/desktop/tests/e2e.mjs :: Dirección LAN: salto en directo, carrera de revisión, negro y reconexión
+    Dadas dos órdenes de navegación sobre la misma revisión y un operador con controles de seguridad
+    Cuando ambas compiten y el operador activa negro o parada de emergencia
+    Entonces Desktop acepta la primera orden válida y rechaza la segunda sin reintento, muestra el último actor aceptado y mantiene el negro; tras una parada solo el operador puede reanudar el mando remoto

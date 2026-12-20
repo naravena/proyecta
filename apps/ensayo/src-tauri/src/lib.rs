@@ -4,10 +4,10 @@ use tauri_plugin_barcode_scanner as _;
 mod lan;
 
 use lan::{
-    execute_remote_command, fetch_lan_snapshot, lan_http_client, parse_lan_link,
-    parse_stage_songbook_url, remote_snapshot_from, summary_from_snapshot, viewer_snapshot_from,
-    LanLinkSummary, LanRemoteSnapshot, LanRole, LanSessionStatus, LanSessionStore,
-    LanViewerSnapshot, ParsedLanLink, RemoteControlCommand,
+    execute_remote_command, fetch_director, fetch_lan_snapshot, lan_http_client, navigate_director,
+    parse_lan_link, parse_stage_songbook_url, remote_snapshot_from, summary_from_snapshot,
+    viewer_snapshot_from, LanLinkSummary, LanRemoteSnapshot, LanRole, LanSessionStatus,
+    LanSessionStore, LanViewerSnapshot, ParsedLanLink, RemoteControlCommand,
 };
 use lumenstage_core::{
     rehearsal::{EditableSong, ImportSummary, RehearsalLibrary, Setlist, MAX_IMPORT_BYTES},
@@ -272,13 +272,23 @@ async fn connect_lan_session(
     url: String,
 ) -> Result<LanSessionStatus, String> {
     let parsed = parse_lan_link(&url)?;
-    let snapshot = fetch_lan_snapshot(&parsed).await?;
+    let director = if parsed.role == LanRole::Director {
+        Some(fetch_director(&parsed, true).await?)
+    } else {
+        None
+    };
+    let snapshot = if let Some(current) = director.as_ref() {
+        current.snapshot.clone()
+    } else {
+        fetch_lan_snapshot(&parsed).await?
+    };
     let status = summary_from_snapshot(&parsed, &snapshot);
     let mut guard = lan
         .0
         .lock()
         .map_err(|_| "No se pudo guardar la sesión LAN".to_owned())?;
     *guard = Some((parsed, status.clone()));
+    *lan.1.lock().map_err(|_| "Dirección bloqueada")? = director;
     Ok(status)
 }
 
@@ -298,6 +308,7 @@ fn disconnect_lan_session(lan: State<'_, LanSessionStore>) -> Result<(), String>
         .lock()
         .map_err(|_| "No se pudo cerrar la sesión LAN".to_owned())?;
     *guard = None;
+    *lan.1.lock().map_err(|_| "Dirección bloqueada")? = None;
     Ok(())
 }
 
@@ -329,7 +340,7 @@ fn require_remote_link(lan: &State<'_, LanSessionStore>) -> Result<ParsedLanLink
     let (parsed, _) = guard
         .as_ref()
         .ok_or_else(|| "No hay ninguna sesión de control conectada".to_owned())?;
-    if parsed.role != LanRole::Remote {
+    if parsed.role == LanRole::Stage {
         return Err("El enlace conectado es de solo lectura (Escenario); escanea el QR de Control para operar Proyecta".into());
     }
     Ok(parsed.clone())
@@ -354,17 +365,90 @@ async fn get_lan_remote_state(
     lan: State<'_, LanSessionStore>,
 ) -> Result<LanRemoteSnapshot, String> {
     let parsed = require_remote_link(&lan)?;
-    let snapshot = fetch_lan_snapshot(&parsed).await?;
+    let snapshot = if parsed.role == LanRole::Director {
+        let fetched = fetch_director(&parsed, false).await;
+        if require_remote_link(&lan)? != parsed {
+            return Err("La sesión LAN cambió".into());
+        }
+        let mut local = lan.1.lock().map_err(|_| "Dirección bloqueada")?;
+        match fetched {
+            Ok(mut current) => {
+                if !current.stopped {
+                    current.connection_epoch = local
+                        .as_ref()
+                        .filter(|old| old.session_id == current.session_id)
+                        .and_then(|old| old.connection_epoch);
+                }
+                let snapshot = current.snapshot.clone();
+                *local = Some(current);
+                snapshot
+            }
+            Err(error) => {
+                *local = None;
+                return Err(error);
+            }
+        }
+    } else {
+        fetch_lan_snapshot(&parsed).await?
+    };
     update_lan_summary(&lan, &parsed, &snapshot);
-    Ok(remote_snapshot_from(&parsed, snapshot))
+    let mut view = remote_snapshot_from(&parsed, snapshot);
+    if parsed.role == LanRole::Director {
+        view.director_ready = Some(
+            lan.1
+                .lock()
+                .map_err(|_| "Dirección bloqueada")?
+                .as_ref()
+                .is_some_and(|state| !state.stopped && state.connection_epoch.is_some()),
+        );
+    }
+    Ok(view)
+}
+
+#[tauri::command]
+async fn reconnect_lan_director(
+    lan: State<'_, LanSessionStore>,
+) -> Result<LanRemoteSnapshot, String> {
+    let parsed = require_remote_link(&lan)?;
+    let current = fetch_director(&parsed, true).await?;
+    if require_remote_link(&lan)? != parsed {
+        return Err("La sesión LAN cambió".into());
+    }
+    let mut view = remote_snapshot_from(&parsed, current.snapshot.clone());
+    view.director_ready = Some(!current.stopped && current.connection_epoch.is_some());
+    *lan.1.lock().map_err(|_| "Dirección bloqueada")? = Some(current);
+    Ok(view)
 }
 
 #[tauri::command]
 async fn send_lan_control(
     lan: State<'_, LanSessionStore>,
     command: RemoteControlCommand,
+    expected_revision: Option<String>,
 ) -> Result<LanRemoteSnapshot, String> {
     let parsed = require_remote_link(&lan)?;
+    if parsed.role == LanRole::Director {
+        let state = lan
+            .1
+            .lock()
+            .map_err(|_| "Dirección bloqueada")?
+            .clone()
+            .ok_or("Vuelve a conectar el mando de dirección")?;
+        let revision = expected_revision.ok_or("Falta la revisión de la orden")?;
+        if let Err(error) = navigate_director(&parsed, &state, command, &revision).await {
+            if require_remote_link(&lan)? == parsed
+                && matches!(
+                    error.as_str(),
+                    "Se perdió la conexión de dirección LAN"
+                        | "Vuelve a conectar el mando de dirección"
+                )
+            {
+                *lan.1.lock().map_err(|_| "Dirección bloqueada")? = None;
+            }
+            return Err(error);
+        }
+        return get_lan_remote_state(lan).await;
+    }
     let snapshot = execute_remote_command(&parsed, command).await?;
     update_lan_summary(&lan, &parsed, &snapshot);
     Ok(remote_snapshot_from(&parsed, snapshot))
@@ -456,7 +540,7 @@ pub fn run() {
             import_mobile_songs, export_mobile_library, save_mobile_setlist, delete_mobile_setlist,
             mobile_rehearsal_view, download_mobile_songbook, inspect_lan_link, connect_lan_session,
             get_lan_session, disconnect_lan_session, download_from_lan_session, get_lan_remote_state,
-            send_lan_control, get_lan_viewer_state, get_legacy_recovery])
+            send_lan_control, reconnect_lan_director, get_lan_viewer_state, get_legacy_recovery])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar Proyecta Ensayo; conserva los datos de la aplicación para recuperarlos");
 }

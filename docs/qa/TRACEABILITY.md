@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (204):** automatizada: 181, parcial: 15, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (208):** automatizada: 181, parcial: 19, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 79 requisitos, 202 escenarios vinculados, 2 sin requisito y 18 requisitos sin escenario.
+**SDD:** 12 especificaciones, 83 requisitos, 206 escenarios vinculados, 2 sin requisito y 16 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -76,6 +76,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-ESC-005 | [Notas y avisos de escenario no aparecen en proyección](features/escenario.feature) | P0 | sistema | [`Notas privadas e indicación privada aparecen en Escenario y nunca en Proyección`](../../apps/desktop/tests/e2e.mjs) | automatizada | Windows interactivo; Tauri y WebView2 reales por CDP, local o CI con integridad Medium | [REQ-LAN-001](../specs/lan.md) |
 | QA-ESC-006 | [LAN en un segundo dispositivo sin Internet](features/escenario.feature) | P0 | aceptación | [`remote_state_does_not_contain_stage_notes_or_stage_only_alerts`](../../apps/desktop/src-tauri/src/lan.rs) | parcial | Windows y segundo dispositivo físico (aceptación pendiente)<br>Prueba: componente Rust Desktop; valida filtrado del payload LAN | [REQ-LAN-002](../specs/lan.md) |
 | QA-ESC-007 | [Emitir estados públicos sin campos privados y conservar escenario durante el negro global](features/escenario.feature) | P0 | componente | [`public_snapshot_never_serializes_stage_fields_and_stage_ignores_global_black`](../../apps/desktop/src-tauri/src/lib.rs) | automatizada | serialización de payload del adaptador Desktop; Rust local | [REQ-LAN-001](../specs/lan.md) |
+| QA-ESC-008 | [Reconexión del director sin reproducir órdenes pendientes](features/escenario.feature) | P0 | integración de sistemas | [`Dirección LAN: salto en directo, carrera de revisión, negro y reconexión`](../../apps/desktop/tests/e2e.mjs)<br>[`director_uses_distinct_route_and_sends_the_observed_revision`](../../apps/ensayo/src-tauri/src/lan.rs) | parcial | LAN aislada y sin Internet, con corte de red, director autorizado y visor de solo lectura<br>Prueba: sesión HTTP local, rotación de conexión y denegación de credencial ajena; falta pérdida de Wi-Fi real. | [REQ-LAN-006](../specs/lan.md), [REQ-LAN-007](../specs/lan.md) |
 | QA-GRU-003 | [El administrador dirige todos los grupos de su iglesia](features/grupos.feature) | P0 | integración de sistemas | [`workerd: church administrator directs groups without a band membership`](../../apps/api/tests/runtime.test.mjs)<br>[`workerd: appointed directors gain and lose authority across linked devices`](../../apps/api/tests/runtime.test.mjs) | parcial | workerd/libSQL locales; verifica autorización ya existente, no el nuevo modelo ni el relevo | [REQ-ID-008](../specs/id.md) |
 | QA-GRU-001 | [No referenciar canciones, eventos o personas de otro grupo](features/grupos.feature) | P0 | integración | [`cross-group songs, events, people and revisions cannot be linked`](../../tools/turso/test/schema.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-ID-001](../specs/id.md), [REQ-REP-003](../specs/rep.md) |
 | QA-GRU-002 | [Separar grupos, dispositivos y revisiones fijadas](features/grupos.feature) | P0 | integración | [`band isolation, device ownership and published pinned revisions are enforced`](../../tools/turso/test/ecosystem.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-ID-001](../specs/id.md), [REQ-REP-003](../specs/rep.md) |
@@ -166,6 +167,9 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-PRO-017 | [Mantener los mandos visibles en un viewport compacto](features/proyeccion.feature) | P0 | sistema | [`Operador: mantener barras visibles y redimensionar paneles sin scroll global`](../../apps/desktop/tests/e2e.mjs) | automatizada | Windows interactivo o CI con integridad Medium; WebView2 y viewport de prueba por CDP | [REQ-UI-001](../specs/ui.md) |
 | QA-PRO-018 | [Distinguir la corrección local de una diapositiva de la edición en biblioteca local](features/proyeccion.feature) | P0 | componente | [`contextual_slide_edit_distinguishes_local_fix_from_official_library_song`](../../crates/core-engine/src/lib.rs) | automatizada | núcleo Rust puro; memoria temporal, sin biblioteca compartida remota | [REQ-LIVE-003](../specs/live.md) |
 | QA-PRO-019 | [Operar diapositivas completas, modos persistentes, edición contextual y preview proporcional](features/proyeccion.feature) | P0 | sistema | [`Servicio: texto completo, modos persistentes, edición contextual y preview proporcional`](../../apps/desktop/tests/e2e.mjs) | automatizada | Windows interactivo o CI con integridad Medium; CDP y WebView2 | [REQ-LIVE-003](../specs/live.md) |
+| QA-PRO-020 | [El director repite o salta sin confirmación y sin confundir consulta con navegación](features/proyeccion.feature) | P0 | integración de sistemas | [`Dirección LAN: salto en directo, carrera de revisión, negro y reconexión`](../../apps/desktop/tests/e2e.mjs)<br>[`navigation_arbitrates_by_revision_and_respects_blackout_and_reconnection`](../../crates/core-engine/src/direction.rs) | parcial | Desktop, Ensayo y cliente musical por LAN aislada con una canción repetida<br>Prueba: WebView2 real y petición LAN en loopback; núcleo Rust comprueba independencia de preview. Falta Ensayo instalado y escenario físico. | [REQ-LIVE-001](../specs/live.md), [REQ-LIVE-007](../specs/live.md) |
+| QA-PRO-021 | [Los cambios musicales y el orden futuro conservan la diapositiva pública activa](features/proyeccion.feature) | P0 | integración de sistemas | [`Dirección LAN: salto en directo, carrera de revisión, negro y reconexión`](../../apps/desktop/tests/e2e.mjs)<br>[`music_and_future_order_leave_the_current_lyric_and_position_intact`](../../crates/core-engine/src/direction.rs) | parcial | Desktop, escenario y Ensayo en una sesión LAN con datos sintéticos<br>Prueba: WebView2/loopback comprueba privacidad y acordes; núcleo Rust verifica el orden futuro, la letra y la posición. Falta un dispositivo musical físico. | [REQ-LIVE-005](../specs/live.md), [REQ-LIVE-006](../specs/live.md), [REQ-LIVE-008](../specs/live.md) |
+| QA-PRO-022 | [Órdenes simultáneas y controles de seguridad del operador](features/proyeccion.feature) | P0 | integración de sistemas | [`Dirección LAN: salto en directo, carrera de revisión, negro y reconexión`](../../apps/desktop/tests/e2e.mjs) | parcial | Desktop y Ensayo con barrera de sincronización<br>Prueba: WebView2 y cliente HTTP local con misma revisión; pendiente validación con dispositivos físicos. | [REQ-LAN-007](../specs/lan.md), [REQ-LIVE-007](../specs/live.md), [REQ-LIVE-008](../specs/live.md) |
 | QA-REP-001 | [Contar interpretaciones por entrada y no por diapositiva](features/repertorios.feature) | P1 | componente | [`history_counts_song_entries_not_individual_slides`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-HIST-001](../specs/hist.md) |
 | QA-REP-002 | [Convertir una publicación fijada sin cambiar el directo](features/repertorios.feature) | P1 | componente | [`conversion_pins_music_repeats_and_key_without_touching_live`](../../crates/core-engine/src/publication.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LIVE-001](../specs/live.md), [REQ-REP-002](../specs/rep.md) |
 | QA-REP-003 | [Rechazar publicaciones inconsistentes](features/repertorios.feature) | P1 | componente | [`rejects_proposals_inconsistent_identity_order_revision_and_mode`](../../crates/core-engine/src/publication.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-REP-002](../specs/rep.md) |
@@ -262,12 +266,16 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-LAN-003](../specs/lan.md) | [QA-IMP-003](features/importacion.feature) |
 | [REQ-LAN-004](../specs/lan.md) | Sin escenario |
 | [REQ-LAN-005](../specs/lan.md) | Sin escenario |
-| [REQ-LIVE-001](../specs/live.md) | [QA-PRO-003](features/proyeccion.feature), [QA-PST-002](features/persistencia.feature), [QA-SIN-027](features/sincronizacion.feature), [QA-REP-002](features/repertorios.feature) |
+| [REQ-LAN-006](../specs/lan.md) | [QA-ESC-008](features/escenario.feature) |
+| [REQ-LAN-007](../specs/lan.md) | [QA-PRO-022](features/proyeccion.feature), [QA-ESC-008](features/escenario.feature) |
+| [REQ-LIVE-001](../specs/live.md) | [QA-PRO-003](features/proyeccion.feature), [QA-PST-002](features/persistencia.feature), [QA-SIN-027](features/sincronizacion.feature), [QA-REP-002](features/repertorios.feature), [QA-PRO-020](features/proyeccion.feature) |
 | [REQ-LIVE-002](../specs/live.md) | [QA-PRO-001](features/proyeccion.feature), [QA-PRO-002](features/proyeccion.feature), [QA-PRO-004](features/proyeccion.feature), [QA-PRO-005](features/proyeccion.feature), [QA-PRO-006](features/proyeccion.feature), [QA-PRO-007](features/proyeccion.feature) |
 | [REQ-LIVE-003](../specs/live.md) | [QA-PRO-018](features/proyeccion.feature), [QA-PRO-019](features/proyeccion.feature) |
 | [REQ-LIVE-004](../specs/live.md) | Sin escenario |
-| [REQ-LIVE-005](../specs/live.md) | Sin escenario |
-| [REQ-LIVE-006](../specs/live.md) | Sin escenario |
+| [REQ-LIVE-005](../specs/live.md) | [QA-PRO-021](features/proyeccion.feature) |
+| [REQ-LIVE-006](../specs/live.md) | [QA-PRO-021](features/proyeccion.feature) |
+| [REQ-LIVE-007](../specs/live.md) | [QA-PRO-020](features/proyeccion.feature), [QA-PRO-022](features/proyeccion.feature) |
+| [REQ-LIVE-008](../specs/live.md) | [QA-PRO-021](features/proyeccion.feature), [QA-PRO-022](features/proyeccion.feature) |
 | [REQ-MEDIA-001](../specs/media.md) | [QA-BIB-003](features/biblia.feature), [QA-BIB-004](features/biblia.feature), [QA-BIB-005](features/biblia.feature), [QA-BIB-006](features/biblia.feature) |
 | [REQ-MEDIA-002](../specs/media.md) | [QA-BIB-001](features/biblia.feature), [QA-BIB-002](features/biblia.feature), [QA-BIB-007](features/biblia.feature), [QA-BIB-008](features/biblia.feature) |
 | [REQ-MEDIA-003](../specs/media.md) | [QA-PRO-009](features/proyeccion.feature), [QA-PRO-013](features/proyeccion.feature), [QA-PRO-016](features/proyeccion.feature) |
@@ -302,7 +310,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-MEDIA-005, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

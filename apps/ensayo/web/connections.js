@@ -135,10 +135,10 @@ export async function connectLanLink(url, render, { fromIncoming = false } = {})
     state.lanSession = session;
     state.remote = { loading: false, pending: false, error: '', snapshot: null, connectionState: 'connected' };
     state.viewer = { loading: false, error: '', snapshot: null, output: state.viewer?.output || 'projector', clean: false, connectionState: 'connected' };
-    const roleLabel = session.role === 'remote' ? 'Control remoto' : 'Escenario / Proyección';
+    const roleLabel = session.role === 'director' ? 'Dirección musical' : session.role === 'remote' ? 'Control remoto' : 'Escenario / Proyección';
     state.connection.lanNotice = `Conectado (${roleLabel}) a ${session.hostLabel}.`;
     haptic('confirm');
-    if (session.role === 'remote') {
+    if (['remote','director'].includes(session.role)) {
       try { state.remote.snapshot = await invoke('get_lan_remote_state'); }
       catch (err) { state.remote.error = safeError(err, true); }
       navigate('live', render);
@@ -268,7 +268,7 @@ export async function disconnectLanSession(render) {
 
 function remoteSignature(snap) {
   if (!snap) return '';
-  return `${snap.version}:${snap.blankMode}:${snap.live?.entryId || ''}:${snap.live?.slideIndex ?? -1}:${snap.preview?.entryId || ''}:${snap.preview?.slideIndex ?? -1}:${snap.alert?.id || ''}:${snap.service.length}`;
+  return `${snap.version}:${snap.blankMode}:${snap.live?.entryId || ''}:${snap.live?.slideIndex ?? -1}:${snap.preview?.entryId || ''}:${snap.preview?.slideIndex ?? -1}:${snap.alert?.id || ''}:${snap.service.length}:${snap.directorReady ?? ''}`;
 }
 
 const polls = { remote: null, viewer: null };
@@ -278,7 +278,7 @@ async function refreshLanView(kind, { quiet = false } = {}, render) {
   const session = state.lanSession;
   const view = state[kind];
   const tab = kind === 'remote' ? 'live' : 'viewer';
-  if (!session?.connected || (kind === 'remote' && session.role !== 'remote')) return;
+  if (!session?.connected || (kind === 'remote' && !['remote','director'].includes(session.role))) return;
   if ((polls[kind]?.session === session && polls[kind]?.view === view && polls[kind]?.navigationEpoch === state.navigationEpoch) || (kind === 'remote' && view.pending)) return;
   const request = { session, view, navigationEpoch: state.navigationEpoch };
   polls[kind] = request;
@@ -303,7 +303,7 @@ async function refreshLanView(kind, { quiet = false } = {}, render) {
     const status = document.querySelector('[data-lan-status]');
     if (status) { status.textContent = 'Conectado'; status.dataset.state = 'connected'; }
     if (!quiet || changed) view.renderPending = true;
-    if (view.renderPending && !document.activeElement?.closest('#remote-alert-form')) {
+    if (view.renderPending && !document.activeElement?.closest('#remote-alert-form,#director-edit')) {
       view.renderPending = false;
       render();
     }
@@ -331,10 +331,10 @@ export function refreshRemoteState(options = {}, render) {
   return refreshLanView('remote', options, render);
 }
 
-export async function sendRemoteCommand(command, render) {
+export async function sendRemoteCommand(command, render, expectedRevision = null) {
   const session = state.lanSession;
   const remote = state.remote;
-  if (!session?.connected || session.role !== 'remote' || remote.pending) return;
+  if (!session?.connected || !['remote','director'].includes(session.role) || remote.pending) return;
   remote.pending = true;
   remoteRevision++;
   remote.error = '';
@@ -342,7 +342,7 @@ export async function sendRemoteCommand(command, render) {
   const current = () => state.lanSession === session && state.remote === remote;
   try {
     const snap = hasTauri
-      ? await invoke('send_lan_control', { command })
+      ? await invoke('send_lan_control', { command, expectedRevision: expectedRevision ?? remote.snapshot?.revision ?? String(remote.snapshot?.version ?? '') })
       : await lanWeb.action(command);
     if (!current()) return;
     remote.snapshot = snap;

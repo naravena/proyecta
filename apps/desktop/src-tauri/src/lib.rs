@@ -635,10 +635,12 @@ fn create_service(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnaps
         snapshot.service_date.clear();
         snapshot.preview = None;
         snapshot.live = None;
+        snapshot.last_navigator = None;
         snapshot.bible_live = None;
         snapshot.alert = None;
         snapshot.version = snapshot.version.saturating_add(1);
     }
+    lan::replace_director_session(&store);
     commit(&app, &store)
 }
 
@@ -1326,10 +1328,12 @@ fn open_service_dialog(
         snapshot.service_date = file.service_date;
         snapshot.preview = None;
         snapshot.live = None;
+        snapshot.last_navigator = None;
         snapshot.bible_live = None;
         snapshot.alert = None;
         snapshot.version = snapshot.version.saturating_add(1);
     }
+    lan::replace_director_session(&store);
     commit(&app, &store).map(Some)
 }
 
@@ -1366,17 +1370,48 @@ async fn open_stage_window(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn start_lan(app: AppHandle, store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
+fn start_lan(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+) -> Result<lan::LanInfo, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
     lan::start(app, &store)
 }
 
 #[tauri::command]
-fn stop_lan(store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
+fn stop_lan(
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+) -> Result<lan::LanInfo, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
     lan::stop(&store)
 }
 
 #[tauri::command]
-fn get_lan_status(store: State<'_, AppStore>) -> Result<lan::LanInfo, String> {
+fn set_director_stopped(
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    stopped: bool,
+) -> Result<lan::LanInfo, String> {
+    if window.label() != "main" {
+        return Err("Solo el operador puede cambiar el mando de dirección".into());
+    }
+    lan::director_stop(&store, stopped)
+}
+
+#[tauri::command]
+fn get_lan_status(
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+) -> Result<lan::LanInfo, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
     lan::status(&store)
 }
 
@@ -1518,6 +1553,7 @@ fn open_shared_publication(
         snapshot.service_name = file.service_name;
         snapshot.service_date = file.service_date;
         snapshot.preview = None;
+        snapshot.last_navigator = None;
         snapshot.version = snapshot.version.saturating_add(1);
         if let Err(error) = store
             .persistence
@@ -1529,6 +1565,7 @@ fn open_shared_publication(
             return Err(error);
         }
     }
+    lan::replace_director_session(&store);
     let snapshot = merged_snapshot(&store)?;
     notify_snapshot(&app)?;
     Ok(snapshot)
@@ -1652,6 +1689,7 @@ pub fn run() {
                 open_stage_window,
                 start_lan,
                 stop_lan,
+                set_director_stopped,
                 get_lan_status
             ];
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {

@@ -119,6 +119,25 @@ const actions = {
   'remote-prev': () => sendRemoteCommand({ type: 'step_live', delta: -1 }, render),
   'remote-toggle-blank': () => sendRemoteCommand({ type: 'set_blank', blank: state.remote.snapshot?.blankMode !== 'black' }, render),
   'remote-go-live': () => sendRemoteCommand({ type: 'go_live' }, render),
+  'director-reconnect': async () => {
+    state.remote.snapshot=await invoke('reconnect_lan_director');
+    render();
+  },
+  'director-music': () => {
+    const remote=state.remote.snapshot,live=remote?.live;
+    const slide=remote?.service.find(entry=>entry.id===live?.entryId)?.slides[live?.slideIndex];
+    if(!slide)return;
+    const input=document.querySelector('#director-chart'),target=document.querySelector('#director-key')?.value.trim();
+    const chart=input?.value!==(slide.chordsBody||slide.body)?input?.value:null;
+    if(chart!==null || target) return sendRemoteCommand({type:'director_music',chart,target_key:target||null},render,document.querySelector('#director-edit')?.dataset.revision);
+  },
+  'director-reorder': () => {
+    const remote=state.remote.snapshot,live=remote?.live;
+    const selected=document.querySelector('#director-next')?.value;
+    const future=remote?.service.find(entry=>entry.id===live?.entryId)?.slides.slice(live.slideIndex+1).map(slide=>slide.id);
+    if(future?.includes(selected) && future[0]!==selected)
+      return sendRemoteCommand({type:'director_future_order',slide_ids:[selected,...future.filter(id=>id!==selected)]},render,document.querySelector('#director-edit')?.dataset.revision);
+  },
   'remote-clear-alert': () => sendRemoteCommand({ type: 'clear_alert' }, render),
   'viewer-clean'() { state.viewer.clean = !state.viewer.clean; haptic('selection'); render(); },
   'viewer-refresh': () => refreshViewerState({}, render),
@@ -187,7 +206,7 @@ document.addEventListener('click', async event => {
     else if (target.dataset.connectFilter) { state.connectFilter = target.dataset.connectFilter; render(); }
     else if (target.dataset.tab) {
       navigate(target.dataset.tab, render);
-      if (target.dataset.tab === 'live' && state.lanSession?.role === 'remote') refreshRemoteState({ quiet: Boolean(state.remote.snapshot) }, render);
+      if (target.dataset.tab === 'live' && ['remote','director'].includes(state.lanSession?.role)) refreshRemoteState({ quiet: Boolean(state.remote.snapshot) }, render);
       if (target.dataset.tab === 'viewer' && state.lanSession?.connected) refreshViewerState({ quiet: Boolean(state.viewer.snapshot) }, render);
     }
     else if (target.dataset.viewerOutput) { state.viewer.output = target.dataset.viewerOutput; haptic('selection'); render(); }
@@ -307,7 +326,7 @@ function render() {
   state.readerRequest++;
   setKeepScreenOn(Boolean(
     state.reader
-    || (state.tab === 'live' && state.lanSession?.role === 'remote')
+    || (state.tab === 'live' && ['remote','director'].includes(state.lanSession?.role))
     || (state.tab === 'viewer' && state.lanSession?.connected)
   ));
   if (state.reader) { renderReader(); return; }
@@ -400,7 +419,7 @@ export function start() {
     }, 1500);
     setInterval(() => {
       if (!document.hidden && !modal.open && !state.reader && !state.qrScanning) {
-        if (state.tab === 'live' && state.lanSession?.role === 'remote') refreshRemoteState({ quiet: true }, render);
+        if (state.tab === 'live' && ['remote','director'].includes(state.lanSession?.role)) refreshRemoteState({ quiet: true }, render);
         else if (state.tab === 'viewer' && state.lanSession?.connected) refreshViewerState({ quiet: true }, render);
       }
     }, 650);

@@ -147,11 +147,11 @@ export function lanStateMarkup() {
   const session = state.lanSession;
   const sessionBanner = session?.connected
     ? `<div class="connection-banner lan-session-card">
-        <strong>${session.role === 'remote' ? 'Sesión LAN · Control remoto' : 'Sesión LAN · Escenario / Proyección'}</strong>
+        <strong>${session.role === 'director' ? 'Sesión LAN · Dirección musical' : session.role === 'remote' ? 'Sesión LAN · Control remoto' : 'Sesión LAN · Escenario / Proyección'}</strong>
         <p>Equipo: ${esc(session.hostLabel)}${session.serviceName ? ` · Servicio: ${esc(session.serviceName)}` : ''}${session.entryCount ? ` (${session.entryCount} elementos)` : ''}</p>
-        <p class="helper">${session.role === 'remote' ? 'Sesión de control remoto validada. Puedes operar Proyecta Windows desde Control o mirar las salidas en Visor.' : 'Sesión de solo lectura validada. Puedes ver Principal/Escenario en Visor o descargar el cancionero.'}</p>
+        <p class="helper">${session.role === 'director' ? 'Tus saltos se aplican al directo. El operador conserva el negro y la parada.' : session.role === 'remote' ? 'Sesión de control remoto validada. Puedes operar Proyecta Windows desde Control o mirar las salidas en Visor.' : 'Sesión de solo lectura validada. Puedes ver Principal/Escenario en Visor o descargar el cancionero.'}</p>
         <div class="page-actions">
-          ${session.role === 'remote' ? '<button type="button" class="button primary" data-tab="live">Abrir Control</button>' : ''}
+          ${['remote','director'].includes(session.role) ? `<button type="button" class="button primary" data-tab="live">${session.role === 'director' ? 'Abrir Dirección musical' : 'Abrir Control'}</button>` : ''}
           <button type="button" class="button ${session.role === 'stage' ? 'primary' : ''}" data-tab="viewer">Abrir Visor</button>
           ${session.role === 'stage' && hasTauri ? '<button type="button" class="button" data-action="download-lan-session" data-connection>Descargar del PC conectado</button>' : ''}
           <button type="button" class="button" data-action="disconnect-lan" data-connection>Desconectar PC</button>

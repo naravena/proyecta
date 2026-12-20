@@ -1,5 +1,6 @@
 pub mod bible;
 pub mod catalog;
+pub mod direction;
 pub mod publication;
 pub mod rehearsal;
 
@@ -255,6 +256,8 @@ pub struct AppSnapshot {
     pub bible_modules: Vec<BibleModule>,
     pub preview: Option<Cursor>,
     pub live: Option<Cursor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_navigator: Option<direction::Navigator>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub bible_live: Option<ServiceEntry>,
     pub blank_mode: BlankMode,
@@ -989,6 +992,15 @@ impl AppSnapshot {
     }
 
     pub fn project_slide(&mut self, entry_id: EntityId, slide_index: usize) -> Result<(), String> {
+        self.navigate_live(entry_id, slide_index, true)
+    }
+
+    fn navigate_live(
+        &mut self,
+        entry_id: EntityId,
+        slide_index: usize,
+        operator: bool,
+    ) -> Result<(), String> {
         let entry = self
             .service
             .iter()
@@ -1002,13 +1014,20 @@ impl AppSnapshot {
             slide_index,
         };
         let previous_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
-        self.preview = Some(target.clone());
+        if operator {
+            self.preview = Some(target.clone());
+            self.blank_mode = BlankMode::None;
+        }
         self.live = Some(target);
+        self.last_navigator = Some(if operator {
+            direction::Navigator::Operator
+        } else {
+            direction::Navigator::Director
+        });
         self.bible_live = None;
         if previous_entry != Some(entry_id) {
             self.record_song_projection(entry_id);
         }
-        self.blank_mode = BlankMode::None;
         self.bump_version();
         Ok(())
     }
@@ -1020,6 +1039,7 @@ impl AppSnapshot {
         }
         let previous_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
         self.live = target;
+        self.last_navigator = Some(direction::Navigator::Operator);
         self.bible_live = None;
         let current_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
         if previous_entry != current_entry {
@@ -1069,6 +1089,7 @@ impl AppSnapshot {
             };
             self.record_song_projection(cursor.entry_id);
             self.live = Some(cursor);
+            self.last_navigator = Some(direction::Navigator::Operator);
             self.blank_mode = BlankMode::None;
             self.bump_version();
             return;
@@ -1085,6 +1106,7 @@ impl AppSnapshot {
             {
                 cursor.slide_index = index;
                 self.live = Some(cursor);
+                self.last_navigator = Some(direction::Navigator::Operator);
                 self.bump_version();
             }
             return;
@@ -1118,6 +1140,7 @@ impl AppSnapshot {
         let entered_new_item = cursor.entry_id != previous_entry_id;
         let new_entry_id = cursor.entry_id;
         self.live = Some(cursor);
+        self.last_navigator = Some(direction::Navigator::Operator);
         if entered_new_item {
             self.record_song_projection(new_entry_id);
         }

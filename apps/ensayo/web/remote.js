@@ -22,7 +22,7 @@ function nextSlideText(snapshot) {
 
 export function remoteMarkup() {
   const session = state.lanSession;
-  if (!session?.connected || session.role !== 'remote') {
+  if (!session?.connected || !['remote','director'].includes(session.role)) {
     const isStage = session?.connected && session.role === 'stage';
     const action = hasTauri
       ? `${isStage ? '' : button('scan-qr', 'Escanear QR de Control', 'qr', 'primary')}<button type="button" class="button" data-tab="connect">Ir a Conectar</button>`
@@ -57,11 +57,16 @@ export function remoteMarkup() {
   const liveSlide = liveEntry?.slides?.[cursor?.slideIndex ?? -1] || null;
   const isBlank = snapshot.blankMode === 'black';
   const totalSlides = liveEntry?.slides?.length ?? 0;
+  const director = session.role === 'director';
+  const canNavigate = !director || snapshot.directorReady;
+  const future = liveEntry?.slides.slice((cursor?.slideIndex ?? -1)+1) || [];
+  let repeatIndex=cursor?.slideIndex ?? 0;
+  while (repeatIndex>0 && liveSlide?.label && liveEntry.slides[repeatIndex-1].label===liveSlide.label) repeatIndex--;
 
   return `<section class="remote-view">
     <div class="remote-header">
       <div>
-        <p class="eyebrow">${isBlank ? 'Pantalla negra' : 'En vivo'} · ${esc(snapshot.hostLabel)}</p>
+        <p class="eyebrow">${isBlank ? 'Pantalla negra' : 'En vivo'} · ${esc(snapshot.hostLabel)}${director && snapshot.lastNavigator ? ` · Último salto: ${snapshot.lastNavigator === 'director' ? 'director' : 'operador'}` : ''}</p>
         <h1>${esc(snapshot.serviceName || 'Proyecta Windows')}</h1>
       </div>
       <div class="remote-header-actions">
@@ -72,19 +77,20 @@ export function remoteMarkup() {
     <p class="lan-live-status" data-lan-status role="status">${state.remote.connectionState === 'reconnecting' ? (state.remote.failures >= 2 ? 'Conexión interrumpida · contenido posiblemente desactualizado' : 'Reconectando · contenido posiblemente desactualizado') : 'Conectado'}</p>
 
     ${state.remote.error && state.remote.connectionState !== 'reconnecting' ? `<p class="connection-error" role="alert">${esc(state.remote.error)}</p>` : ''}
+    ${director && !canNavigate ? '<p>Mando en pausa. Si el operador lo ha reactivado, vuelve a conectar.</p><button class="button" type="button" data-action="director-reconnect">Volver a conectar dirección</button>' : ''}
 
-    <div class="remote-layout">
+    <fieldset class="remote-layout" ${!canNavigate ? 'disabled' : ''}>
       <div class="remote-primary">
         <section class="remote-stage-card ${isBlank ? 'is-blank' : ''}" aria-label="Diapositiva en proyección">
           <div class="remote-stage-meta">
             <span>${esc(liveEntry?.title || 'Sin elemento en directo')}</span>
             <span>${liveSlide ? `${liveSlide.label ? `${esc(liveSlide.label)} · ` : ''}${cursor.slideIndex + 1} / ${totalSlides}` : 'En espera'}</span>
           </div>
-          <div class="remote-stage-screen">${esc(isBlank ? 'Pantalla negra activa' : (liveSlide?.body || 'Sin diapositiva en directo'))}</div>
+          <div class="remote-stage-screen">${esc(director ? (liveSlide?.chordsBody || liveSlide?.body || 'Sin diapositiva en directo') : isBlank ? 'Pantalla negra activa' : (liveSlide?.body || 'Sin diapositiva en directo'))}</div>
           <div class="remote-next-strip"><strong>Siguiente:</strong> <span>${esc(nextSlideText(snapshot))}</span></div>
         </section>
 
-        ${snapshot.alert ? `<div class="remote-active-alert" role="status">
+        ${snapshot.alert && !director ? `<div class="remote-active-alert" role="status">
           <div><strong>Aviso en pantalla:</strong> ${esc(snapshot.alert.text)}</div>
           <button type="button" class="button danger-text" data-action="remote-clear-alert">Quitar aviso</button>
         </div>` : ''}
@@ -92,9 +98,18 @@ export function remoteMarkup() {
         <div class="remote-controls-dock" aria-label="Controles de proyección">
           <button type="button" class="button tonal remote-step" data-action="remote-prev" ${!cursor ? 'disabled' : ''}>← Anterior</button>
           <button type="button" class="button primary remote-step" data-action="remote-next" ${!cursor ? 'disabled' : ''}>Siguiente →</button>
-          <button type="button" class="button ${isBlank ? 'primary' : ''}" data-action="remote-toggle-blank">${isBlank ? 'Restaurar imagen' : 'Pantalla negra'}</button>
-          <button type="button" class="button" data-action="remote-go-live" ${!snapshot.preview ? 'disabled' : ''}>Enviar previa</button>
+          ${director ? (cursor ? `<button type="button" class="button" data-remote-slide="${repeatIndex}" data-entry-id="${esc(cursor.entryId)}">Repetir sección</button>` : '') : `<button type="button" class="button ${isBlank ? 'primary' : ''}" data-action="remote-toggle-blank">${isBlank ? 'Restaurar imagen' : 'Pantalla negra'}</button>
+          <button type="button" class="button" data-action="remote-go-live" ${!snapshot.preview ? 'disabled' : ''}>Enviar previa</button>`}
         </div>
+        ${director && liveSlide ? `<section class="panel" id="director-edit" data-revision="${esc(snapshot.revision)}">
+          ${liveEntry.kind === 'song' ? `<label for="director-chart">Acordes de esta diapositiva (ChordPro)</label>
+          <textarea class="field" id="director-chart">${esc(liveSlide.chordsBody || liveSlide.body)}</textarea>
+          <label for="director-key">Nuevo tono (opcional)</label><input class="field" id="director-key" placeholder="${esc(liveEntry.key || '')}">
+          <button type="button" class="button" data-action="director-music">Aplicar en salidas musicales</button>` : ''}
+          ${future.length>1 ? `<label for="director-next">Colocar como siguiente</label>
+          <select class="field" id="director-next">${future.map((slide,i)=>`<option value="${esc(slide.id)}">${esc(slide.label || `Sección ${cursor.slideIndex+i+2}`)}</option>`).join('')}</select>
+          <button type="button" class="button" data-action="director-reorder">Cambiar orden futuro</button>` : ''}
+        </section>` : ''}
       </div>
 
       <aside class="remote-supporting" aria-label="Orden del servicio y avisos">
@@ -115,7 +130,7 @@ export function remoteMarkup() {
             : '<p class="helper">El servicio está vacío en Proyecta Windows.</p>'}
         </section>
 
-        <details class="panel remote-alert-details">
+        ${director ? '' : `<details class="panel remote-alert-details">
           <summary>Enviar aviso a pantalla</summary>
           <form id="remote-alert-form">
             <label for="remote-alert-text">Mensaje</label>
@@ -130,8 +145,8 @@ export function remoteMarkup() {
               <button type="submit" class="button primary">Enviar aviso</button>
             </div>
           </form>
-        </details>
+        </details>`}
       </aside>
-    </div>
+    </fieldset>
   </section>`;
 }

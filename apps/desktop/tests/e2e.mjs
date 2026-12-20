@@ -342,7 +342,8 @@ const smokeOnly = process.argv.includes('--cdp-smoke');
 const checkPhysicalOutput = process.argv.includes('--physical-output');
 const suiteName = smokeOnly ? 'Proyecta Desktop CDP smoke'
   : checkPhysicalOutput ? 'Proyecta Desktop: salida física' : 'Proyecta Desktop E2E Windows';
-await runSuite(suiteName, smokeOnly ? [{
+/** @type {Parameters<typeof runSuite>[1]} */
+const desktopCases = smokeOnly ? [{
   name: 'Desktop: el operador responde por CDP con WebView2',
   fn: (caseName) => withDesktopCase(caseName, async ({ startApp }) => {
     if (process.env.PROYECTA_CDP_REQUIRE_MEDIUM === '1') {
@@ -560,6 +561,80 @@ await runSuite(suiteName, smokeOnly ? [{
       }),
   },
 
+  {
+    name: 'Dirección LAN: salto en directo, carrera de revisión, negro y reconexión',
+    fn: (caseName) => withDesktopCase(caseName, async ({startApp}) => {
+      const {operator,browser,describeFailure}=await startApp();
+      await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
+      await operator.locator('[data-action="new-song"]').click();
+      await operator.locator('#song-title').fill('Dirección sintética');
+      await operator.locator('#song-lyrics').fill('Primera sección\n\nSegunda sección');
+      await operator.locator('#save-song').click();
+      const song=operator.locator('.song-card',{hasText:'Dirección sintética'});
+      const id=await song.locator('[data-action="add-song"]').getAttribute('data-id');
+      assert(id);
+      await song.locator('[data-action="add-song"]').click();
+      await desktopInvoke(operator,'add_song_to_service',{id});
+      const prepared=await desktopInvoke(operator,'get_snapshot');
+      await desktopInvoke(operator,'toggle_projector');
+      await desktopInvoke(operator,'project_slide',{id:prepared.service[0].id,slideIndex:0});
+      const projector=await waitForView(browser,'projector',describeFailure);
+      await desktopInvoke(operator,'open_stage_window');
+      const stage=await waitForView(browser,'stage',describeFailure);
+      await projector.locator('.projector-content').filter({hasText:'Primera sección'}).waitFor();
+      const snapshot=await desktopInvoke(operator,'get_snapshot');
+      const lan=await desktopInvoke(operator,'start_lan');
+      const director=new URL(lan.directorUrls[0]);director.hostname='127.0.0.1';
+      const remote=new URL(lan.controlUrls[0]);remote.hostname='127.0.0.1';
+      const musician=new URL(lan.stageUrls[0]);musician.hostname='127.0.0.1';
+      /** @param {string} path */
+      const endpoint=(path,base=director)=>new URL('/api/director/'+path+base.search,base);
+      const read=async()=>await (await fetch(endpoint('state'))).json();
+      const connect=async()=>await (await fetch(endpoint('session'),{method:'POST'})).json();
+      /** @param {object} order */
+      const send=order=>fetch(endpoint('action'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(order)});
+      assert.equal((await fetch(endpoint('state',remote))).status,403);
+      assert.equal((await fetch(endpoint('state',musician))).status,403);
+      const session=await connect();
+      const order={sessionId:session.sessionId,connectionEpoch:session.connectionEpoch,commandId:crypto.randomUUID(),
+        expectedRevision:session.revision,entryId:snapshot.service[1].id,slideIndex:1};
+      const applied=await send(order);assert.equal(applied.status,200);
+      await projector.locator('.projector-content',{hasText:'Segunda sección'}).waitFor();
+      await stage.locator('.stage-current-text',{hasText:'Segunda sección'}).waitFor();
+      await operator.locator('.live-card').filter({hasText:'Segunda sección'}).waitFor();
+      assert.equal((await read()).lastActor,'director');
+      assert.equal((await (await send(order)).json()).duplicate,true);
+      assert.equal((await (await send({...order,commandId:crypto.randomUUID()})).json()).code,'stale');
+      const competingBase=await read();
+      const concurrent=await Promise.all([0,1].map(()=>send({...order,expectedRevision:competingBase.revision,commandId:crypto.randomUUID()})));
+      assert.deepEqual(concurrent.map(response=>response.status).sort(),[200,409]);
+      const current=await read();
+      const musical={...order,commandId:crypto.randomUUID(),expectedRevision:current.revision,
+        change:{type:'music',chart:'[D7/F#]Segunda sección'}};
+      assert.equal((await send(musical)).status,200);
+      assert.equal((await read()).snapshot.service[1].slides[1].chordsBody,'[D7/F#]Segunda sección');
+      const musicalState=await (await fetch(new URL('/api/state'+musician.search,musician))).json();
+      assert.equal(musicalState.service[1].slides[1].chordsBody,'[D7/F#]Segunda sección');
+      await projector.locator('.projector-content',{hasText:'Segunda sección'}).waitFor();
+      const publicState=await (await fetch(new URL('/api/state'+remote.search,remote))).json();
+      assert.equal(publicState.service[1].slides[1].chordsBody,'');
+      assert.equal(publicState.live.slideIndex,1);
+      await desktopInvoke(operator,'set_blank',{blank:true});
+      const black=await read();
+      assert.equal((await send({...order,commandId:crypto.randomUUID(),expectedRevision:black.revision,slideIndex:0})).status,200);
+      assert.equal((await read()).snapshot.blankMode,'black');
+      const reconnected=await connect();
+      assert.equal(reconnected.snapshot.live.slideIndex,0);
+      assert.equal((await (await send(order)).json()).code,'inactiveSession');
+      await desktopInvoke(operator,'set_director_stopped',{stopped:true});
+      assert.equal((await (await send({...order,connectionEpoch:reconnected.connectionEpoch})).json()).code,'stopped');
+      await desktopInvoke(operator,'create_service');
+      const replacement=await read();
+      assert.notEqual(replacement.sessionId,reconnected.sessionId);
+      assert.equal(replacement.stopped,true);
+      assert.equal(replacement.snapshot.live,null);
+    }),
+  },
   {
     name: 'Notas privadas e indicación privada aparecen en Escenario y nunca en Proyección',
     fn: (caseName) =>
@@ -979,7 +1054,8 @@ await runSuite(suiteName, smokeOnly ? [{
         assert.equal(await ws.count(), 0);
       }),
   },
-], {
+];
+await runSuite(suiteName, desktopCases.filter(test => !process.argv.includes('--director-lan') || test.name.startsWith('Dirección LAN:')), {
   async setup() {
     // Older and release binaries ignore PROYECTA_DATA_DIR. Reject before spawning them.
     const binary = await readFile(desktopExe);

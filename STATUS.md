@@ -1,5 +1,11 @@
 # Estado
 
+## S7.3 · Seguimiento automático del director
+
+Implementado: enlace exclusivo de Dirección musical desde Desktop, navegación desde Ensayo sin confirmación, revisión e idempotencia, primera orden válida, recuperación de estado sin reenvío, prioridad de negro/parada y cambios musicales u orden futuro sin alterar la diapositiva activa. Sustituir el servicio invalida la conexión anterior y requiere reactivar la dirección desde Desktop. Consulte [Proyección](docs/specs/live.md), [LAN](docs/specs/lan.md) y el [contrato](contracts/live-director-lan-v1.md).
+
+Evidencia local: Desktop WebView2 12/12 con caso LAN de carrera, ventanas de proyección/escenario, mando público sin acordes, reconexión y parada; reglas de dirección Rust 2/2; adaptador Ensayo Rust/HTTP 14/14, Ensayo Chromium/bridge 8/8, chequeo de Android ARM64, TypeScript y trazabilidad correctos. Pendiente aceptación física con Ensayo instalado, pérdida de Wi-Fi real y segundo monitor. Sin cambio de aceptación de S7.1/S7.2.
+
 ## Checklist S7.2
 
 | Bloque | Estado | Evidencia o siguiente acción |

@@ -5,13 +5,16 @@ use std::{
     process::Command,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     thread::{self, JoinHandle},
     time::Duration,
 };
 
-use lumenstage_core::{AlertDestination, AlertMessage, AppSnapshot};
+use lumenstage_core::{
+    direction::{DirectionSession, Navigation, Rejection},
+    AlertDestination, AlertMessage, AppSnapshot,
+};
 use qrcode::{render::svg, QrCode};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -31,12 +34,16 @@ pub struct LanInfo {
     pub stage_urls: Vec<String>,
     pub control_qr_svgs: Vec<String>,
     pub stage_qr_svgs: Vec<String>,
+    pub director_urls: Vec<String>,
+    pub director_qr_svgs: Vec<String>,
+    pub director_stopped: bool,
 }
 
 pub struct LanServer {
     info: LanInfo,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
+    direction: Arc<Mutex<DirectionSession>>,
 }
 
 impl LanServer {
@@ -103,12 +110,18 @@ pub fn start(app: AppHandle, store: &AppStore) -> Result<LanInfo, String> {
         .port();
     let control_key = Uuid::new_v4().simple().to_string();
     let stage_key = Uuid::new_v4().simple().to_string();
+    let director_key = Uuid::new_v4().simple().to_string();
     let addresses = local_ipv4_addresses();
     let control_urls: Vec<String> = addresses
         .iter()
         .copied()
         .map(|ip| format!("http://{ip}:{port}/?role=remote&key={control_key}"))
         .collect();
+    let director_urls: Vec<String> = addresses
+        .iter()
+        .map(|ip| format!("http://{ip}:{port}/?role=director&key={director_key}"))
+        .collect();
+    let director_qr_svgs = director_urls.iter().map(|url| qr_svg(url)).collect();
     let stage_urls: Vec<String> = addresses
         .into_iter()
         .map(|ip| format!("http://{ip}:{port}/?role=stage&key={stage_key}"))
@@ -118,14 +131,21 @@ pub fn start(app: AppHandle, store: &AppStore) -> Result<LanInfo, String> {
 
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
+    let direction = Arc::new(Mutex::new(DirectionSession::default()));
+    let worker_direction = Arc::clone(&direction);
     let worker = thread::Builder::new()
         .name("proyecta-lan".to_owned())
         .spawn(move || {
             while !thread_stop.load(Ordering::Acquire) {
                 match listener.accept() {
-                    Ok((stream, _peer)) => {
-                        handle_connection(stream, &app, &control_key, &stage_key)
-                    }
+                    Ok((stream, _peer)) => handle_connection(
+                        stream,
+                        &app,
+                        &control_key,
+                        &stage_key,
+                        &director_key,
+                        &worker_direction,
+                    ),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(40))
                     }
@@ -145,11 +165,15 @@ pub fn start(app: AppHandle, store: &AppStore) -> Result<LanInfo, String> {
         stage_urls,
         control_qr_svgs,
         stage_qr_svgs,
+        director_urls,
+        director_qr_svgs,
+        director_stopped: false,
     };
     *slot = Some(LanServer {
         info: info.clone(),
         stop,
         worker: Some(worker),
+        direction,
     });
     Ok(info)
 }
@@ -191,6 +215,20 @@ pub fn status(store: &AppStore) -> Result<LanInfo, String> {
         .unwrap_or_default())
 }
 
+pub fn director_stop(store: &AppStore, stopped: bool) -> Result<LanInfo, String> {
+    let mut slot = store
+        .lan_server
+        .lock()
+        .map_err(|_| "Servidor LAN bloqueado")?;
+    let server = slot.as_mut().ok_or("Servidor LAN inactivo")?;
+    server
+        .direction
+        .lock()
+        .map_err(|_| "Dirección bloqueada")?
+        .set_stopped(stopped);
+    server.info.director_stopped = stopped;
+    Ok(server.info.clone())
+}
 fn local_ipv4_addresses() -> Vec<Ipv4Addr> {
     let Ok(output) = Command::new("ipconfig").output() else {
         return Vec::new();
@@ -212,7 +250,25 @@ fn local_ipv4_addresses() -> Vec<Ipv4Addr> {
     addresses
 }
 
-fn handle_connection(mut stream: TcpStream, app: &AppHandle, control_key: &str, stage_key: &str) {
+pub fn replace_director_session(store: &AppStore) {
+    if let Ok(mut slot) = store.lan_server.lock() {
+        if let Some(server) = slot.as_mut() {
+            if let Ok(mut session) = server.direction.lock() {
+                *session = DirectionSession::default();
+                session.set_stopped(true);
+                server.info.director_stopped = true;
+            }
+        }
+    }
+}
+fn handle_connection(
+    mut stream: TcpStream,
+    app: &AppHandle,
+    control_key: &str,
+    stage_key: &str,
+    director_key: &str,
+    direction: &Mutex<DirectionSession>,
+) {
     if let Err(error) = prepare_connection(&stream) {
         eprintln!("Could not configure LAN connection: {error}");
         return;
@@ -229,7 +285,14 @@ fn handle_connection(mut stream: TcpStream, app: &AppHandle, control_key: &str, 
             return;
         }
     };
-    let response = route(request, app, control_key, stage_key);
+    let response = route(
+        request,
+        app,
+        control_key,
+        stage_key,
+        director_key,
+        direction,
+    );
     write_response(&mut stream, response.0, response.1, &response.2);
 }
 
@@ -301,6 +364,8 @@ fn route(
     app: &AppHandle,
     control_key: &str,
     stage_key: &str,
+    director_key: &str,
+    direction: &Mutex<DirectionSession>,
 ) -> (u16, &'static str, Vec<u8>) {
     if !origin_matches_host(&request) {
         return text_response(403, "Origin is not allowed");
@@ -310,8 +375,27 @@ fn route(
     let key = query_value(&request.target, "key").unwrap_or_default();
     let is_control = role == "remote" && key == control_key;
     let is_stage = role == "stage" && key == stage_key;
+    let is_director = role == "director" && key == director_key;
 
     match (request.method.as_str(), path) {
+        ("GET", "/") if is_director => {
+            html_response(include_str!("../../web/director-remote.html"))
+        }
+        ("POST", "/api/director/session") if is_director => director_state(app, direction, true),
+        ("GET", "/api/director/state") if is_director => director_state(app, direction, false),
+        ("POST", "/api/director/action") if is_director => {
+            if !request
+                .headers
+                .get("content-type")
+                .is_some_and(|value| value.starts_with("application/json"))
+            {
+                return text_response(415, "Content-Type must be application/json");
+            }
+            match serde_json::from_slice::<Navigation>(&request.body) {
+                Ok(order) => director_action(app, direction, order),
+                Err(_) => text_response(400, "Orden de dirección no válida"),
+            }
+        }
         ("GET", "/") if is_control => html_response(include_str!("../../web/remote.html")),
         ("GET", "/") if is_stage => html_response(include_str!("../../web/stage-remote.html")),
         ("GET", "/api/state") if is_control || is_stage => match current_state(app, is_stage) {
@@ -351,11 +435,71 @@ fn route(
         ("GET", "/")
         | ("GET", "/api/state")
         | ("GET", "/api/songbook")
-        | ("POST", "/api/action") => text_response(403, "Invalid access key or role"),
+        | ("POST", "/api/action")
+        | (_, "/api/director/session" | "/api/director/state" | "/api/director/action") => {
+            text_response(403, "Invalid access key or role")
+        }
         _ => text_response(404, "Not found"),
     }
 }
 
+fn director_state(
+    app: &AppHandle,
+    direction: &Mutex<DirectionSession>,
+    connect: bool,
+) -> (u16, &'static str, Vec<u8>) {
+    let store = app.state::<AppStore>();
+    let (Ok(mut direction), Ok(snapshot)) = (direction.lock(), store.snapshot.lock()) else {
+        return text_response(500, "Estado de dirección bloqueado");
+    };
+    let epoch = if connect && !direction.stopped {
+        Some(direction.reconnect())
+    } else {
+        None
+    };
+    json_response(
+        200,
+        &serde_json::json!({
+            "sessionId":direction.id,"connectionEpoch":epoch,"revision":snapshot.version.to_string(),
+        "stopped":direction.stopped,"lastActor":if snapshot.last_navigator==Some(lumenstage_core::direction::Navigator::Director){"director"}else{"operador"},
+            "snapshot":state_for_role(snapshot.clone(),true),
+        }),
+    )
+}
+
+fn director_action(
+    app: &AppHandle,
+    direction: &Mutex<DirectionSession>,
+    order: Navigation,
+) -> (u16, &'static str, Vec<u8>) {
+    let store = app.state::<AppStore>();
+    let receipt = {
+        let (Ok(mut direction), Ok(mut snapshot)) = (direction.lock(), store.snapshot.lock())
+        else {
+            return text_response(500, "Estado de dirección bloqueado");
+        };
+        match direction.navigate(&mut snapshot, order) {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                let code = match error {
+                    Rejection::Stale => "stale",
+                    Rejection::Inactive => "inactiveSession",
+                    Rejection::Stopped => "stopped",
+                    Rejection::ReusedId => "reusedId",
+                    Rejection::InvalidTarget => "invalidTarget",
+                };
+                return json_response(
+                    409,
+                    &serde_json::json!({"code":code,"revision":snapshot.version.to_string()}),
+                );
+            }
+        }
+    };
+    if !receipt.duplicate && commit(app, &store).is_err() {
+        return text_response(500, "No se pudo publicar el estado actualizado");
+    }
+    json_response(200, &receipt)
+}
 fn portable_songbook(songs: &[lumenstage_core::Song]) -> serde_json::Value {
     let mut songs = songs.to_vec();
     for song in &mut songs {
@@ -414,8 +558,16 @@ fn state_for_role(mut snapshot: AppSnapshot, stage: bool) -> AppSnapshot {
             snapshot.alert = None;
         }
     } else {
+        snapshot.last_navigator = None;
         for entry in &mut snapshot.service {
             entry.notes.clear();
+            entry.chords.clear();
+            entry.key.clear();
+            entry.bpm = None;
+            entry.time_signature.clear();
+            for slide in &mut entry.slides {
+                slide.chords_body.clear();
+            }
         }
         if snapshot
             .alert
@@ -492,6 +644,7 @@ fn write_response(stream: &mut TcpStream, status: u16, content_type: &'static st
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
         415 => "Unsupported Media Type",
         _ => "Internal Server Error",
     };

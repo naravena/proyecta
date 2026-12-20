@@ -57,3 +57,12 @@ Característica: Escenario
     Dado el mismo directo con notas, tono, acordes y un aviso privado
     Cuando se enciende la pantalla negra pública
     Entonces público y escenario comparten el cursor, solo público queda negro y su payload no contiene campos privados
+  @QA-ESC-008 @P0 @integración_de_sistemas @parcial
+  Escenario: Reconexión del director sin reproducir órdenes pendientes
+    # Entorno: LAN aislada y sin Internet, con corte de red, director autorizado y visor de solo lectura
+    # Entorno de prueba: sesión HTTP local, rotación de conexión y denegación de credencial ajena; falta pérdida de Wi-Fi real.
+    # Prueba: apps/desktop/tests/e2e.mjs :: Dirección LAN: salto en directo, carrera de revisión, negro y reconexión
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: director_uses_distinct_route_and_sends_the_observed_revision
+    Dada una navegación confirmada por Desktop cuya respuesta se pierde y un cliente que solo tiene permiso de visor
+    Cuando se interrumpe la red, el operador navega y el director vuelve a conectar
+    Entonces el director recupera la posición vigente sin reenviar la orden, se rechazan comandos de la conexión anterior y el visor no puede navegar ni recibe datos musicales

@@ -2,6 +2,8 @@
 
 OpenAPI se guarda como JSON (subconjunto YAML válido) para lectura reproducible. Validador OpenAPI solo en pruebas. IDs de red UUID; SQL conserva identificadores heredados sin reescribirlos.
 
+El [contrato de diseño LAN del director](live-director-lan-v1.md) pertenece a S7.3 y no modifica la API HTTPS.
+
 ## Seguridad F3
 
 Bearer opaco aleatorio de 256 bits, hash SHA-256 en servidor; nunca PIN ni token Turso. Solo Authorization, no cookies: sin credenciales ambientales, CORS limitado a origen configurado y sin credentials. Esto evita CSRF de cookies. Respuestas sin caché, cuerpos acotados, sin secretos en errores/logs. Bootstrap de un uso con secreto provisionado fuera de banda. Invitación de 24 horas, sesión de 30 días; revocación y permisos comprobados en cada operación. Refuerzo de cinco minutos ligado a sesión no sobrevive al cambio de credenciales. Contraseña mínimo 15 caracteres; scrypt Noble N=32768/r=8/p=3 verificado en workerd en F3; coste cloud pendiente de staging. Recuperación únicamente propietario con passkeys registradas o códigos de un uso; sin recuperación por PIN/nombre.

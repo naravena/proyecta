@@ -11,6 +11,7 @@ use std::{collections::HashMap, net::IpAddr, sync::Mutex, time::Duration};
 pub enum LanRole {
     Remote,
     Stage,
+    Director,
 }
 
 impl LanRole {
@@ -18,6 +19,7 @@ impl LanRole {
         match self {
             Self::Remote => "remote",
             Self::Stage => "stage",
+            Self::Director => "director",
         }
     }
 }
@@ -31,6 +33,18 @@ pub struct ParsedLanLink {
 }
 
 impl ParsedLanLink {
+    fn director_url(&self, path: &str) -> Result<Url, String> {
+        if self.role != LanRole::Director {
+            return Err("Se necesita un enlace de dirección musical".into());
+        }
+        let mut url = Url::parse(&self.base_url).map_err(|_| "Dirección LAN no válida")?;
+        url.set_path(path);
+        url.query_pairs_mut()
+            .append_pair("role", "director")
+            .append_pair("key", &self.key);
+        Ok(url)
+    }
+
     pub fn state_url(&self) -> Result<Url, String> {
         let mut url =
             Url::parse(&self.base_url).map_err(|_| "Dirección LAN no válida".to_owned())?;
@@ -111,6 +125,9 @@ pub struct RemoteServiceEntry {
 pub struct LanRemoteSnapshot {
     pub host_label: String,
     pub version: u64,
+    pub revision: String,
+    pub last_navigator: Option<lumenstage_core::direction::Navigator>,
+    pub director_ready: Option<bool>,
     pub service_name: String,
     pub service_date: String,
     pub blank_mode: BlankMode,
@@ -170,6 +187,13 @@ pub enum RemoteControlCommand {
         entry_id: EntityId,
         slide_index: usize,
     },
+    DirectorMusic {
+        chart: Option<String>,
+        target_key: Option<String>,
+    },
+    DirectorFutureOrder {
+        slide_ids: Vec<EntityId>,
+    },
     SetBlank {
         blank: bool,
     },
@@ -201,11 +225,24 @@ enum DesktopRemoteAction {
     ClearAlert,
 }
 
-pub struct LanSessionStore(pub Mutex<Option<(ParsedLanLink, LanSessionStatus)>>);
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectorState {
+    pub session_id: EntityId,
+    pub connection_epoch: Option<EntityId>,
+    pub revision: String,
+    pub stopped: bool,
+    pub snapshot: AppSnapshot,
+}
+
+pub struct LanSessionStore(
+    pub Mutex<Option<(ParsedLanLink, LanSessionStatus)>>,
+    pub Mutex<Option<DirectorState>>,
+);
 
 impl Default for LanSessionStore {
     fn default() -> Self {
-        Self(Mutex::new(None))
+        Self(Mutex::new(None), Mutex::new(None))
     }
 }
 
@@ -228,6 +265,7 @@ pub fn parse_lan_link(input: &str) -> Result<ParsedLanLink, String> {
     let role = match query.get("role").map(String::as_str) {
         Some("remote") => Some(LanRole::Remote),
         Some("stage") => Some(LanRole::Stage),
+        Some("director") => Some(LanRole::Director),
         _ => None,
     };
     let key = query
@@ -309,6 +347,9 @@ fn classify_lan_bad_request(body: &[u8]) -> &'static str {
 }
 
 pub async fn fetch_lan_snapshot(link: &ParsedLanLink) -> Result<AppSnapshot, String> {
+    if link.role == LanRole::Director {
+        return Ok(fetch_director(link, false).await?.snapshot);
+    }
     let client = lan_http_client(6)?;
     const MAX_WOULD_BLOCK_RETRIES: usize = 3;
     for attempt in 0..=MAX_WOULD_BLOCK_RETRIES {
@@ -373,6 +414,119 @@ pub async fn fetch_lan_snapshot(link: &ParsedLanLink) -> Result<AppSnapshot, Str
     unreachable!("bounded LAN state retry returns on its final attempt")
 }
 
+pub async fn fetch_director(link: &ParsedLanLink, connect: bool) -> Result<DirectorState, String> {
+    let client = lan_http_client(6)?;
+    let response = if connect {
+        client.post(link.director_url("/api/director/session")?)
+    } else {
+        client.get(link.director_url("/api/director/state")?)
+    };
+    let mut response = response
+        .send()
+        .await
+        .map_err(|_| "Se perdió la conexión de dirección LAN")?
+        .error_for_status()
+        .map_err(|_| "La sesión de dirección no está disponible")?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "Se perdió la conexión de dirección LAN")?
+    {
+        if bytes.len() + chunk.len() > 4 * 1024 * 1024 {
+            return Err("Estado de dirección demasiado grande".into());
+        }
+        bytes.extend(chunk);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "Estado de dirección no válido".into())
+}
+
+pub async fn navigate_director(
+    link: &ParsedLanLink,
+    state: &DirectorState,
+    command: RemoteControlCommand,
+    revision: &str,
+) -> Result<(), String> {
+    use lumenstage_core::direction::{Change, Navigation};
+    let epoch = state
+        .connection_epoch
+        .ok_or("Vuelve a conectar el mando de dirección")?;
+    if state.stopped || state.revision != revision {
+        return Err("El directo cambió; revisa la posición".into());
+    }
+    let active = || {
+        state
+            .snapshot
+            .live
+            .clone()
+            .ok_or("No hay diapositiva en directo")
+    };
+    let (target, change) = match command {
+        RemoteControlCommand::SendEntryLive {
+            entry_id,
+            slide_index,
+        } => (
+            Cursor {
+                entry_id,
+                slide_index,
+            },
+            Change::Navigate,
+        ),
+        RemoteControlCommand::StepLive { delta } if matches!(delta, -1 | 1) => {
+            let mut view = state.snapshot.clone();
+            view.step_live(delta);
+            (
+                view.live.ok_or("No hay diapositiva en directo")?,
+                Change::Navigate,
+            )
+        }
+        RemoteControlCommand::DirectorMusic { chart, target_key } => {
+            (active()?, Change::Music { chart, target_key })
+        }
+        RemoteControlCommand::DirectorFutureOrder { slide_ids } => {
+            (active()?, Change::FutureOrder { slide_ids })
+        }
+        _ => return Err("El mando de dirección solo admite navegación".into()),
+    };
+    let order = Navigation {
+        session_id: state.session_id,
+        connection_epoch: epoch,
+        command_id: uuid::Uuid::new_v4(),
+        expected_revision: revision.to_owned(),
+        entry_id: target.entry_id,
+        slide_index: target.slide_index,
+        change,
+    };
+    let mut response = lan_http_client(6)?
+        .post(link.director_url("/api/director/action")?)
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_vec(&order).map_err(|_| "Orden de dirección no válida")?)
+        .send()
+        .await
+        .map_err(|_| "Se perdió la conexión de dirección LAN")?;
+    if response.status().as_u16() == 409 {
+        let body = response
+            .chunk()
+            .await
+            .ok()
+            .flatten()
+            .filter(|part| part.len() <= 1024);
+        let code = body.and_then(|part| serde_json::from_slice::<serde_json::Value>(&part).ok());
+        return Err(
+            match code.as_ref().and_then(|value| value["code"].as_str()) {
+                Some("stale") => "El directo cambió; revisa la posición",
+                Some("invalidTarget") => "La edición no es válida para la diapositiva actual",
+                _ => "Vuelve a conectar el mando de dirección",
+            }
+            .into(),
+        );
+    }
+    response
+        .error_for_status()
+        .map_err(|_| "La sesión de dirección no está disponible")?;
+    Ok(())
+}
+
 async fn post_desktop_action(
     client: &reqwest::Client,
     action_url: Url,
@@ -415,6 +569,10 @@ pub async fn execute_remote_command(
     let action_url = link.action_url()?;
     let client = lan_http_client(6)?;
     match command {
+        RemoteControlCommand::DirectorMusic { .. }
+        | RemoteControlCommand::DirectorFutureOrder { .. } => {
+            Err("Se necesita el enlace de Dirección musical".into())
+        }
         RemoteControlCommand::GoLive => {
             post_desktop_action(&client, action_url, &DesktopRemoteAction::GoLive).await
         }
@@ -506,6 +664,9 @@ pub fn remote_snapshot_from(link: &ParsedLanLink, snapshot: AppSnapshot) -> LanR
     LanRemoteSnapshot {
         host_label: link.host_label.clone(),
         version: snapshot.version,
+        revision: snapshot.version.to_string(),
+        last_navigator: snapshot.last_navigator,
+        director_ready: None,
         service_name: snapshot.service_name,
         service_date: snapshot.service_date,
         blank_mode: snapshot.blank_mode,
@@ -587,6 +748,38 @@ pub fn viewer_snapshot_from(link: &ParsedLanLink, snapshot: AppSnapshot) -> LanV
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn director_uses_distinct_route_and_sends_the_observed_revision() {
+        let (url, server) = serve_once("200 OK", b"{}".to_vec());
+        let link = parse_lan_link(&url.replace("role=remote", "role=director")).unwrap();
+        let entry_id = EntityId::new_v4();
+        let state = DirectorState {
+            session_id: EntityId::new_v4(),
+            connection_epoch: Some(EntityId::new_v4()),
+            revision: "9007199254740993".into(),
+            stopped: false,
+            snapshot: AppSnapshot::default(),
+        };
+        assert!(link.action_url().is_err());
+        tauri::async_runtime::block_on(navigate_director(
+            &link,
+            &state,
+            RemoteControlCommand::SendEntryLive {
+                entry_id,
+                slide_index: 2,
+            },
+            &state.revision,
+        ))
+        .unwrap();
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /api/director/action?role=director&key="));
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        let order: lumenstage_core::direction::Navigation = serde_json::from_str(body).unwrap();
+        assert_eq!(order.entry_id, entry_id);
+        assert_eq!(order.expected_revision, state.revision);
+        assert_eq!(Some(order.connection_epoch), state.connection_epoch);
+    }
 
     // A real loopback HTTP listener exercises reqwest and the production LAN protocol.
     fn serve_once(status: &str, body: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {

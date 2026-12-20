@@ -187,3 +187,9 @@
 
 @media (min-width: 600px) { .remote-controls-dock { left: calc(var(--safe-left) + var(--rail-width) + var(--space-4)); bottom: calc(var(--safe-bottom) + var(--space-2)); max-width: 36rem; right: auto; width: calc(100% - var(--rail-width) - 2 * var(--space-4)); } }
 .shell-scroll:has(.remote-view) { scroll-padding-bottom: 12rem; }
+fieldset.remote-layout {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Proyecta · Dirección musical</title>
+<style>
+body{font:1.05rem system-ui;max-width:48rem;margin:auto;padding:1rem;color:#eef2fa;background:#172031}
+button,select{font:inherit;min-height:48px;margin:.25rem;padding:.45rem;max-width:100%}
+pre{white-space:pre-wrap;font:1rem ui-monospace,monospace}
+[role=status]{min-height:2em}
+</style>
+</head>
+<body>
+<h1>Dirección musical</h1>
+<p id="status" role="status"></p>
+<p id="active"></p>
+<pre id="chart"></pre>
+<label for="destination">Diapositiva de destino</label>
+<select id="destination"></select>
+<div>
+  <button id="repeat" disabled>Repetir sección</button>
+  <button id="jump" disabled>Saltar a diapositiva</button>
+  <button id="reconnect">Conectar</button>
+</div>
+<script>
+const node = id => document.getElementById(id);
+let state, epoch, pending = false;
+const params = new URLSearchParams(location.search);
+const access = new URLSearchParams({role:"director",key:params.get("key") || ""});
+const call = async (path, method, body) => {
+  const response = await fetch("/api/director/"+path+"?"+access,{
+    method, cache:"no-store", signal:AbortSignal.timeout(2500),
+    headers:body?{"Content-Type":"application/json"}:{},
+    body:body?JSON.stringify(body):undefined,
+  });
+  if(response.status===409)return response.json();
+  if(!response.ok)throw Error("La sesión de dirección no está disponible.");
+  return response.json();
+};
+function render(){
+  const frame=state?.snapshot;
+  const stopped=state?.stopped;
+  const available=Boolean(epoch && frame?.live && !stopped && !pending);
+  node("repeat").disabled=!available;
+  node("jump").disabled=!available || !node("destination").value;
+  node("reconnect").disabled=pending;
+  node("reconnect").hidden=Boolean(epoch && !stopped);
+  const live=frame?.live;
+  const entry=frame?.service.find(item=>item.id===live?.entryId);
+  const slide=entry?.slides[live?.slideIndex];
+  node("active").textContent=entry?entry.title+" · Último cambio: "+state.lastActor:"Sin diapositiva en directo";
+  node("chart").textContent=slide?.chordsBody || slide?.body || "";
+}
+function accept(next) {
+  const previous=node("destination").value;
+  if(state && state.sessionId!==next.sessionId)epoch=null;
+  state=next;
+  if(next.stopped)epoch=null;
+  node("destination").replaceChildren();
+  (next.snapshot?.service || []).forEach((entry,index)=>entry.slides.forEach((slide,i)=>{
+    const option=document.createElement("option");
+    option.value=entry.id+":"+i;
+    option.textContent=(index+1)+". "+entry.title+" · "+(slide.label || "Diapositiva "+(i+1));
+    node("destination").append(option);
+  }));
+  if([...node("destination").options].some(option=>option.value===previous))node("destination").value=previous;
+  render();
+}
+async function connect(){
+  if(pending)return;
+  pending=true;render();
+  try{
+    const next=await call("session","POST");
+    accept(next);epoch=next.connectionEpoch;
+    node("status").textContent=next.stopped?"Mando detenido por el operador.":"Conectado por LAN.";
+  }catch{epoch=null;node("status").textContent="Sin conexión. No se enviará ninguna orden atrasada.";}
+  finally{pending=false;render();}
+}
+async function navigate(entryId,slideIndex){
+  if(!epoch || !state?.snapshot?.live || state.stopped || pending)return;
+  pending=true;render();
+  try{
+    const result=await call("action","POST",{sessionId:state.sessionId,connectionEpoch:epoch,
+      commandId:crypto.randomUUID?.() || ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)),
+      expectedRevision:state.revision,entryId,slideIndex});
+    if(result.code==="inactiveSession" || result.code==="stopped")epoch=null;
+    accept(await call("state","GET"));
+    node("status").textContent=result.code==="stale"?"El directo cambió. Revisa la posición y elige de nuevo.":result.code?"Orden no aplicada.":"Orden aplicada.";
+  }catch{epoch=null;node("status").textContent="Conexión perdida. Comprueba el estado antes de dar otra orden.";}
+  finally{pending=false;render();}
+}
+node("reconnect").onclick=connect;
+node("destination").onchange=render;
+node("repeat").onclick=()=>{
+  const live=state.snapshot.live;
+  const slides=state.snapshot.service.find(entry=>entry.id===live.entryId)?.slides;
+  let index=live.slideIndex;
+  const label=slides?.[index]?.label;
+  while(index>0 && label && slides[index-1].label===label)index--;
+  navigate(live.entryId,index);
+};
+node("jump").onclick=()=>{const [id,i]=node("destination").value.split(":");navigate(id,Number(i));};
+setInterval(async()=>{
+  if(pending || !epoch)return;
+  pending=true;
+  try{accept(await call("state","GET"));}catch{epoch=null;node("status").textContent="Conexión perdida. Conecta de nuevo.";}
+  finally{pending=false;render();}
+},750);
+connect();
+</script>
+</body>
+</html>
