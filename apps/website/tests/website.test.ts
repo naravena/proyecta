@@ -139,3 +139,40 @@ test('Backoffice privado consulta iglesias y entrega la clave temporal solo en l
   const result=await postReset(origin);expect(result.status).toBe(200);expect(await result.text()).toContain('123456789012345');expect(result.headers.get('Cache-Control')).toContain('no-store');
   expect(await (await get(cookie)).text()).not.toContain('123456789012345');
 });
+
+test('Soporte de dispositivos exige una sesión separada y una revocación confirmada',async()=>{
+  const ws='a4d1f232-7215-4eab-b687-7cb7f9199e11',user='be1c8b87-1d3e-4d94-970c-8d0d4375fa01',device=crypto.randomUUID();
+  const query='?'+new URLSearchParams({workspaceId:ws,userId:user});
+  const path='/admin/churches/devices';
+  const supportPassword='cd'.repeat(24);
+  const supportEnv={...env,PLATFORM_API_BASE:'https://synthetic.example.test/v1',PLATFORM_ADMIN_TOKEN:'ef'.repeat(32),
+    PLATFORM_WEB_USER:'support',PLATFORM_WEB_PASSWORD_HASH:await passwordHash(supportPassword),PLATFORM_WEB_SESSION_SECRET:'bd'.repeat(32)};
+  const calls:string[]=[];
+  const fake=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    calls.push(`${init?.method ?? 'GET'} ${input}`);
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer '+supportEnv.PLATFORM_ADMIN_TOKEN);
+    return Response.json({devices:[{id:device,label:'Portátil <privado>',active:true}]});
+  }) as typeof fetch;
+  const send=(destination:string,cookie:string,body?:Record<string,string>)=>handle(new Request(origin+destination,{
+    method:body?'POST':'GET',headers:{Cookie:cookie,Origin:origin},body:body?new URLSearchParams(body):undefined,
+  }),supportEnv,fake);
+  const portal=await signedCookie();
+  expect(await (await send(path+query,portal)).text()).not.toContain('Portátil');
+  await send(path+'/revoke'+query,portal,{deviceId:device,confirm:'yes'});
+  expect(calls).toHaveLength(0);
+  const login=await send(path+'/login'+query,portal,{user:'support',password:supportPassword});
+  expect(login.status).toBe(303);
+  const support=login.headers.get('Set-Cookie')!.split(';')[0];
+  expect(support).toStartWith('__Host-proyecta_device_support=');
+  expect((await send('/admin/docs',support)).status).toBe(303);
+  const response=await send(path+query,support);
+  const content=await response.text();
+  expect(response.headers.get('Cache-Control')).toContain('no-store');
+  expect(content).toContain('Portátil &lt;privado&gt;');
+  expect(content).not.toContain(supportEnv.PLATFORM_ADMIN_TOKEN);
+  expect((await send(path+'/revoke'+query,support,{deviceId:device})).status).toBe(400);
+  expect(calls).toHaveLength(1);
+  expect((await send(path+'/revoke'+query,support,{deviceId:device,confirm:'yes'})).status).toBe(303);
+  expect(calls[1]).toEndWith(`/workspaces/${ws}/members/${user}/devices/${device}`);
+  expect(calls[1]).toStartWith('DELETE ');
+});

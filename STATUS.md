@@ -6,18 +6,20 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 
 | Bloque | Estado | Evidencia o siguiente acción |
 | --- | --- | --- |
-| A · Incorporación individual | bloqueado | API y consumidores implementados; transición/entrega sin ratificar y App Links/APK física pendientes. QA-INT-006 parcial. |
-| B · Multidispositivo | bloqueado | Lista con dispositivo actual y revocación individual verificadas sobre el vínculo legado. Falta decidir confirmación y recuperación sin reducir las garantías de las sesiones restringidas. |
-| C · Autorización y aislamiento | en curso | QA-PER-006 acredita ACL vigente, baja y bloqueo de reintentos en dos sesiones legadas. Falta repetir con el vínculo nuevo y coexistencia de modelos. |
+| A · Incorporación individual | implementado | Entrega privada manual, registro al consumir y fin de emisión general; se respetan enlaces anteriores vigentes. App Links/APK física pendientes. |
+| B · Multidispositivo | implementado | Vínculo de un uso sin segunda aprobación y soporte separado para revocar sesiones perdidas. Escaneo y aceptación física pendientes. |
+| C · Autorización y aislamiento | en curso | QA-PER-006 cubre ACL vigente, baja y bloqueo de reintentos en dos sesiones por el vínculo nuevo. Falta coexistencia de modelos. |
 | D · Administradores y roles | bloqueado | Falta definir relevo y ámbito de dirección; mantener la coexistencia de modelos. |
 | E · Operaciones sensibles | implementado | Confirmación nominal de roles, dirección y bajas sin pedir contraseña. Cancelación y orden única comprobadas en Desktop simulado; faltan aceptación cruzada y cobertura de cambios de dirección con el modelo final. |
 | F · Acceso local y offline | bloqueado | Falta decidir quién selecciona modo local y el tratamiento de la caché, borradores y colas. |
-| G · Sincronización multidispositivo | en curso | API local: repetición idempotente, conflicto de edición simultánea y baja probados con dos sesiones legadas. Faltan conflictos y colas de los consumidores con el vínculo nuevo. |
+| G · Sincronización multidispositivo | en curso | API local: repetición idempotente, conflicto concurrente y baja con el vínculo nuevo. Faltan conflictos y colas en los consumidores. |
 | H · Superadministración | bloqueado | CRUD pendiente; el alcance de los controles del reset ampliado requiere decisión. |
 | I · Integración y experiencia | en curso | Paridad de incorporación individual y confirmaciones sobre fuentes compartidas; pendientes el resto de flujos y aceptación por plataforma. |
 | J · Regresión y aceptación | en curso | Desktop WebView2, Ensayo con Rust/SQLite y PWA Chromium/WebKit verdes; falta el flujo transversal completo y la aceptación física. |
 
 ## Registro
+
+- Ratificación A/B aplicada: entrega manual privada, registro al aceptar y sin nuevas invitaciones generales. QR temporal de un uso para dispositivos adicionales, sin segunda aprobación; el emisor debe mantener autorización, la nueva sesión conserva restricciones y no hereda refuerzo. Migración aditiva `0009`. Soporte de dispositivos perdidos con credenciales web separadas, lista acotada al integrante/iglesia y revocación auditada. QA-AUT-031: tres sesiones independientes en API, QR WASM y dos navegadores PWA; sin escaneo físico. No se consultó ni modificó Atelier.
 
 - Regresión selectiva S7.1: Desktop debug con Tauri/WebView2 y datos temporales 11/11 (incluye directo, privacidad y espacio integrado), Ensayo con UI Chromium y puente Rust/SQLite 8/8, PWA Chromium/WebKit 16/16. No acredita incorporación real en APK ni cambio de dispositivo mientras hay un servicio en directo. Sin empaquetado, push ni despliegue.
 

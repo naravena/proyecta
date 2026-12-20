@@ -64,36 +64,26 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
     });
   }
   if(path==='/invitations' && method==='POST'){
-    const b=await body(req,[],['bandId','userId']);
-    const band=b.bandId===undefined?undefined:id(b.bandId);
-    const user=b.userId===undefined?undefined:id(b.userId);
-    ensure(!user || !band);
+    const b=await body(req,['userId']);
+    const user=id(b.userId);
     const secret=token(),expires=now()+86400000;
     await write(db,async tx=>{
       const a=await authenticate(tx,hash);
-      if(user){
-        admin(a,false);
-        ensure(await enrollmentProfile(tx,a.workspace,user),403,'FORBIDDEN');
-        await tx.execute(statement(`INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id,initial_enrollment)
-          VALUES (?,?,?,?,?,1)`,digest(secret),a.workspace,a.user,expires,user));
-        await audit(tx,a,'invitation.create',user);
-        return;
-      }
-      if(a.role==='admin')admin(a,false);else {ensure(band,403,'FORBIDDEN');await bandMember(tx,a,band);}
-      if(band)ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',a.workspace,band),403,'FORBIDDEN');
-      await tx.execute(statement('INSERT INTO invitations(token_hash,workspace_id,band_id,created_by,expires_at) VALUES (?,?,?,?,?)',digest(secret),a.workspace,band??null,a.user,expires));
-      // Do not put even invitation token hashes into audit records.
-      await audit(tx,a,'invitation.create',band??a.workspace);
+      admin(a,false);
+      ensure(await enrollmentProfile(tx,a.workspace,user),403,'FORBIDDEN');
+      await tx.execute(statement(`INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id,initial_enrollment)
+        VALUES (?,?,?,?,?,1)`,digest(secret),a.workspace,a.user,expires,user));
+      await audit(tx,a,'invitation.create',user);
     });return {token:secret,expiresAt:expires,invitationId:digest(secret)};
   }
   if(path==='/devices/link' && method==='POST'){
     const secret=token(),expires=now()+300000;
     await write(db,async tx=>{
       const a=await authenticate(tx,hash);
-      ensure(!await row(tx,'SELECT 1 FROM selected_profile_sessions WHERE token_hash=?',hash),403,'FORBIDDEN');
       // Administrative device linking grants administrative identity: require step-up.
       if(a.role==='admin')admin(a);
-      await tx.execute(statement('INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id) VALUES (?,?,?,?,?)',digest(secret),a.workspace,a.user,expires,a.user));
+      await tx.execute(statement(`INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id,source_session_hash)
+        VALUES (?,?,?,?,?,?)`,digest(secret),a.workspace,a.user,expires,a.user,hash));
       await audit(tx,a,'device.link.create',a.user);
     });return {token:secret,expiresAt:expires,invitationId:digest(secret)};
   }

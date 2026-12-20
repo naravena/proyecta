@@ -91,7 +91,11 @@ test('workerd: one-time bootstrap, explicit step-up, profile, secret-free errors
 });
 
 async function invite(s,a,bandId){
-  const inv=await s.request('/invitations','POST',a.session,bandId?{bandId}:{});assert.equal(inv.status,200,JSON.stringify(inv.body));return inv.body;
+  // Synthetic record representing a general invitation issued before the transition.
+  const token=secret(),invitationId=sha(token),expiresAt=Date.now()+86400000;
+  await s.g.db.execute({sql:'INSERT INTO invitations(token_hash,workspace_id,band_id,created_by,expires_at) VALUES (?,?,?,?,?)',
+    args:[invitationId,a.workspaceId,bandId??null,a.userId,expiresAt]});
+  return {token,invitationId,expiresAt};
 }
 async function accept(s,inv){return s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'Member',deviceLabel:'Synthetic tablet'});}
 async function band(s,a){const b=await s.request('/bands','POST',a.session,{name:'Band'});assert.equal(b.status,200,JSON.stringify(b.body));return b.body.bandId;}
@@ -138,7 +142,7 @@ test('workerd: individual onboarding binds an existing profile without enumerati
     assert.equal(profile.body.role,'viewer');
     const updatedRoster=await s.request('/members','GET',owner.session);
     assert.equal(updatedRoster.body.members.find(member=>member.userId===userId).canInvite,false);
-    assert.equal((await s.request('/devices/link','POST',accepted.body.session,{})).status,403);
+    assert.equal((await s.request('/invitations','POST',owner.session,{})).status,400);
     assert.equal((await s.request('/invitations','POST',owner.session,{userId})).status,403);
   }finally{await s.close();}
 });
@@ -192,7 +196,7 @@ test('workerd: perfiles creados sin dispositivo se seleccionan por invitación d
     const accepted=await s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'John Doe',deviceLabel:'Tablet',profileId:user});
     assert.equal(accepted.status,200);assert.equal(accepted.body.userId,user);
     assert.equal((await s.request('/profile','GET',accepted.body.session)).body.userId,user);
-    assert.equal((await s.request('/devices/link','POST',accepted.body.session,{})).status,403);
+    assert.equal((await s.request('/devices/link','POST',accepted.body.session,{})).status,200);
     assert.equal((await s.request(`/members/${user}`,'PATCH',owner.session,{role:'admin',expectedVersion:1})).status,200);
     assert.equal((await s.request('/profile','GET',accepted.body.session)).status,401);
     assert.equal((await s.request('/invitations/profiles','POST',undefined,{token:inv.token})).status,401);
@@ -375,6 +379,47 @@ test('workerd: members link devices without duplicate identities or PIN, revocat
     assert.equal((await accept(s,link.body)).status,401);
     const roles=(await s.g.db.execute({sql:'SELECT role FROM workspace_members WHERE user_id=?',args:[member.userId]})).rows;
     assert.deepEqual(roles.map(r=>r.role),['viewer']);
+  }finally{await s.close();}
+});
+
+test('workerd: individual profiles link successive devices without losing session restrictions',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),userId=await createMember(s,owner);
+    const first=(await accept(s,await inviteMember(s,owner,userId))).body;
+    const issue=async source=>{
+      const result=await s.request('/devices/link','POST',source.session);
+      assert.equal(result.status,200);
+      return result.body;
+    };
+    const secondCode=await issue(first);
+    assert.deepEqual((await s.request('/invitations/profiles','POST',undefined,{token:secondCode.token,includeKind:true})).body,{kind:'device',profiles:[]});
+    const second=(await accept(s,secondCode)).body;
+    assert.equal((await accept(s,secondCode)).status,401);
+    const third=(await accept(s,await issue(second))).body;
+    const all=[first,second,third];
+    assert.equal(new Set(all.map(device=>device.deviceId)).size,3);
+    assert.equal(new Set(all.map(device=>device.session)).size,3);
+    assert(all.every(device=>device.userId===userId));
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM selected_profile_sessions')).rows[0].n,3);
+    const unused=await issue(second);
+    assert.equal((await s.request('/sessions/'+second.deviceId,'DELETE',first.session)).status,200);
+    assert.equal((await accept(s,unused)).status,401);
+    assert.equal((await s.request('/profile','GET',first.session)).status,200);
+    assert.equal((await s.request('/profile','GET',third.session)).status,200);
+    const path=`/platform/workspaces/${owner.workspaceId}/members/${userId}/devices`;
+    assert.equal((await s.request(path,'GET',owner.session)).status,403);
+    assert.equal((await s.request(path+'/'+third.deviceId,'DELETE',owner.session)).status,403);
+    const listing=await s.request(path,'GET',s.platform);
+    assert.equal(listing.status,200);
+    assert.equal(listing.body.devices.length,3);
+    assert.deepEqual(Object.keys(listing.body.devices[0]).sort(),['active','id','label']);
+    assert.equal((await s.request(path+'/'+owner.deviceId,'DELETE',s.platform)).status,404);
+    for(let attempt=0;attempt<2;attempt++) assert.equal((await s.request(path+'/'+third.deviceId,'DELETE',s.platform)).status,200);
+    assert.equal((await s.request('/profile','GET',third.session)).status,401);
+    assert.equal((await s.request('/profile','GET',first.session)).status,200);
+    const audit=await s.g.db.execute("SELECT count(*) AS n FROM platform_audit WHERE action='device.sessions.revoke'");
+    assert.equal(Number(audit.rows[0].n),1);
   }finally{await s.close();}
 });
 
@@ -723,7 +768,9 @@ test('workerd: membership updates and revocation apply to both device sessions b
   const s=await setup();
   try{
     const owner=await s.owner(),group=await band(s,owner);
-    const first=(await accept(s,await invite(s,owner,group))).body;
+    const userId=await createMember(s,owner);
+    assert.equal((await s.request(`/bands/${group}/members`,'POST',owner.session,{userId})).status,200);
+    const first=(await accept(s,await inviteMember(s,owner,userId))).body;
     const link=await s.request('/devices/link','POST',first.session);
     assert.equal(link.status,200);
     const second=await accept(s,link.body);
@@ -859,8 +906,8 @@ test('workerd: admin creates members without repeated step-up while non-admins, 
   assert.equal(m2.status,200);
   const g=await s.request('/bands','POST',login.body.session,{name:'Alabanza'});assert.equal(g.status,200);
   assert.equal((await s.request(`/bands/${g.body.bandId}/members`,'POST',login.body.session,{userId:m1.body.userId})).status,200);
-  const inv=await s.request('/invitations','POST',login.body.session,{});assert.equal(inv.status,200);
-  const member=(await accept(s,inv.body)).body;
+  const inv=await inviteMember(s,login.body,m2.body.userId);
+  const member=(await accept(s,inv)).body;
   assert.equal((await s.request('/members','POST',member.session,{displayName:'No autorizado'},{'Idempotency-Key':crypto.randomUUID()})).status,403);
   const other=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Segunda Iglesia',displayName:'Admin Dos',password});assert.equal(other.status,200);
   const otherLogin=await s.request('/admin/login','POST',undefined,{workspaceName:'Segunda Iglesia',password,deviceLabel:'Desktop Dos'});assert.equal(otherLogin.status,200);

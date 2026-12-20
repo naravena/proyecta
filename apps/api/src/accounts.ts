@@ -55,12 +55,18 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     return write(db,async tx=>{
       const inv=await row(tx,`SELECT i.* FROM invitations i JOIN workspaces w ON w.id=i.workspace_id
         WHERE i.token_hash=? AND i.expires_at>? AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL
-          AND (i.target_user_id IS NULL OR (? AND i.initial_enrollment=1))`,invited,now(),b.includeKind===true?1:0);
+          AND (i.target_user_id IS NULL OR (? AND (i.initial_enrollment=1 OR i.source_session_hash IS NOT NULL)))`,invited,now(),b.includeKind===true?1:0);
       ensure(inv,401,'UNAUTHENTICATED');
       const creator=await row(tx,'SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.created_by);ensure(creator,401,'UNAUTHENTICATED');
       if(inv.initial_enrollment===1){
         ensure(creator.role==='admin' && await enrollmentProfile(tx,String(inv.workspace_id),String(inv.target_user_id)),401,'UNAUTHENTICATED');
         return {kind:'individual',profiles:[]};
+      }
+      if(inv.source_session_hash!==null){
+        const source=await authenticate(tx,String(inv.source_session_hash));
+        ensure(source.workspace===inv.workspace_id && source.user===inv.target_user_id &&
+          (source.role!=='admin' || source.reinforced>now()),401,'UNAUTHENTICATED');
+        return {kind:'device',profiles:[]};
       }
       if(creator.role!=='admin')ensure(inv.band_id && await row(tx,'SELECT 1 FROM band_members WHERE workspace_id=? AND band_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.band_id,inv.created_by),401,'UNAUTHENTICATED');
       if(inv.band_id!==null)ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',inv.workspace_id,inv.band_id),401,'UNAUTHENTICATED');
@@ -94,7 +100,9 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
         await audit(tx,{user,workspace,device,hash:sessionHash,role:'viewer',owner:false,reinforced:0},'invitation.consume',user);
         return String(target.display_name);
       }
-      ensure(display!==undefined);
+      let linkedName:string|undefined;
+      let sourceHash:string|undefined;
+      if(inv.target_user_id===null) ensure(display!==undefined);
       if(linkExisting){
         ensure(inv.target_user_id===null && hash,401,'UNAUTHENTICATED');
         const actor=await authenticate(tx,hash);
@@ -103,6 +111,13 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       if(inv.target_user_id!==null){
         ensure(inv.target_user_id===inv.created_by && inv.band_id===null,401,'UNAUTHENTICATED');
         user=String(inv.target_user_id);
+        if(inv.source_session_hash!==null){
+          sourceHash=String(inv.source_session_hash);
+          const source=await authenticate(tx,sourceHash);
+          ensure(source.workspace===workspace && source.user===user &&
+            (source.role!=='admin' || source.reinforced>now()),401,'UNAUTHENTICATED');
+        }
+        linkedName=String((await row(tx,'SELECT display_name FROM users WHERE id=?',user))?.display_name);
       }else if(inv.band_id!==null && creator.role!=='admin'){
         ensure(await row(tx,`SELECT 1 FROM bands b JOIN band_members m ON m.workspace_id=b.workspace_id AND m.band_id=b.id
           WHERE b.workspace_id=? AND b.id=? AND b.deleted_at IS NULL AND m.user_id=? AND m.deleted_at IS NULL`,workspace,inv.band_id,inv.created_by),401,'UNAUTHENTICATED');
@@ -128,6 +143,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
         }
       }else {
         if(inv.target_user_id===null && b.profileId===undefined){
+          ensure(display!==undefined);
           await tx.execute(statement('INSERT INTO users(id,display_name) VALUES (?,?)',user,display));
           await tx.execute(statement("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'viewer')",workspace,user));
         }
@@ -135,8 +151,10 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
         await tx.execute(statement('INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',device,user,label));
       }
       await session(tx,workspace,user,device,digest(secret));
-      if(b.profileId!==undefined || (hash && await row(tx,'SELECT 1 FROM selected_profile_sessions WHERE token_hash=?',hash))) await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash) VALUES (?)',digest(secret)));
+      const restrictionSource=sourceHash || (linkExisting?hash:undefined);
+      if(b.profileId!==undefined || (restrictionSource && await row(tx,'SELECT 1 FROM selected_profile_sessions WHERE token_hash=?',restrictionSource))) await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash) VALUES (?)',digest(secret)));
       await audit(tx,{user,workspace,device,hash:digest(secret),role:'viewer',owner:false,reinforced:0},'invitation.consume',user);
+      return linkedName;
     });
     return {userId:user,workspaceId:workspace,workspaceName,deviceId:device,session:secret,
       ...(enrollmentName===undefined?{}:{displayName:enrollmentName})};

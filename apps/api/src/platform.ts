@@ -12,6 +12,29 @@ function platform(req:Request,env:Env){
   ensure(typeof env.PLATFORM_ADMIN_TOKEN==='string' && /^[a-f0-9]{64}$/.test(env.PLATFORM_ADMIN_TOKEN) && !equal(env.PLATFORM_ADMIN_TOKEN,env.BOOTSTRAP_TOKEN) && equal(bearer,env.PLATFORM_ADMIN_TOKEN),403,'FORBIDDEN');
 }
 export async function platformAdmin(req:Request,env:Env,db:Client,path:string){
+  const devices=path.match(/^\/platform\/workspaces\/([^/]+)\/members\/([^/]+)\/devices(?:\/([^/]+))?$/);
+  if(devices && ((req.method==='GET' && !devices[3]) || (req.method==='DELETE' && devices[3]))){
+    platform(req,env);
+    const workspace=id(devices[1]),user=id(devices[2]);
+    return write(db,async tx=>{
+      ensure(await row(tx,`SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id=m.workspace_id
+        WHERE m.workspace_id=? AND m.user_id=? AND m.deleted_at IS NULL AND w.deleted_at IS NULL`,workspace,user),404,'NOT_FOUND');
+      if(req.method==='GET'){
+        const {rows}=await tx.execute(statement(`SELECT d.id,d.label,
+          max(CASE WHEN s.revoked_at IS NULL AND s.expires_at>? AND d.revoked_at IS NULL THEN 1 ELSE 0 END) AS active
+          FROM sessions s JOIN devices d ON d.id=s.device_id AND d.user_id=s.user_id
+          WHERE s.workspace_id=? AND s.user_id=? GROUP BY d.id,d.label ORDER BY d.label,d.id`,now(),workspace,user));
+        await tx.execute(statement("INSERT INTO platform_audit(action,workspace_id,subject_id) VALUES ('device.list',?,?)",workspace,user));
+        return {devices:rows.map(device=>({...device,active:Boolean(device.active)}))};
+      }
+      const device=id(devices[3]);
+      ensure(await row(tx,'SELECT 1 FROM sessions WHERE workspace_id=? AND user_id=? AND device_id=?',workspace,user,device),404,'NOT_FOUND');
+      const changed=await tx.execute(statement(`UPDATE sessions SET revoked_at=?,reinforced_until=0
+        WHERE workspace_id=? AND user_id=? AND device_id=? AND revoked_at IS NULL`,now(),workspace,user,device));
+      if(changed.rowsAffected) await tx.execute(statement("INSERT INTO platform_audit(action,workspace_id,subject_id) VALUES ('device.sessions.revoke',?,?)",workspace,device));
+      return {ok:true};
+    });
+  }
   if(path==='/platform/workspaces' && req.method==='GET'){
     platform(req,env);
     return write(db,async tx=>{

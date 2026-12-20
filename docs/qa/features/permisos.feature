@@ -44,7 +44,7 @@ Característica: Permisos
 
   @QA-PER-006 @P0 @integración_de_sistemas @parcial
   Escenario: Los cambios de membresía y roles alcanzan dos dispositivos antes de sincronizar
-    # Entorno: workerd y libSQL locales, sesiones obtenidas mediante vinculación legada; transición al flujo nuevo pendiente
+    # Entorno: workerd y libSQL locales, sesiones obtenidas mediante incorporación individual y vínculo por dispositivo; aceptación cruzada pendiente
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd: membership updates and revocation apply to both device sessions before sync replay
     Dada una identidad con dos sesiones de dispositivo en la iglesia
     Cuando cambia su rol y se retira su membresía de un grupo

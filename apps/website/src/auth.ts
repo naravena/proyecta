@@ -36,23 +36,23 @@ async function signingKey(secret: string) {
   return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
-function sessionCookie(value: string, maxAge: number) {
-  return `${cookie}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+function sessionCookie(value: string, maxAge: number, name = cookie) {
+  return `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 }
 
-export async function startSession(env: AuthEnv, now = Date.now()) {
+export async function startSession(env: AuthEnv, now = Date.now(), name = cookie) {
   const expiry = Math.floor(now / 1000) + lifetime;
   const nonce = toHex(crypto.getRandomValues(new Uint8Array(18)));
   const body = `${expiry}.${nonce}`;
   const mac = await crypto.subtle.sign('HMAC', await signingKey(env.SESSION_SECRET!), encoder.encode(body));
-  return sessionCookie(`${body}.${toHex(mac)}`, lifetime);
+  return sessionCookie(`${body}.${toHex(mac)}`, lifetime, name);
 }
 
-export const endSession = () => sessionCookie('', 0);
+export const endSession = (name = cookie) => sessionCookie('', 0, name);
 
-export async function hasSession(request: Request, env: AuthEnv, now = Date.now()) {
+export async function hasSession(request: Request, env: AuthEnv, now = Date.now(), name = cookie) {
   if (!configured(env)) return false;
-  const token = request.headers.get('Cookie')?.split(/;\s*/).find(part => part.startsWith(cookie + '='))?.slice(cookie.length + 1);
+  const token = request.headers.get('Cookie')?.split(/;\s*/).find(part => part.startsWith(name + '='))?.slice(name.length + 1);
   const match = /^(\d{10})\.([a-f0-9]{36})\.([a-f0-9]{64})$/.exec(token ?? '');
   if (!match || Number(match[1]) <= Math.floor(now / 1000)) return false;
   const mac = Uint8Array.from(match[3].match(/../g)!, pair => parseInt(pair, 16));

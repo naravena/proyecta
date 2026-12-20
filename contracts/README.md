@@ -24,7 +24,9 @@ Reutilizar [migrador](../tools/turso/migrations.mjs): batch write único con reg
 
 F3 añade `/admin/login` (sesión sin refuerzo) y `/devices/link` (cinco minutos/un uso, mismo UUID; admin reforzado). Recuperación/cambio de contraseña revoca todas las sesiones. `0003_passkey_metadata.sql` añade metadata del autenticador y destino de vinculación. Límites y evidencia: [API_SECURITY](../docs/API_SECURITY.md).
 
-S7.1-A añade `userId` a `POST /invitations` para incorporar un perfil existente sin dispositivo. La migración `0008_individual_onboarding.sql` distingue este caso de los enlaces existentes. Con `includeKind=true`, `/invitations/profiles` reconoce una invitación individual pero no devuelve perfiles; el nombre oficial se devuelve al aceptar. El servidor conserva las restricciones de `selected_profile_sessions`. Los consumidores nuevos requieren la API actualizada para comprobar el tipo de la invitación. El flujo general existente se conserva a la espera de decidir su transición y la entrega.
+S7.1-A requiere `userId` en `POST /invitations`: solo se emiten invitaciones individuales para perfiles existentes sin dispositivo. La migración `0008_individual_onboarding.sql` distingue este caso de los enlaces generales anteriores, que conservan la caducidad registrada. Con `includeKind=true`, `/invitations/profiles` reconoce sin enumerar un onboarding individual o un vínculo nuevo de dispositivo. El nombre oficial se devuelve al aceptar.
+
+S7.1-B vincula cada enlace nuevo a su sesión emisora mediante `0009_device_link_source.sql`. Consumirlo crea una sesión propia, sin heredar el refuerzo y conservando la restricción de perfil original si aplica. Las rutas de dispositivos perdidos requieren autoridad de plataforma independiente y revocan únicamente sesiones del miembro, dispositivo e iglesia seleccionados.
 
 ## Acciones F4.2/F4.3
 

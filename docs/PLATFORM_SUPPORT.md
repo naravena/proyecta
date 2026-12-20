@@ -11,3 +11,9 @@ Actualmente cubre únicamente miembros activos con rol administrador y una crede
 LAN de Desktop funciona en la red local y no es una vía de acceso por Internet. La PWA usa HTTPS hacia la API para consultar datos autorizados y mantiene su copia local; el botón «Sincronizar cancionero» envía nuevas canciones y ediciones a la iglesia activa y conserva conflictos para revisión. Las pruebas locales no equivalen a aceptación en dispositivos ni despliegue.
 
 El formulario usa un identificador de operación: repetir el mismo envío devuelve conflicto sin volver a mostrar la clave ni generar otra. Si se perdió la respuesta, el operador debe solicitar expresamente un reset nuevo desde el listado; no se puede recuperar la clave anterior.
+
+## Dispositivo perdido
+
+El administrador de iglesia contacta al superadministrador e identifica la iglesia, el perfil y el dispositivo perdido. Desde «Ver dispositivos» el superadministrador usa una sesión de soporte separada del portal técnico. Configura `PLATFORM_WEB_USER`, `PLATFORM_WEB_PASSWORD_HASH` y `PLATFORM_WEB_SESSION_SECRET` con credenciales distintas y un secreto diferente de `SESSION_SECRET`. Sin ellos, la ruta de dispositivos no permite acceso. El token de plataforma permanece en el servidor.
+
+La lista muestra nombre, UUID y si hay alguna sesión vigente. La revocación confirmada solo cierra las sesiones del dispositivo para ese perfil e iglesia, conserva las de otros dispositivos y se audita sin exponer tokens. No emite credenciales de recuperación: si el integrante conserva otro dispositivo activo, puede generar un nuevo QR en él.

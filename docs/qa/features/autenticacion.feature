@@ -212,6 +212,18 @@ Característica: Autenticación
     Entonces cada consulta distingue su dispositivo actual sin devolver credenciales
     Y la revocación no cierra la sesión del otro dispositivo
 
+  @QA-AUT-031 @P0 @integración_de_sistemas @parcial
+  Escenario: Asociar dispositivos sucesivos y revocar sesiones de un dispositivo perdido
+    # Entorno: workerd/libSQL locales; dos contextos Chromium PWA y QR WASM; backoffice con API simulada; escaneo físico pendiente
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: individual profiles link successive devices without losing session restrictions
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: PWA y API local: vínculo secundario por QR conserva identidad y nombre
+    # Prueba: apps/website/tests/website.test.ts :: Soporte de dispositivos exige una sesión separada y una revocación confirmada
+    Dada una sesión vigente de un integrante incorporado con invitación individual
+    Cuando emite un QR temporal y lo utiliza en otro dispositivo sin segunda aprobación
+    Entonces obtiene una sesión propia con la misma identidad y restricciones
+    Y un vínculo no usado deja de funcionar al revocar la sesión que lo emitió
+    Y solo el superadministrador puede consultar y revocar las sesiones del dispositivo perdido en la iglesia indicada
+
   @QA-AUT-025 @P1 @integración @automatizada
   Escenario: Desktop permite crear integrante y seleccionar un perfil existente
     # Entorno: Chromium y transporte sintético

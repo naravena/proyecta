@@ -243,7 +243,7 @@ Característica: Sincronización
 
   @QA-SIN-029 @P0 @integración_de_sistemas @parcial
   Escenario: Dos dispositivos del mismo integrante no sobrescriben una revisión concurrente
-    # Entorno: workerd y libSQL locales, sesiones legadas; resolución en los tres consumidores y vínculo nuevo pendientes
+    # Entorno: workerd y libSQL locales, incorporación individual y vínculo por dispositivo; resolución en los tres consumidores pendiente
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd: membership updates and revocation apply to both device sessions before sync replay
     Dada una canción sincronizada y dos sesiones del mismo integrante
     Cuando cada dispositivo envía una edición incompatible sobre la misma revisión observada

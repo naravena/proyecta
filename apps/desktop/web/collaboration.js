@@ -829,9 +829,6 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         });
       }
     };
-    button(account, "Invitar a la banda seleccionada", () =>
-      invitation({ kind: "invitation", band: band.value || null }),
-    );
     button(account, "Vincular otro dispositivo a mi identidad", () =>
       invitation({ kind: "deviceLink" }),
     );
@@ -889,12 +886,14 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       const {server,secret}=parseInviteInput(code.value,base.value,token.value);
       const result=await send({action:"invitationProfiles",base:server,token:secret});
       if ([code, base, token].some((input, index) => input.value !== inputs[index])) return;
-      individual = result.kind === "individual";
+      individual = result.kind === "individual" || result.kind === "device";
       legacyFields.hidden = individual;
       inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
       if (individual) {
         renderProfileChoices([]);
-        message.textContent = "Invitación individual válida. Confirma para incorporar este dispositivo.";
+        message.textContent = result.kind === "device"
+          ? "Vínculo de dispositivo válido. Puedes asociarlo al mismo perfil."
+          : "Invitación individual válida. Confirma para incorporar este dispositivo.";
         return;
       }
       for (const p of result.profiles) inviteProfile.add(new Option(p.displayName,p.userId));

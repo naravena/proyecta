@@ -109,3 +109,10 @@ pub fn execute(input: &str) -> String {
         Err(error) => json!({"error":error}).to_string(),
     }
 }
+
+#[wasm_bindgen]
+pub fn invitation_qr(text: &str) -> Result<String, JsError> {
+    let code = qrcode::QrCode::new(text.as_bytes())
+        .map_err(|_| JsError::new("El vínculo no cabe en un código QR"))?;
+    Ok(code.render::<qrcode::render::svg::Color>().build())
+}

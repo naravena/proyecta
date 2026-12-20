@@ -690,10 +690,6 @@ pub enum Command {
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum AccountCommand {
-    Invitation {
-        #[serde(default, deserialize_with = "parse_optional_uuid")]
-        band: Option<Uuid>,
-    },
     InviteMember {
         #[serde(deserialize_with = "parse_required_uuid")]
         user: Uuid,
@@ -791,7 +787,6 @@ pub async fn dispatch(
             let client = ApiClient::new(&profile.base, profile.session.clone())
                 .map_err(|_| "Sesión no válida")?;
             let result = match operation {
-                AccountCommand::Invitation { band } => client.invitation(band).await,
                 AccountCommand::InviteMember { user } => client.invite_member(user).await,
                 AccountCommand::RevokeInvitation { invitation } => {
                     client.revoke_invitation(&invitation).await

@@ -10,6 +10,7 @@ Característica: Integrantes
     Entonces solo se puede incorporar el destinatario, sin modificar sus datos ni permisos
     Y al consultar el tipo de la invitación individual no se devuelve ningún nombre ni identificador de perfil
     Y no se puede volver a incorporar ese perfil mediante otra invitación inicial
+    Y la API no permite emitir nuevas invitaciones generales
 
   @QA-INT-005 @P0 @integración_de_sistemas @automatizada
   Escenario: Consumo transaccional de invitaciones individuales vigentes

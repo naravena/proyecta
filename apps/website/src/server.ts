@@ -9,6 +9,9 @@ export interface Env extends AuthEnv {
   ALLOW_QA_EVIDENCE?: string;
   PLATFORM_API_BASE?: string;
   PLATFORM_ADMIN_TOKEN?: string;
+  PLATFORM_WEB_USER?: string;
+  PLATFORM_WEB_PASSWORD_HASH?: string;
+  PLATFORM_WEB_SESSION_SECRET?: string;
 }
 
 const security = {
@@ -39,8 +42,8 @@ function problem(status: number, title: string) {
   return html(layout(title, '<p><a href="/">Volver a Proyecta</a></p>'), status);
 }
 
-function login(message = '', status = 200, next = '/admin') {
-  return html(layout('Acceso privado', `<form class="login" method="post" action="/admin/login">
+function login(message = '', status = 200, next = '/admin', action = '/admin/login') {
+  return html(layout('Acceso privado', `<form class="login" method="post" action="${esc(action)}">
   ${message ? `<p class="notice" role="alert">${esc(message)}</p>` : ''}<input type="hidden" name="next" value="${esc(next)}">
   <label>Usuario<input name="user" autocomplete="username" maxlength="128" required></label>
   <label>Contraseña<input name="password" type="password" autocomplete="current-password" maxlength="48" required></label>
@@ -71,6 +74,53 @@ async function smallForm(request: Request) {
   } finally { reader.releaseLock(); }
 }
 
+const deviceSupport = '/admin/churches/devices';
+const supportCookie = '__Host-proyecta_device_support';
+const isUuid = (value: string | null): value is string =>
+  value !== null && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+
+async function supportDevices(request: Request, url: URL, path: string, env: Env, fetcher: typeof fetch) {
+  const auth = {ADMIN_USER:env.PLATFORM_WEB_USER,ADMIN_PASSWORD_HASH:env.PLATFORM_WEB_PASSWORD_HASH,SESSION_SECRET:env.PLATFORM_WEB_SESSION_SECRET};
+  if (!configured(auth) || auth.SESSION_SECRET===env.SESSION_SECRET ||
+      !env.PLATFORM_API_BASE || !/^[a-f0-9]{64}$/.test(env.PLATFORM_ADMIN_TOKEN || '')) return problem(503,'Soporte de dispositivos no configurado');
+  let base: URL;
+  try { base=new URL(env.PLATFORM_API_BASE); } catch { return problem(503,'Soporte de dispositivos no configurado'); }
+  if (base.protocol!=='https:' || !['/v1','/functions/v1/proyecta/v1'].includes(base.pathname) || base.search || base.hash || base.username || base.password)
+    return problem(503,'Soporte de dispositivos no configurado');
+  const workspaceId=url.searchParams.get('workspaceId'),userId=url.searchParams.get('userId');
+  if (!isUuid(workspaceId) || !isUuid(userId)) return problem(400,'Selecciona una iglesia y un integrante válidos');
+  const target=deviceSupport+'?'+new URLSearchParams({workspaceId,userId});
+  const authAction=target.replace(deviceSupport,deviceSupport+'/login');
+  if (path===deviceSupport+'/login' && request.method==='POST') {
+    if (!allowAttempt('device-support:'+(request.headers.get('CF-Connecting-IP') ?? 'local'))) return login('Demasiados intentos.',429,target,authAction);
+    const form=await smallForm(request);
+    if (!form || !await credentials(auth,form.get('user') ?? '',form.get('password') ?? '')) return login('Credenciales no válidas.',401,target,authAction);
+    return redirect(target,await startSession(auth,Date.now(),supportCookie));
+  }
+  if (!await hasSession(request,auth,Date.now(),supportCookie)) return login('',200,target,authAction);
+  if (path===deviceSupport+'/logout' && request.method==='POST') return redirect(target,endSession(supportCookie));
+  const endpoint=base.href+`/platform/workspaces/${workspaceId}/members/${userId}/devices`;
+  const headers={Authorization:`Bearer ${env.PLATFORM_ADMIN_TOKEN}`};
+  if (path===deviceSupport+'/revoke' && request.method==='POST') {
+    const form=await smallForm(request);
+    const device=form?.get('deviceId') ?? null;
+    if (!isUuid(device) || form?.get('confirm')!=='yes') return problem(400,'Confirma qué dispositivo se revoca');
+    const response=await fetcher(endpoint+'/'+device,{method:'DELETE',headers,redirect:'error'});
+    return response.ok ? redirect(target) : problem(502,'No se pudieron revocar las sesiones');
+  }
+  if (path!==deviceSupport || request.method!=='GET') return problem(405,'Método no permitido');
+  const response=await fetcher(endpoint,{headers,redirect:'error'});
+  if (!response.ok) return problem(502,'No se pudieron consultar los dispositivos');
+  const {devices}=await response.json() as {devices:Array<{id:string,label:string,active:boolean}>};
+  if (!Array.isArray(devices)) return problem(502,'Respuesta no válida');
+  const revoke=target.replace(deviceSupport,deviceSupport+'/revoke'),logout=target.replace(deviceSupport,deviceSupport+'/logout');
+  const rows=devices.map(d=>`<li><strong>${esc(d.label)}</strong> · ${esc(d.id)} · ${d.active?'Con sesión vigente':'Sin sesión vigente'}
+    ${d.active?`<form method="post" action="${esc(revoke)}"><input type="hidden" name="deviceId" value="${esc(d.id)}"><label><input type="checkbox" name="confirm" value="yes" required> Revocar las sesiones de «${esc(d.label)}» en esta iglesia</label><button>Revocar sesiones</button></form>`:''}</li>`).join('');
+  return html(layout('Dispositivos del integrante',`<p>Iglesia: ${esc(workspaceId)} · Integrante: ${esc(userId)}</p>
+    ${rows?`<ul>${rows}</ul>`:'<p>No hay dispositivos asociados.</p>'}
+    <form method="post" action="${esc(logout)}"><button>Cerrar sesión de soporte</button></form><p><a href="/admin/churches">Volver a iglesias</a></p>`));
+}
+
 export async function handle(request: Request, env: Env, fetcher = fetch): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -79,6 +129,7 @@ export async function handle(request: Request, env: Env, fetcher = fetch): Promi
     if (!/^\/admin(?:\/|$)/.test(path)) return problem(404, 'Página no encontrada');
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return problem(405, 'Método no permitido');
     if (request.method === 'POST' && request.headers.get('Origin') !== url.origin) return problem(403, 'Origen no autorizado');
+    if (path===deviceSupport || path.startsWith(deviceSupport+'/')) return await supportDevices(request,url,path,env,fetcher);
     if (!configured(env)) return problem(503, 'Acceso privado no configurado');
 
     if (path === '/admin/login') {
@@ -123,8 +174,8 @@ export async function handle(request: Request, env: Env, fetcher = fetch): Promi
       if (!response.ok) { console.error('Backoffice API status:', response.status); return problem(502,'No se pudieron consultar las iglesias'); }
       const data=await response.json() as {total:number,workspaces:Array<{id:string,name:string,status:string,members:Array<{userId:string,name:string,role:string,status:string}>}>};
       if (!Array.isArray(data.workspaces)) return problem(502,'Respuesta no válida');
-      const churches=data.workspaces.map(w=>`<section><h2>${esc(w.name)}</h2><p>${esc(w.id)} · ${esc(w.status)}</p><ul>${w.members.map(m=>`<li>${esc(m.name)} · ${esc(m.userId)} · ${esc(m.role)} · ${esc(m.status)}${m.role==='admin' && m.status==='active' && w.status==='active' ? `<form method="post" action="/admin/churches/reset"><input type="hidden" name="workspaceId" value="${esc(w.id)}"><input type="hidden" name="userId" value="${esc(m.userId)}"><input type="hidden" name="operationId" value="${crypto.randomUUID()}"><button>Generar contraseña temporal</button></form>`:''}</li>`).join('')}</ul></section>`).join('');
-      return html(layout('Iglesias',`<p>Total: ${esc(data.total)}</p><p>Comprueba la identidad de la persona antes de restablecer su acceso. Este reset no desbloquea la bóveda local.</p>${churches}`));
+      const churches=data.workspaces.map(w=>`<section><h2>${esc(w.name)}</h2><p>${esc(w.id)} · ${esc(w.status)}</p><ul>${w.members.map(m=>`<li>${esc(m.name)} · ${esc(m.userId)} · ${esc(m.role)} · ${esc(m.status)}${m.status === "active" && w.status === "active" ? ` · <a href="${esc(deviceSupport+"?"+new URLSearchParams({workspaceId:w.id,userId:m.userId}))}">Ver dispositivos</a>` : ""}${m.role==='admin' && m.status==='active' && w.status==='active' ? `<form method="post" action="/admin/churches/reset"><input type="hidden" name="workspaceId" value="${esc(w.id)}"><input type="hidden" name="userId" value="${esc(m.userId)}"><input type="hidden" name="operationId" value="${crypto.randomUUID()}"><button>Generar contraseña temporal</button></form>`:''}</li>`).join('')}</ul></section>`).join('');
+      return html(layout('Iglesias',`<p>Total: ${esc(data.total)}</p><p>El soporte de dispositivos requiere credenciales distintas de las del portal técnico.</p><p>Comprueba la identidad de la persona antes de restablecer su acceso. Este reset no desbloquea la bóveda local.</p>${churches}`));
     }
     if (request.method === 'HEAD') return new Response(null, { headers: privateHeaders });
     if (request.method !== 'GET') return problem(405, 'Método no permitido');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,relative} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {chromium} from 'playwright';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {gateway} from '../../api/tests/hrana.mjs';
@@ -27,6 +27,12 @@ async function withPwaApiHarness(prefix, run) {
       return {status:response.status,body:await response.json()};
     }
     server=await startPwaServer(resolve('apps/ensayo/web'),()=>0);
+    async function legacyInvite(owner){
+      const token=secret();
+      await g.db.execute({sql:'INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at) VALUES (?,?,?,?)',
+        args:[createHash('sha256').update(token).digest('hex'),owner.workspaceId,owner.userId,Date.now()+86400000]});
+      return {token};
+    }
     browser=await chromium.launch();
     let offline=false;
     const createContext = async (contextOptions = {}) => {
@@ -48,6 +54,7 @@ async function withPwaApiHarness(prefix, run) {
       bootstrap,
       server,
       createContext,
+      legacyInvite,
       setOffline: value => { offline = Boolean(value); },
     });
   } finally {
@@ -58,12 +65,12 @@ async function withPwaApiHarness(prefix, run) {
 }
 
 test('PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia',async()=>{
- await withPwaApiHarness('proyecta-pwa-api-', async ({ api, bootstrap, server, createContext, setOffline }) => {
+ await withPwaApiHarness('proyecta-pwa-api-', async ({ api, bootstrap, server, createContext, setOffline, legacyInvite }) => {
   const password='contraseña sintética administrativa';
   const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Administración sintética',workspaceName:'Iglesia sintética',password});assert.equal(boot.status,200);
   const owner=boot.body;assert.equal((await api('/admin/reinforce','POST',owner.session,{password})).status,200);
   const member=await api('/members','POST',owner.session,{displayName:'Miembro sintético'});assert.equal(member.status,200);
-  const invitation=await api('/invitations','POST',owner.session,{});assert.equal(invitation.status,200);
+  const invitation=await legacyInvite(owner);
   const context=await createContext();
   const page=await context.newPage();await page.goto(server.baseUrl);
   const linkedId=await page.evaluate(async ({token,userId})=>{
@@ -75,7 +82,7 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
    await dispatch({action:'activate',id:linked.profiles[0].id,band:null});await dispatch({action:'reconnect'});
    const wasm=await import('/wasm/proyecta_ensayo_web.js');await wasm.default();
    return linked.profiles[0].userId;
-  },{token:invitation.body.token,userId:member.body.userId});
+  },{token:invitation.token,userId:member.body.userId});
   assert.equal(linkedId,member.body.userId);
   setOffline(true);await context.setOffline(true);
   const local=await page.evaluate(async ()=>{
@@ -103,8 +110,43 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
  });
 },120000);
 
+test('PWA y API local: vínculo secundario por QR conserva identidad y nombre',async()=>{
+  await withPwaApiHarness('proyecta-device-qr-',async ({api,bootstrap,server,createContext})=>{
+    const owner=await api('/bootstrap','POST',bootstrap,{displayName:'Admin',workspaceName:'Iglesia QR',password:'contraseña administrativa sintética'});
+    assert.equal(owner.status,200);
+    const member=await api('/members','POST',owner.body.session,{displayName:'Perfil QR'});
+    assert.equal(member.status,200);
+    const invitation=await api('/invitations','POST',owner.body.session,{userId:member.body.userId});
+    assert.equal(invitation.status,200);
+    const first=await (await createContext()).newPage(),second=await (await createContext()).newPage();
+    await Promise.all([first.goto(server.baseUrl),second.goto(server.baseUrl)]);
+    const issued=await first.evaluate(async token=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      const base='https://api.synthetic.test/v1';
+      await dispatch({action:'openLocal'});
+      const linked=await dispatch({action:'link',base,token,name:'',label:'Primer navegador'});
+      const code=await dispatch({action:'account',id:linked.linkedProfileId,operation:{kind:'deviceLink'}});
+      const qr=await dispatch({action:'qr',text:`${base}#${code.token}`});
+      return {code:code.token,svg:qr.svg,profile:linked.profiles[0]};
+    },invitation.body.token);
+    assert.match(issued.svg,/<svg\b/);
+    const linked=await second.evaluate(async token=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      const base='https://api.synthetic.test/v1';
+      await dispatch({action:'openLocal'});
+      const info=await dispatch({action:'invitationProfiles',base,token});
+      const result=await dispatch({action:'link',base,token,name:'',label:'Segundo navegador'});
+      return {info,profile:result.profiles[0]};
+    },issued.code);
+    assert.deepEqual(linked.info,{kind:'device',profiles:[]});
+    assert.equal(issued.profile.userId,member.body.userId);
+    assert.equal(linked.profile.userId,member.body.userId);
+    assert.equal(linked.profile.displayName,'Perfil QR');
+  });
+},120000);
+
 test('Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móvil y eliminación',async()=>{
- await withPwaApiHarness('proyecta-mobile-profiles-', async ({ api, bootstrap, server, createContext }) => {
+ await withPwaApiHarness('proyecta-mobile-profiles-', async ({ api, bootstrap, server, createContext, legacyInvite }) => {
   const password='contraseña sintética administrativa';
   const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Admin Iglesia',workspaceName:'Iglesia Móvil',password});
   assert.equal(boot.status,200);
@@ -118,7 +160,7 @@ test('Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móv
   const seeded=await api('/sync/operations','POST',owner.session,{operations:[{id:crypto.randomUUID(),action:'song.sync',entityId:songId,baseVersion:0,document:{baseRevision:null,song:{id:songId,title:'Canto Compartido',author:'Iglesia',slides:[{id:crypto.randomUUID(),body:'Verso único'}],chords:'[C]Verso único',key:'C',notes:''}}}]});
   assert.equal(seeded.status,200);
   const inv1=await api('/invitations','POST',owner.session,{userId:userOne.body.userId});assert.equal(inv1.status,200);
-  const inv2=await api('/invitations','POST',owner.session,{});assert.equal(inv2.status,200);
+  const inv2=await legacyInvite(owner);
 
   // Abrir Proyecta Ensayo emulando dispositivo móvil (360x740 táctil)
   const context=await createContext({viewport:{width:360,height:740},hasTouch:true});
@@ -149,7 +191,7 @@ test('Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móv
   // Cambio 2: añadir el segundo usuario ("Lucas") y cambiar al otro perfil en el móvil
   await page.getByRole('button',{name:'Conectar',exact:true}).click();
   await page.getByRole('button',{name:'Añadir perfil de mi iglesia'}).click();
-  await page.getByLabel('Código de invitación o dispositivo').fill(`https://api.synthetic.test/v1#invite=${inv2.body.token}`);
+  await page.getByLabel('Código de invitación o dispositivo').fill(`https://api.synthetic.test/v1#invite=${inv2.token}`);
   await page.getByRole('button',{name:'Comprobar invitación'}).click();
   await page.getByLabel('Perfil existente').selectOption(userTwo.body.userId);
   assert.equal(await page.getByLabel('Nombre visible',{exact:true}).inputValue(),'Lucas');

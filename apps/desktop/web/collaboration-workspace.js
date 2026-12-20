@@ -534,11 +534,13 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       const {server,secret}=parseInviteInput(raw,'','');
       const result=await send({action:'invitationProfiles',base:server,token:secret});
       if (raw !== codeInput.value) return;
-      individual = result.kind === "individual";
+      individual = result.kind === "individual" || result.kind === "device";
       legacy.hidden = individual;
       inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
       if (individual) {
-        setStatus("Invitación individual válida. Confirma para incorporar este dispositivo.");
+        setStatus(result.kind === "device"
+          ? "Vínculo de dispositivo válido. Puedes asociarlo al mismo perfil."
+          : "Invitación individual válida. Confirma para incorporar este dispositivo.");
       } else {
         for (const p of result.profiles) inviteProfile.add(new Option(p.displayName, p.userId));
       }
@@ -1090,14 +1092,11 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       contentEl.innerHTML = `<div class="win-empty"><strong>Sin perfil vinculado</strong>Activa un perfil para emitir invitaciones o revisar dispositivos.</div>`;
       return;
     }
-    const bands = prof.bands || [];
     contentEl.innerHTML = `<div class="shared-columns">
       <div class="win-card">
-        <div class="win-card-head"><h3>Invitaciones temporales (24 h)</h3><span class="win-badge">Habitual</span></div>
-        <label>Banda de destino <select class="field" id="sh-inv-band"><option value="">Iglesia general</option>${bands.map((b) => `<option value="${esc(b.id)}" ${b.id === selectedBandId ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
+        <div class="win-card-head"><h3>Vincular otro dispositivo</h3></div>
         <div class="win-actions-row">
-          <button type="button" class="btn primary" id="sh-gen-invite">Invitar a la banda</button>
-          <button type="button" class="btn" id="sh-gen-device">Vincular mi otro dispositivo</button>
+          <button type="button" class="btn primary" id="sh-gen-device">Generar QR temporal</button>
         </div>
         <div id="sh-invite-result"></div>
       </div>
@@ -1107,15 +1106,10 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       </div>
     </div>`;
 
-    const issue = (kind) => runSafe(async () => {
-      const band = contentEl.querySelector("#sh-inv-band").value || null;
-      const op = kind === "deviceLink" ? { kind: "deviceLink" } : { kind: "invitation", band };
-      const res = await send({ action: "account", id: prof.id, operation: op });
+    contentEl.querySelector("#sh-gen-device").onclick = runSafe(async () => {
+      const res = await send({ action: "account", id: prof.id, operation: { kind: "deviceLink" } });
       await showInvitation(prof, res, contentEl.querySelector("#sh-invite-result"));
     });
-
-    contentEl.querySelector("#sh-gen-invite").onclick = issue("invitation");
-    contentEl.querySelector("#sh-gen-device").onclick = issue("deviceLink");
 
     const drawDevices = () => {
       const host = contentEl.querySelector("#sh-devices-list");

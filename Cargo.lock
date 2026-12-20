@@ -3382,6 +3382,7 @@ name = "proyecta-ensayo-web"
 version = "0.1.0"
 dependencies = [
  "lumenstage-core",
+ "qrcode",
  "serde_json",
  "uuid",
  "wasm-bindgen",

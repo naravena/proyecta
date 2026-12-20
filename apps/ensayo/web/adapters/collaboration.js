@@ -1,5 +1,5 @@
 import {read, update, migrateProfiles} from './storage.js';
-import {music} from './music.js';
+import {invitationQr,music} from './music.js';
 let key, profiles = [], active, running, generation = 0, retryAt = 0, attempt = 0;
 let vaultRevision = 0;
 let localOpen = false;
@@ -230,6 +230,7 @@ function saveAuthProfile(base, displayName, result, fallbackWorkspaceName = '') 
 }
 export async function dispatch(r) {
   switch(r.action) {
+    case 'qr': return {svg:await invitationQr(r.text)};
     case 'openLocal': {
       if (key || localOpen) return status();
       const saved=await read('local-profiles');
@@ -384,7 +385,6 @@ export async function dispatch(r) {
       if(op.kind==='recoveryCodes') return request(p,'/recovery/codes',{});
       if(op.kind==='sessions') return request(p,'/sessions');
       if(op.kind==='reinforce') return request(p,'/admin/reinforce',{password:op.password});
-      if(op.kind==='invitation') return request(p,'/invitations',op.band?{bandId:op.band}:{});
       if(op.kind==='inviteMember') return request(p,'/invitations',{userId:op.user});
       if(op.kind==='revokeInvitation'){
         if (!/^[a-f0-9]{64}$/.test(op.invitation)) throw new Error('Invitación no válida');

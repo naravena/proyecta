@@ -114,7 +114,7 @@
         "summary": "Inspect an invitation without listing profiles for individual onboarding",
         "security": [],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["token"], "properties": {"token": {"type": "string", "pattern": "^[a-f0-9]{64}$", "writeOnly": true}, "includeKind": {"type": "boolean"}}}}}},
-        "responses": {"200": {"description": "Selectable profiles for a legacy general invitation; with includeKind=true, a valid individual invitation returns kind=individual and an empty profiles array."}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
+        "responses": {"200": {"description": "Selectable profiles for a legacy general invitation; with includeKind=true, individual onboarding and new device links return kind=individual or kind=device and an empty profiles array."}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
       }
     },
     "/members": {
@@ -1409,6 +1409,31 @@
         }
       }
     },
+    "/platform/workspaces/{workspaceId}/members/{userId}/devices": {
+      "get": {
+        "operationId": "get_platform_member_devices",
+        "x-phase": 3,
+        "parameters": [
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "userId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "summary": "List a member's devices in one church (platform authority only)",
+        "responses": {"200": {"description": "Device IDs, labels and active-session availability; no credentials."}, "403": {"$ref": "#/components/responses/Error403"}, "404": {"$ref": "#/components/responses/Error404"}, "429": {"$ref": "#/components/responses/Error429"}}
+      }
+    },
+    "/platform/workspaces/{workspaceId}/members/{userId}/devices/{deviceId}": {
+      "delete": {
+        "operationId": "revoke_platform_member_device_sessions",
+        "x-phase": 3,
+        "parameters": [
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "userId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "deviceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "summary": "Revoke a lost device's sessions only for the specified member and church (platform authority only)",
+        "responses": {"200": {"description": "Sessions revoked; repeating the request has no additional effect."}, "403": {"$ref": "#/components/responses/Error403"}, "404": {"$ref": "#/components/responses/Error404"}, "429": {"$ref": "#/components/responses/Error429"}}
+      }
+    },
     "/platform/reset": {
       "post": {
         "operationId": "platform_reset",
@@ -1631,16 +1656,12 @@
       "Invitation": {
         "type": "object",
         "additionalProperties": false,
-        "not": {"required": ["bandId", "userId"]},
+        "required": ["userId"],
         "properties": {
           "userId": {
             "type": "string",
             "format": "uuid",
-            "description": "Issue a 24-hour individual onboarding invitation as church admin for an eligible existing profile without a device. Omitting userId preserves the general flow."
-          },
-          "bandId": {
-            "type": "string",
-            "format": "uuid"
+            "description": "Issue a 24-hour individual onboarding invitation as church admin for an eligible existing profile without a device. General invitations can no longer be issued."
           }
         }
       },
@@ -1657,7 +1678,7 @@
           },
           "displayName": {
             "type": "string",
-            "description": "Required for general invitations and existing device links; optional and does not rename the profile for individual onboarding.",
+            "description": "Required only for legacy general invitations. Never renames the target of an individual invitation or device link.",
             "minLength": 1,
             "maxLength": 100
           },
