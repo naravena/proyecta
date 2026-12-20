@@ -1171,6 +1171,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
           "pre",
         ),
       );
+      if(state.active.needsAuthentication)continue;
       button(row, "Conservar remoto (retirar pendiente)", async () => {
         if (
           !confirm(
@@ -1343,6 +1344,13 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
             },
           }, modernCatalog),
         );
+      else if(record.draft.music){
+        const preserved=document.createElement("details");
+        drafts.append(preserved);
+        text(preserved,`Variante conservada · ${record.draft.music.key || "Sin tonalidad"}`,"summary");
+        for(const row of record.draft.music.chords||[])text(preserved,
+          row.placements.map(chord=>`${chord.offset}:${chord.symbol}`).join(", "),"pre");
+      }
       else
         text(drafts, record.draft.name || "Borrador de operación conservado");
     }

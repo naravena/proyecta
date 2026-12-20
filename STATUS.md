@@ -4,16 +4,18 @@
 
 | Bloque | Estado | Evidencia o siguiente acción |
 | --- | --- | --- |
-| A · Dominio y contratos | implementado | `0013–0016` aditivas, claves compuestas y revisiones independientes, anclajes Rust, contrato HTTPS/OpenAPI y compatibilidad Song v1. RED→GREEN en migración y núcleo. |
+| A · Dominio y contratos | verificado | `0013–0016` aditivas, claves compuestas y revisiones independientes, anclajes Rust, contrato HTTPS/OpenAPI y compatibilidad Song v1. RED→GREEN en migración y núcleo; lectura y escrituras comprobadas con libSQL local. |
 | B · Autoridad editorial | implementado | API/UI: permiso explícito de proyección, edición de letra, retirada confirmada por autoría, propuestas históricas consultables y reutilización explícita sin aprobación ordinaria. |
 | C · Variantes | implementado | API y UI compartida con caché propia offline, anclajes, conflictos estructurales y previsualización Rust/WASM. Verificado en workerd y PWA local; falta aceptación nativa interactiva del flujo nuevo. |
 | D · Copia y adopción | implementado | API y UI cambian solo los campos musicales ratificados. workerd verifica copia independiente, autorización por origen y que el repertorio fijado no cambia. |
 | E · Tonalidades | implementado | Preferencia privada y atribuida, elección del cantante asignado por aparición y registro explícito de cantante y tono real. workerd verifica independencia de original, apariciones repetidas, publicación fijada e historial. |
 | F · Sincronización | implementado | ACK repetido, conflicto 200/409, cola y caché en IndexedDB/SQLite, draft conservado y resolución explícita tras reconectar. Falta aceptación cruzada física. |
-| G · Retirada de Turso directo | implementado | Ensayo retira comandos de red directa y archiva datos de recuperación en SQLite sin leer ni borrar la credencial. La UI permite copiar una versión a la biblioteca local sin enviar; Ensayo/Chromium con bridge Rust 8/8 y chequeo del adaptador host correctos. Pendiente actualización Android física. |
+| G · Retirada de Turso directo | implementado | Ensayo retira comandos de red directa y archiva datos de recuperación en SQLite sin leer ni borrar la credencial. La UI permite copiar una versión a la biblioteca local sin enviar; Ensayo/Chromium con bridge Rust 8/8 y chequeo Android ARM64 correctos. Pendiente actualización Android física. |
 | H · Interfaz | implementado | Fuente compartida regenerada para Desktop/Ensayo, integración PWA local del flujo variante/lector/tono. Pendientes las pruebas nativas sobre el flujo nuevo y accesibilidad física. |
 | I · Compatibilidad | implementado | Actualizaciones sintéticas central/local preservan historia, biblioteca, bases, borradores y conflictos; fallo y reintento no dejan migración parcial. Pendiente actualización Android instalada. |
-| J · Regresión y aceptación | en curso | Pruebas ejecutables en Rust, SQLite, workerd y PWA local. No extrapolar a segundo monitor, Android instalado, Safari instalado, Supabase Edge ni Turso reales. |
+| J · Regresión y aceptación | en curso | Base 195 → 204 escenarios (181 automatizados, 15 parciales, 5 manuales, 2 pendientes, 1 bloqueado). Evidencia: núcleo 22/22, almacén 43/43, libSQL separado 8/8, API 40/40, herramientas/contratos 22/22, Desktop WebView2 11/11, UI compartida 14/14, Ensayo con bridge Rust 8/8, PWA/API 4/4, PWA Chromium/WebKit 16/16 y paridad WASM 2/2; fmt, Clippy selectivo, trazabilidad y Android ARM64 correctos. No extrapolar a segundo monitor, Android instalado, Safari instalado, Supabase Edge ni Turso reales. |
+
+Siguiente validación: actualización de Android con fixture heredado, dos dispositivos físicos y Safari instalado; comprobar variantes y tonos por aparición durante una proyección en segundo monitor con el editor, la salida de escenario y la salida pública separados. S7.1 conserva su aceptación pendiente. No se inició S7.3 ni se ejecutaron push, despliegues o migraciones remotas.
 
 ## Checklist S7.1
 
