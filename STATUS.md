@@ -8,7 +8,7 @@
 | B · Autoridad editorial | pendiente | Baja de autores, gestión vigente de papelera y conservación de propuestas ratificadas. |
 | C · Variantes | pendiente | Visibilidad y resolución de incompatibilidades ratificadas. |
 | D · Copia y adopción | pendiente | Adopción explícita de acordes, ubicación y tonalidad ratificada. |
-| E · Tonalidades | pendiente | Escritura delegada ratificada; falta precisar granularidad del tono elegido por el cantante y resolución entre varias voces. |
+| E · Tonalidades | pendiente | Escritura delegada ratificada; tono por cantante y canción, ajustable por aparición de una semana a otra, sin cambiar preferencias ni historial automáticamente. |
 | F · Sincronización | pendiente | Conflicto y publicación offline ratificados; reutilizar sesiones, idempotencia y cuarentena S7.1. |
 | G · Retirada de Turso directo | en curso | [Inventario inicial](docs/specs/sync.md#inventario-inicial-de-retirada-del-transporte-directo) y recuperación local visible ratificada; falta implementación y verificación con datos sintéticos. |
 | H · Interfaz | pendiente | Depende de operaciones y permisos del contrato. |

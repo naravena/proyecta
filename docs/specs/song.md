@@ -1,6 +1,6 @@
 # SPEC-SONG — Cancionero, acordes y transposición
 
-Estado: decisiones S7.2 ratificadas salvo la granularidad y selección de tono en repertorio; implementación pendiente.
+Estado: decisiones S7.2 ratificadas; implementación pendiente.
 
 **Alcance:** Desktop, Ensayo y API.
 
@@ -28,7 +28,7 @@ Estado: decisiones S7.2 ratificadas salvo la granularidad y selección de tono e
 - **Visibilidad y copia (1A):** el autor y los integrantes activos con grupo común pueden consultar la variante; un integrante autorizado puede copiarla a su propia variante. Un administrador sin grupo común necesita permiso explícito del autor. No se concede acceso entre iglesias ni edición de una variante ajena.
 - **Estructura (2A):** se puede publicar la letra aunque una línea con acordes cambie o desaparezca. Conservar el arreglo anterior y marcar los acordes afectados para recolocación explícita: nunca desplazarlos automáticamente a otra línea.
 - **Adopción (4A):** incorpora como conjunto acordes, ubicación y tonalidad; no toca letra, estructura, tempo ni compás. El administrador revisa los cambios y confirma expresamente; la variante fuente y los arreglos fijados se conservan.
-- **Tono por cantante (6C):** el cantante, el director de su grupo y el administrador de la iglesia pueden guardar su preferencia; registrar quién hizo el cambio. El cantante elige el tono en el repertorio (7); queda por precisar si el tono es por aparición o global y quién decide si coinciden varias voces. No se altera el tono histórico ni se registra una interpretación.
+- **Tono por cantante y ocasión (6C, 7):** cada cantante tiene su tono por canción y puede elegir otro al cantarla, incluso de una semana a otra. El cantante, el director de su grupo y el administrador de la iglesia pueden guardar la preferencia; registrar quién hizo el cambio. El repertorio fija el tono por aparición, no un tono global para toda la lista; si intervienen varias voces, no deducir automáticamente el tono ni sobrescribir sus preferencias: conservar la selección explícita de la aparición que ya contempla REQ-REP-004. Elegir un tono para la ocasión no cambia la preferencia por sí solo ni registra una interpretación.
 - **Bajas y papelera (8A, 9B):** la canción de un antiguo integrante sigue en catálogo con autoría intacta y solo el administrador puede retirarla. Se mantiene la gestión ordinaria vigente de papelera, restauración y purga, respetando las protecciones de historial existentes.
 - **Propuestas anteriores (10A):** conservarlas consultables; una pendiente solo puede reutilizarse mediante acción explícita. No mantener su flujo anterior de aprobación ordinaria ni migrarlas automáticamente a variantes u originales.
 
