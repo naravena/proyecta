@@ -939,10 +939,14 @@ const desktopCases = smokeOnly ? [{
         await panel.getByText('Perfiles de salida').waitFor();
         assert.equal(await panel.locator('[data-capture="fps-mode"] option[value="auto"]').count(), 1);
         assert.equal(await panel.locator('[data-capture="fps-mode"] option[value="custom"]').count(), 1);
+        const panelState = await desktopInvoke(operator, 'display_panel');
+        assert.equal(panelState.captureWorkers, 0, 'Configuración no debe iniciar trabajadores de captura');
+        assert(!JSON.stringify(panelState).includes('data:image'), 'display_panel no debe incluir imágenes');
         await panel.locator('[data-mode="radar"]').click();
         await panel.locator('.screen-mode').filter({hasText:'Radar de cursor'}).waitFor();
         assert.equal(await panel.locator('img').count(), 0);
         assert.equal(await panel.locator('canvas').count(), 0);
+        assert.equal((await desktopInvoke(operator, 'display_panel')).captureWorkers, 0);
 
         const context = browser.contexts()[0];
         const opened = context.waitForEvent('page');
@@ -951,7 +955,9 @@ const desktopCases = smokeOnly ? [{
         await radar.locator('#floating-radar [data-monitor]').first().waitFor();
         assert.equal(await radar.locator('[data-mode="radar"]').getAttribute('aria-pressed'), 'true');
         assert.equal(await radar.locator('img').count(), 0);
+        assert.equal(await radar.locator('canvas').count(), 0);
         await assert.rejects(() => desktopInvoke(radar, 'get_snapshot'));
+        assert.equal((await desktopInvoke(operator, 'display_panel')).captureWorkers, 0);
         await radar.close();
         await panel.locator('[data-screen="close"]').click();
         assert.equal(await panel.count(), 0);
@@ -965,6 +971,7 @@ const desktopCases = smokeOnly ? [{
         await operator.locator('[data-action="display-manager"]').click();
         const panel = operator.locator('.screen-panel');
         await panel.locator('.screen-workspace-grid').waitFor();
+        assert.equal((await desktopInvoke(operator, 'display_panel')).captureWorkers, 0);
         await panel.locator('[data-mode="capture"]').click();
         await panel.locator('[data-capture="fps-mode"]').selectOption('custom');
         await panel.locator('[data-capture="custom-fps"]').fill('30');
@@ -977,10 +984,12 @@ const desktopCases = smokeOnly ? [{
         const telemetry = (await panel.locator('.screen-capture-telemetry').textContent()) || '';
         assert(telemetry.includes('30 FPS'), `Se esperaba telemetría con 30 FPS solicitados: ${telemetry}`);
         assert.equal(await panel.locator('.screen-tile img').count(), 0);
+        assert((await desktopInvoke(operator, 'display_panel')).captureWorkers >= 1);
 
         await panel.locator('[data-mode="radar"]').click();
         await panel.locator('.screen-mode').filter({hasText:'Radar de cursor'}).waitFor();
         assert.equal(await panel.locator('.screen-tile canvas').count(), 0);
+        assert.equal((await desktopInvoke(operator, 'display_panel')).captureWorkers, 0);
         await panel.locator('[data-screen="close"]').click();
       }),
   },

@@ -108,19 +108,23 @@ pub(super) fn topology(app: &AppHandle) -> Result<Vec<Display>, String> {
         })
         .collect();
     displays.sort_by_key(|display| (display.x, display.y, display.id.clone()));
+    deduplicate_topology(&mut displays);
+    Ok(displays)
+}
+
+fn deduplicate_topology(displays: &mut [Display]) {
     let mut counts = BTreeMap::new();
-    for display in &displays {
+    for display in displays.iter() {
         if let Some(id) = &display.id {
             *counts.entry(id.clone()).or_insert(0) += 1;
         }
     }
-    for display in &mut displays {
+    for display in displays.iter_mut() {
         if display.id.as_ref().is_some_and(|id| counts[id] > 1) {
             display.id = None;
             display.duplicated = true;
         }
     }
-    Ok(displays)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -358,6 +362,7 @@ pub(super) struct DisplayPanel {
     rescue_key: u8,
     hotkey_conflict: bool,
     projection_active: bool,
+    capture_workers: usize,
 }
 
 #[cfg(windows)]
@@ -382,9 +387,13 @@ fn unique<'a>(monitors: &'a [Display], id: &str) -> Option<&'a Display> {
 
 #[tauri::command]
 pub(super) fn display_panel(
+    window: WebviewWindow,
     app: AppHandle,
     store: State<'_, Displays>,
 ) -> Result<DisplayPanel, String> {
+    if !matches!(window.label(), "main" | "radar") {
+        return Err("Panel exclusivo del operador".into());
+    }
     let monitors = topology(&app)?;
     let preferences = store
         .preferences
@@ -404,6 +413,7 @@ pub(super) fn display_panel(
             || app
                 .get_webview_window("stage")
                 .is_some_and(|window| window.is_visible().unwrap_or(false)),
+        capture_workers: super::capture::active_worker_count(),
     })
 }
 
@@ -960,22 +970,13 @@ fn reconcile(app: &AppHandle, store: &Displays, monitors: &[Display]) {
         }
     }
     let operator = main_display(app, monitors);
-    // A PnP connector path is adequate for an explicit placement, but a
-    // different unit with the same model can occupy it after unplugging.
-    let disarmed: Vec<_> = preferences
-        .assignments
-        .iter()
-        .filter_map(|(id, assignment)| {
-            let previous = runtime.placed.get(&assignment.label())?;
-            (!previous.recoverable && unique(monitors, id).is_none()).then_some(assignment.slot)
-        })
-        .collect();
-    for slot in &disarmed {
-        if let Some(state) = runtime.active.get_mut(slot) {
-            state.enabled = false;
-        }
-    }
-    let desired = desired_outputs(&preferences, &runtime.active, monitors, operator);
+    let (disarmed, desired) = step_outputs_for_topology(
+        &preferences,
+        &mut runtime.active,
+        &runtime.placed,
+        monitors,
+        operator,
+    );
     let remove: Vec<_> = runtime
         .placed
         .iter()
@@ -1199,6 +1200,32 @@ pub(super) fn watch(app: AppHandle) {
     });
 }
 
+fn step_outputs_for_topology<'a>(
+    preferences: &Preferences,
+    active: &mut BTreeMap<Uuid, OutputState>,
+    placed: &BTreeMap<String, Display>,
+    monitors: &'a [Display],
+    operator: Option<&Display>,
+) -> (Vec<Uuid>, BTreeMap<String, (&'a Display, OutputState)>) {
+    // A PnP connector path is adequate for an explicit placement, but a
+    // different unit with the same model can occupy it after unplugging.
+    let disarmed: Vec<_> = preferences
+        .assignments
+        .iter()
+        .filter_map(|(id, assignment)| {
+            let previous = placed.get(&assignment.label())?;
+            (!previous.recoverable && unique(monitors, id).is_none()).then_some(assignment.slot)
+        })
+        .collect();
+    for slot in &disarmed {
+        if let Some(state) = active.get_mut(slot) {
+            state.enabled = false;
+        }
+    }
+    let desired = desired_outputs(preferences, active, monitors, operator);
+    (disarmed, desired)
+}
+
 pub(super) fn output_settings(app: &AppHandle, label: &str) -> (Option<Profile>, bool) {
     let Some(store) = app.try_state::<Displays>() else {
         return (None, false);
@@ -1216,9 +1243,7 @@ pub(super) fn output_settings(app: &AppHandle, label: &str) -> (Option<Profile>,
     let mut profile = prefs.profiles.get(&assignment.profile).cloned();
     if assignment.role == Role::Public {
         if let Some(profile) = &mut profile {
-            profile.fields.retain(|field| {
-                ["current", "next", "reference", "alert", "clock"].contains(&field.as_str())
-            });
+            sanitize_public_profile(profile);
         }
     }
     let black = store
@@ -1228,6 +1253,12 @@ pub(super) fn output_settings(app: &AppHandle, label: &str) -> (Option<Profile>,
         .and_then(|state| state.active.get(&assignment.slot).copied())
         .is_none_or(|state| state.black || !state.enabled);
     (profile, black)
+}
+
+fn sanitize_public_profile(profile: &mut Profile) {
+    profile.fields.retain(|field| {
+        ["current", "next", "reference", "alert", "clock"].contains(&field.as_str())
+    });
 }
 
 #[tauri::command]
@@ -1449,5 +1480,170 @@ mod tests {
         assert_ne!(prefs.profiles["director"].background, "#221148");
         assert!(manager.runtime.lock().unwrap().active.is_empty());
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn simulated_topology_transitions_preserve_identity_and_never_promote_stage_to_public() {
+        let mut prefs = Preferences::default();
+        let pub_slot = Uuid::new_v4();
+        let pnp_slot = Uuid::new_v4();
+        let stage_slot = Uuid::new_v4();
+        let closed_slot = Uuid::new_v4();
+        prefs.assignments.insert(
+            "edid:pub-1".into(),
+            Assignment {
+                slot: pub_slot,
+                name: "Proyector".into(),
+                role: Role::Public,
+                profile: "director".into(),
+                auto_open: true,
+            },
+        );
+        prefs.assignments.insert(
+            "pnp:conn-2".into(),
+            Assignment {
+                slot: pnp_slot,
+                name: "Secundario sin serie".into(),
+                role: Role::Public,
+                profile: "public".into(),
+                auto_open: true,
+            },
+        );
+        prefs.assignments.insert(
+            "edid:stage-1".into(),
+            Assignment {
+                slot: stage_slot,
+                name: "Escenario".into(),
+                role: Role::Stage,
+                profile: "director".into(),
+                auto_open: true,
+            },
+        );
+        prefs.assignments.insert(
+            "edid:closed-1".into(),
+            Assignment {
+                slot: closed_slot,
+                name: "Cerrada".into(),
+                role: Role::Public,
+                profile: "public".into(),
+                auto_open: false,
+            },
+        );
+
+        let mut d_op = display(0);
+        d_op.id = Some("edid:op".into());
+        let mut d_pub = display(1);
+        d_pub.id = Some("edid:pub-1".into());
+        let mut d_pnp = display(2);
+        d_pnp.id = Some("pnp:conn-2".into());
+        d_pnp.recoverable = false;
+        let mut d_stage = display(3);
+        d_stage.id = Some("edid:stage-1".into());
+        let mut d_closed = display(4);
+        d_closed.id = Some("edid:closed-1".into());
+
+        let mut active = BTreeMap::from([
+            (
+                pub_slot,
+                OutputState {
+                    enabled: true,
+                    hidden: false,
+                    black: true,
+                },
+            ),
+            (
+                pnp_slot,
+                OutputState {
+                    enabled: true,
+                    hidden: false,
+                    black: false,
+                },
+            ),
+            (
+                stage_slot,
+                OutputState {
+                    enabled: true,
+                    hidden: false,
+                    black: false,
+                },
+            ),
+            (
+                closed_slot,
+                OutputState {
+                    enabled: false,
+                    hidden: false,
+                    black: false,
+                },
+            ),
+        ]);
+        let placed = BTreeMap::from([
+            (format!("projector-{pub_slot}"), d_pub.clone()),
+            (format!("projector-{pnp_slot}"), d_pnp.clone()),
+            (format!("stage-{stage_slot}"), d_stage.clone()),
+        ]);
+
+        // 1) HDMI unplug of both public screens + stage stays active on its own screen.
+        let mut monitors_unplugged = vec![d_op.clone(), d_stage.clone(), d_closed.clone()];
+        let (disarmed, desired) = step_outputs_for_topology(
+            &prefs,
+            &mut active,
+            &placed,
+            &monitors_unplugged,
+            Some(&d_op),
+        );
+        assert_eq!(disarmed, vec![pnp_slot]);
+        assert!(!desired.contains_key(&format!("projector-{pub_slot}")));
+        assert!(!desired.contains_key(&format!("projector-{pnp_slot}")));
+        assert!(!desired.contains_key(&format!("projector-{closed_slot}")));
+        assert!(desired.contains_key(&format!("stage-{stage_slot}")));
+        assert!(!active[&pnp_slot].enabled);
+        assert!(active[&pub_slot].enabled);
+
+        // 2) Windows suspend/resume: empty topology clears outputs without moving or disarming recoverable screens.
+        let (_, while_suspended) =
+            step_outputs_for_topology(&prefs, &mut active, &placed, &[], None);
+        assert!(while_suspended.is_empty());
+
+        // 3) Replug reordered with mixed DPI (1.75) and negative coords: only enabled recoverable outputs reappear.
+        d_pub.scale = 1.75;
+        d_pub.x = -3840;
+        let mut resumed = vec![d_stage.clone(), d_pub.clone(), d_pnp.clone(), d_op.clone()];
+        deduplicate_topology(&mut resumed);
+        let (_, desired_resumed) =
+            step_outputs_for_topology(&prefs, &mut active, &placed, &resumed, Some(&d_op));
+        assert_eq!(
+            desired_resumed.get(&format!("projector-{pub_slot}")),
+            Some(&(&d_pub, OutputState { enabled: true, hidden: false, black: true }))
+        );
+        assert!(!desired_resumed.contains_key(&format!("projector-{pnp_slot}")));
+
+        // 4) Identical / duplicated monitors with same EDID: deduplicate_topology strips both IDs, suppressing output.
+        let mut dup = vec![d_op.clone(), d_pub.clone(), d_pub.clone()];
+        deduplicate_topology(&mut dup);
+        assert!(dup[1].id.is_none() && dup[1].duplicated);
+        assert!(dup[2].id.is_none() && dup[2].duplicated);
+        let (_, desired_dup) =
+            step_outputs_for_topology(&prefs, &mut active, &placed, &dup, Some(&d_op));
+        assert!(!desired_dup.contains_key(&format!("projector-{pub_slot}")));
+
+        // 5) Primary display change puts operator onto d_pub: output is suppressed, never moved elsewhere.
+        let (_, desired_op_moved) =
+            step_outputs_for_topology(&prefs, &mut active, &placed, &resumed, Some(&d_pub));
+        assert!(!desired_op_moved.contains_key(&format!("projector-{pub_slot}")));
+
+        // 6) Public profile sanitization strips chords, notes, and song even when assigned "director".
+        let mut public_profile = prefs.profiles["director"].clone();
+        sanitize_public_profile(&mut public_profile);
+        assert!(!public_profile.fields.iter().any(|f| f == "chords" || f == "notes" || f == "song"));
+
+        // 7) Auto-arming public outputs never touches Stage or closed/unrecoverable monitors.
+        let mut arm_state = BTreeMap::new();
+        monitors_unplugged.push(d_pub.clone());
+        monitors_unplugged.push(d_pnp.clone());
+        arm_public_outputs(&prefs, &mut arm_state, &monitors_unplugged, Some(&d_op));
+        assert_eq!(
+            arm_state.keys().copied().collect::<Vec<_>>(),
+            vec![pub_slot]
+        );
     }
 }

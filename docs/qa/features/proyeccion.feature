@@ -80,6 +80,7 @@ Característica: Proyección
   Escenario: Resolver topologías extensibles y recuperar solo identidades únicas
     # Entorno: Rust Windows; topologías sintéticas de uno, cuatro y 48 monitores, sin ventanas reales
     # Prueba: apps/desktop/src-tauri/src/displays.rs :: topology_plans_many_outputs_and_recovers_only_unique_targets
+    # Prueba: apps/desktop/src-tauri/src/displays.rs :: simulated_topology_transitions_preserve_identity_and_never_promote_stage_to_public
     Dadas coordenadas negativas, DPI distintos y salidas públicas y de escenario
     Cuando cambia el orden de enumeración y una pantalla desaparece y vuelve con identidad ambigua o única
     Entonces solo se reponen coincidencias únicas, sin armar salidas nuevas ni perder la ocultación o el negro individual

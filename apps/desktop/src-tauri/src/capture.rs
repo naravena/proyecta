@@ -149,6 +149,7 @@ fn encode_packet(
 
 #[tauri::command]
 pub(super) async fn capture_display(
+    window: tauri::WebviewWindow,
     app: AppHandle,
     x: i32,
     y: i32,
@@ -157,6 +158,9 @@ pub(super) async fn capture_display(
     fps: Option<u32>,
     last_seq: Option<u64>,
 ) -> Result<Response, String> {
+    if !matches!(window.label(), "main" | "radar") {
+        return Err("Captura exclusiva del operador".into());
+    }
     let config = CaptureConfig::normalized(resolution, quality, fps);
     tauri::async_runtime::spawn_blocking(move || {
         capture_frame_sync(&app, x, y, config, last_seq.unwrap_or(0)).map(Response::new)
@@ -165,8 +169,7 @@ pub(super) async fn capture_display(
     .map_err(|error| error.to_string())?
 }
 
-#[tauri::command]
-pub(super) fn capture_stop(x: Option<i32>, y: Option<i32>) {
+fn stop_workers(x: Option<i32>, y: Option<i32>) {
     let handles: Vec<Arc<WorkerHandle>> = {
         let Ok(mut map) = registry().lock() else {
             return;
@@ -184,8 +187,20 @@ pub(super) fn capture_stop(x: Option<i32>, y: Option<i32>) {
     }
 }
 
+#[tauri::command]
+pub(super) fn capture_stop(window: tauri::WebviewWindow, x: Option<i32>, y: Option<i32>) {
+    if !matches!(window.label(), "main" | "radar") {
+        return;
+    }
+    stop_workers(x, y);
+}
+
 pub(super) fn shutdown() {
-    capture_stop(None, None);
+    stop_workers(None, None);
+}
+
+pub(super) fn active_worker_count() -> usize {
+    registry().lock().map_or(0, |map| map.len())
 }
 
 #[cfg(not(windows))]
@@ -329,9 +344,7 @@ fn capture_frame_sync(
     }
 
     if let Some(ref error) = state.last_error {
-        if state.seq == 0 {
-            return Err(error.clone());
-        }
+        return Err(error.clone());
     }
     if state.seq > last_seq && !state.packet.is_empty() {
         return Ok(state.packet.clone());
@@ -1158,7 +1171,17 @@ mod windows_backend {
                         } else {
                             gdi = None;
                         }
+                    } else {
+                        gdi = None;
                     }
+                }
+                if dxgi.is_none() && gdi.is_none() {
+                    if let Ok(mut state) = shared.state.lock() {
+                        state.last_error = Some(UNAVAILABLE.into());
+                        state.stop = true;
+                        shared.frame_cv.notify_all();
+                    }
+                    break;
                 }
             }
 
@@ -1265,6 +1288,45 @@ mod windows_backend {
                 }
             }
         }
+
+        #[test]
+        fn jpeg_encodes_scaled_synthetic_patterns_without_persisting_files() {
+            use windows::Win32::Graphics::Imaging::WICDecodeMetadataCacheOnLoad;
+            let _com = ComScope::init();
+            let encoder = WicEncoder::new().unwrap();
+            for (src_w, src_h, limit) in [(3840, 2160, 320), (1920, 1080, 161)] {
+                let (w, h) = reduced_size(src_w, src_h, limit);
+                let pitch = (w as usize) * 4 + 8;
+                let mut bgra = vec![0u8; pitch * (h as usize)];
+                for y in 0..h as usize {
+                    for x in 0..w as usize {
+                        let color = if x < w as usize / 2 {
+                            [255, 0, 0, 255]
+                        } else {
+                            [0, 255, 0, 255]
+                        };
+                        bgra[y * pitch + x * 4..y * pitch + x * 4 + 4].copy_from_slice(&color);
+                    }
+                }
+                let mut jpeg = Vec::new();
+                encoder
+                    .encode_bgra_jpeg(w, h, pitch as u32, &bgra, 85, &mut jpeg)
+                    .unwrap();
+                assert!(jpeg.starts_with(&[0xFF, 0xD8]));
+                unsafe {
+                    let stream = encoder.factory.CreateStream().unwrap();
+                    stream.InitializeFromMemory(&jpeg).unwrap();
+                    let decoder = encoder
+                        .factory
+                        .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)
+                        .unwrap();
+                    let frame = decoder.GetFrame(0).unwrap();
+                    let (mut out_w, mut out_h) = (0, 0);
+                    frame.GetSize(&mut out_w, &mut out_h).unwrap();
+                    assert_eq!((out_w, out_h), (w, h));
+                }
+            }
+        }
     }
 }
 
@@ -1305,7 +1367,44 @@ mod tests {
         assert_eq!(u32::from_le_bytes(pkt[20..24].try_into().unwrap()), 360);
         assert_eq!(&pkt[36..], &[0xFF, 0xD8]);
 
-        capture_stop(None, None);
+        // Verify stop_workers cancels an active synthetic worker, joins it, and clears the registry.
+        let shared = Arc::new(WorkerShared {
+            state: Mutex::new(WorkerState {
+                target: MonitorTarget {
+                    x: 100,
+                    y: 200,
+                    width: 640,
+                    height: 480,
+                    refresh_hz: Some(60),
+                },
+                device_name: String::new(),
+                config: CaptureConfig::normalized(320, Some(78), Some(30)),
+                seq: 0,
+                packet: Vec::new(),
+                last_poll_at: Instant::now(),
+                stop: false,
+                last_error: None,
+            }),
+            frame_cv: Condvar::new(),
+            wake_cv: Condvar::new(),
+        });
+        let worker_shared = Arc::clone(&shared);
+        let thread = thread::spawn(move || loop {
+            let guard = worker_shared.state.lock().unwrap();
+            if guard.stop {
+                break;
+            }
+            let _ = worker_shared
+                .wake_cv
+                .wait_timeout(guard, Duration::from_millis(50));
+        });
+        let handle = Arc::new(WorkerHandle {
+            shared: Arc::clone(&shared),
+            join: Mutex::new(Some(thread)),
+        });
+        registry().lock().unwrap().insert((100, 200), handle);
+        stop_workers(Some(100), Some(200));
+        assert!(shared.state.lock().unwrap().stop);
         assert!(registry().lock().unwrap().is_empty());
     }
 }

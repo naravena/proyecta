@@ -38,6 +38,7 @@ Característica: Monitorización local de pantallas
   Escenario: Codificar BGRA como JPEG sin mezclar canales ni filas
     # Entorno: Windows local; WIC real y píxeles sintéticos, sin capturar el escritorio
     # Prueba: apps/desktop/src-tauri/src/capture.rs :: jpeg_preserves_bgra_colors_and_padded_rows
+    # Prueba: apps/desktop/src-tauri/src/capture.rs :: jpeg_encodes_scaled_synthetic_patterns_without_persisting_files
     Dada una imagen BGRA de ancho impar con cuatro bloques de color y relleno entre filas
     Cuando se codifica como JPEG y se decodifica con WIC
     Entonces conserva las dimensiones y los colores interiores con tolerancia a la compresión

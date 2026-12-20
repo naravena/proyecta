@@ -1,4 +1,4 @@
-const invoke = window.__TAURI__?.core.invoke;
+const invoke = (...args) => window.__TAURI__?.core.invoke(...args);
 const roles = { operator: "Operador", public: "Público", stage: "Escenario" };
 const presets = { operator: "public", public: "public", stage: "director" };
 const fields = {

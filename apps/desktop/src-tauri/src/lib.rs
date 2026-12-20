@@ -400,6 +400,9 @@ fn get_snapshot(
     window: tauri::WebviewWindow,
     store: State<'_, AppStore>,
 ) -> Result<AppSnapshot, String> {
+    if window.label() == "radar" {
+        return Err("El radar no accede al estado de producción".into());
+    }
     if window.label() == "main" {
         return merged_snapshot(&store);
     }
