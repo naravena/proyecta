@@ -37,3 +37,7 @@ S7.1-H usa una autoridad y sesión de soporte separadas del portal técnico. `00
 ## Acciones F4.2/F4.3
 
 `proposal.decide` exige decisión approve/reject/return y autoApprove explícito. `song.trash/restore/purge` exigen versión y permisos reforzados; purga no reutiliza UUID ni elimina referencias históricas. `setlist.write/publish` acotan entradas a 50, publicaciones excluyen propuestas y fijan música/orden/repeticiones/tonos/fecha/evento. `event.write` acota participantes a 30 miembros de banda. `performance.confirm` usa UUID por interpretación, no por canción/evento; `performance.void` conserva registro original y requiere autor o director/admin. Publicación/confirmación se envían como operación única; conjunto de entradas/participantes del lote máximo 100. Todas pasan por la misma transacción/registro/feed.
+
+## Respaldo portátil v1 (`S7.5-B`)
+
+[`schemas/backup-manifest-v1.json`](schemas/backup-manifest-v1.json) define el manifiesto del contenedor `.proyectabackup` v1 (ZIP Deflate + CRC32 + SHA-256 + cifrado opcional Argon2id + XChaCha20Poly1305), común para Desktop Windows, Ensayo Android y Ensayo PWA. Excluye credenciales, sesiones, caché compartida de iglesia e historial compartido (`REQ-DATA-004`).

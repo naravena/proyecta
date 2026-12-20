@@ -7,7 +7,7 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado**, **verific
 | Bloque | Estado | Evidencia por entorno y siguiente acción |
 | --- | --- | --- |
 | S7.5-A · Inventario y modelo de respaldo | implementado | Inventario real por plataforma (Desktop Windows, Ensayo Android, Ensayo PWA), propiedad, lista permitida (*allowlist*), exclusiones estrictas y mapa de dependencias documentados en [`docs/specs/data.md`](docs/specs/data.md#inventario-s75-a--modelo-de-respaldo). Decisiones funcionales opcionales presentadas al usuario antes de fijar S7.5-B. |
-| S7.5-B · Formato de copia versionado | pendiente | Esperando ratificación de decisiones funcionales del usuario. |
+| S7.5-B · Formato de copia versionado | implementado | Formato `.proyectabackup` v1 (ZIP Deflate+CRC32, `manifest.json`, `payload.json`/`payload.enc` con Argon2id+XChaCha20Poly1305, media con SHA-256) especificado en [`backup-manifest-v1.json`](contracts/schemas/backup-manifest-v1.json) e implementado en [`backup.rs`](crates/core-engine/src/backup.rs) (`QA-PST-024`, `QA-PST-025`); verificado `lumenstage-core` 27/27 y `wasm32-unknown-unknown`. |
 | S7.5-C · Creación de copias | pendiente | — |
 | S7.5-D · Restauración selectiva | pendiente | — |
 | S7.5-E · Recuperación de bases dañadas | pendiente | — |

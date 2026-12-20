@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (212):** automatizada: 183, parcial: 21, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (214):** automatizada: 185, parcial: 21, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 83 requisitos, 210 escenarios vinculados, 2 sin requisito y 13 requisitos sin escenario.
+**SDD:** 12 especificaciones, 83 requisitos, 212 escenarios vinculados, 2 sin requisito y 11 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -150,6 +150,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-PST-021 | [Reabrir un servicio con dos apariciones tras reiniciar Desktop](features/persistencia.feature) | P0 | sistema | [`Crear canción, añadirla dos veces al servicio, persistir y reabrir tras reinicio real`](../../apps/desktop/tests/e2e.mjs) | automatizada | Windows interactivo; Tauri y WebView2 reales por CDP, local o CI con integridad Medium | [REQ-REP-001](../specs/rep.md) |
 | QA-PST-022 | [Tema persistente y diseño adaptable](features/persistencia.feature) | P2 | integración | [`Servidor estático, tema persistente y diseño responsive (200% texto / 48px)`](../../apps/ensayo/tests/smoke.mjs) | automatizada | UI Ensayo en Chromium; IPC Tauri simulado, bridge Rust/SQLite real; no dispositivo Android | [REQ-UI-001](../specs/ui.md) |
 | QA-PST-023 | [Actualización de cancionero no altera revisiones previas ni cruza iglesias](features/persistencia.feature) | P0 | integración | [`collaborative songbook upgrade preserves legacy revisions and isolates immutable arrangements`](../../tools/turso/test/ecosystem.test.mjs) | automatizada | herramientas de migración, libSQL local y datos sintéticos | [REQ-DATA-002](../specs/data.md) |
+| QA-PST-024 | [Formato de copia versionado valida integridad SHA-256 y cifrado opcional portátil](features/persistencia.feature) | P0 | componente | [`backup_archive_roundtrip_verifies_sha256_and_optional_encryption`](../../crates/core-engine/src/backup.rs) | automatizada | Rust puro; formato compartido por Windows, Android y WASM | [REQ-DATA-004](../specs/data.md) |
+| QA-PST-025 | [Formato de copia rechaza archivos corruptos, truncados, versiones incompatibles, rutas inválidas y tamaños excesivos](features/persistencia.feature) | P0 | componente | [`backup_archive_rejects_corrupt_truncated_incompatible_traversal_and_oversized`](../../crates/core-engine/src/backup.rs)<br>[`backup_archive_rejects_embedded_secrets_and_tampered_media`](../../crates/core-engine/src/backup.rs) | automatizada | Rust puro; formato compartido por Windows, Android y WASM | [REQ-DATA-005](../specs/data.md) |
 | QA-PRO-001 | [Separar letra en diapositivas](features/proyeccion.feature) | P0 | componente | [`blank_paragraphs_split_lyrics_and_ignore_empty_edges`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LIVE-002](../specs/live.md) |
 | QA-PRO-002 | [Repetir una canción en el servicio](features/proyeccion.feature) | P0 | componente | [`same_song_can_be_added_twice_as_distinct_service_entries`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LIVE-002](../specs/live.md) |
 | QA-PRO-003 | [Cambiar la vista previa sin alterar el directo](features/proyeccion.feature) | P0 | componente | [`preview_does_not_change_live_until_go_live`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LIVE-001](../specs/live.md) |
@@ -237,8 +239,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-DATA-001](../specs/data.md) | [QA-PST-001](features/persistencia.feature), [QA-PST-003](features/persistencia.feature), [QA-PST-004](features/persistencia.feature), [QA-PST-005](features/persistencia.feature), [QA-PST-006](features/persistencia.feature) |
 | [REQ-DATA-002](../specs/data.md) | [QA-PST-007](features/persistencia.feature), [QA-PST-008](features/persistencia.feature), [QA-PST-009](features/persistencia.feature), [QA-PST-010](features/persistencia.feature), [QA-PST-011](features/persistencia.feature), [QA-PST-012](features/persistencia.feature), [QA-PST-013](features/persistencia.feature), [QA-PST-014](features/persistencia.feature), [QA-PST-015](features/persistencia.feature), [QA-PST-016](features/persistencia.feature), [QA-PST-017](features/persistencia.feature), [QA-PST-018](features/persistencia.feature), [QA-PST-019](features/persistencia.feature), [QA-PST-020](features/persistencia.feature), [QA-PST-023](features/persistencia.feature), [QA-OFF-007](features/offline.feature) |
 | [REQ-DATA-003](../specs/data.md) | [QA-IMP-001](features/importacion.feature), [QA-IMP-002](features/importacion.feature), [QA-IMP-004](features/importacion.feature), [QA-IMP-006](features/importacion.feature), [QA-IMP-007](features/importacion.feature), [QA-IMP-008](features/importacion.feature), [QA-IMP-009](features/importacion.feature) |
-| [REQ-DATA-004](../specs/data.md) | Sin escenario |
-| [REQ-DATA-005](../specs/data.md) | Sin escenario |
+| [REQ-DATA-004](../specs/data.md) | [QA-PST-024](features/persistencia.feature) |
+| [REQ-DATA-005](../specs/data.md) | [QA-PST-025](features/persistencia.feature) |
 | [REQ-DATA-006](../specs/data.md) | Sin escenario |
 | [REQ-DATA-007](../specs/data.md) | Sin escenario |
 | [REQ-DISPLAY-001](../specs/display.md) | [QA-PRO-008](features/proyeccion.feature), [QA-PRO-010](features/proyeccion.feature), [QA-PRO-011](features/proyeccion.feature), [QA-PRO-012](features/proyeccion.feature), [QA-PRO-014](features/proyeccion.feature), [QA-PRO-015](features/proyeccion.feature) |
@@ -314,7 +316,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LIVE-004, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LIVE-004, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

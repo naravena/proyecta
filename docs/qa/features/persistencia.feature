@@ -184,3 +184,21 @@ Característica: Persistencia
     Dada una base anterior con una canción sin autoría verificada
     Cuando se interrumpe la actualización, se reintenta y se prueban referencias musicales inválidas
     Entonces se preserva la revisión anterior sin inventar autoría y se rechazan cambios a revisiones inmutables y referencias a otra iglesia
+
+  @QA-PST-024 @P0 @componente @automatizada
+  Escenario: Formato de copia versionado valida integridad SHA-256 y cifrado opcional portátil
+    # Entorno: Rust puro; formato compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/backup.rs :: backup_archive_roundtrip_verifies_sha256_and_optional_encryption
+    Dado un respaldo local con canciones, repertorios, variantes personales, servicio y preferencias portables
+    Cuando se empaqueta en formato versionado sin contraseña y con contraseña opcional
+    Entonces el manifiesto conserva versión, inventario y huellas SHA-256, descifra con la clave correcta y rechaza claves erróneas
+
+  @QA-PST-025 @P0 @componente @automatizada
+  Escenario: Formato de copia rechaza archivos corruptos, truncados, versiones incompatibles, rutas inválidas y tamaños excesivos
+    # Entorno: Rust puro; formato compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/backup.rs :: backup_archive_rejects_corrupt_truncated_incompatible_traversal_and_oversized
+    # Prueba: crates/core-engine/src/backup.rs :: backup_archive_rejects_embedded_secrets_and_tampered_media
+    Dada una colección de archivos de copia alterados o maliciosos
+    Cuando se validan previo a cualquier restauración
+    Entonces se rechazan bytes corruptos o truncados, versiones incompatibles, rutas traversal y bombas de compresión sin aplicar cambios
+

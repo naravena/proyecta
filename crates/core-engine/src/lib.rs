@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod bible;
 pub mod catalog;
 pub mod direction;
@@ -101,7 +102,7 @@ pub struct BibleVerse {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceEntry {

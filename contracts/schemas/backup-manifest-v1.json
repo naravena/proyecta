@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://proyecta.local/contracts/schemas/backup-manifest-v1.json",
+  "title": "Proyecta BackupManifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "backupId",
+    "appVersion",
+    "createdAtMs",
+    "createdAtIso",
+    "sourcePlatform",
+    "kind",
+    "encrypted",
+    "payloadSha256",
+    "contents",
+    "media",
+    "includesPreferences"
+  ],
+  "properties": {
+    "format": { "const": "proyecta-backup" },
+    "formatVersion": { "type": "integer", "const": 1 },
+    "backupId": { "type": "string", "format": "uuid" },
+    "appVersion": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "createdAtMs": { "type": "integer", "minimum": 0 },
+    "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "sourcePlatform": {
+      "type": "string",
+      "enum": ["desktop-windows", "ensayo-android", "ensayo-pwa"]
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["manual", "auto-daily", "pre-migration"]
+    },
+    "encrypted": { "type": "boolean" },
+    "encryption": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["algorithm", "version"],
+      "properties": {
+        "algorithm": { "const": "argon2id-xchacha20poly1305" },
+        "version": { "type": "integer", "const": 1 }
+      }
+    },
+    "payloadSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "payloadUncompressedBytes": {
+      "type": "integer",
+      "minimum": 2
+    },
+    "contents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "songs",
+        "setlists",
+        "personalVariants",
+        "detachedVariants",
+        "singerKeys",
+        "hasService",
+        "mediaEmbedded",
+        "mediaReferencedOnly",
+        "preferencesIncluded",
+        "displayProfiles"
+      ],
+      "properties": {
+        "songs": { "type": "integer", "minimum": 0 },
+        "setlists": { "type": "integer", "minimum": 0 },
+        "personalVariants": { "type": "integer", "minimum": 0 },
+        "detachedVariants": { "type": "integer", "minimum": 0 },
+        "singerKeys": { "type": "integer", "minimum": 0 },
+        "hasService": { "type": "boolean" },
+        "mediaEmbedded": { "type": "integer", "minimum": 0 },
+        "mediaReferencedOnly": { "type": "integer", "minimum": 0 },
+        "preferencesIncluded": { "type": "boolean" },
+        "displayProfiles": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "sha256", "name", "relativePath", "mime", "sizeBytes", "embedded"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "relativePath": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "mime": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "sizeBytes": { "type": "integer", "minimum": 0 },
+          "embedded": { "type": "boolean" },
+          "archivePath": { "type": ["string", "null"], "maxLength": 512 }
+        }
+      }
+    },
+    "includesPreferences": { "type": "boolean" },
+    "platformWarnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

@@ -13,7 +13,7 @@ pub struct RehearsalLibrary {
     pub setlists: Vec<Setlist>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Setlist {
     pub id: EntityId,
@@ -22,7 +22,7 @@ pub struct Setlist {
     pub entries: Vec<SetlistEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetlistEntry {
     pub id: EntityId,

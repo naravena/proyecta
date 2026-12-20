@@ -8,7 +8,7 @@ license.workspace = true
 proyecta-turso-sync = { path = "../turso-sync" }
 serde.workspace = true
 uuid.workspace = true
-lumenstage-core.workspace = true
+lumenstage-core = { workspace = true, features = ["archive"] }
 serde_json.workspace = true
 rusqlite = { version = "0.37", features = ["bundled"] }
 
