@@ -27,7 +27,8 @@
         "setlist.publish",
         "event.write",
         "performance.confirm",
-        "performance.void"
+        "performance.void",
+        "catalog.projector"
       ]
     },
     "document": {
@@ -196,25 +197,6 @@
                   "type": "boolean"
                 }
               }
-            }
-          },
-          "required": [
-            "action",
-            "document"
-          ]
-        },
-        {
-          "properties": {
-            "action": {
-              "enum": [
-                "song.trash"
-              ]
-            },
-            "document": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [],
-              "properties": {}
             }
           },
           "required": [
@@ -566,6 +548,45 @@
             "action",
             "document"
           ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "catalog.projector"
+              ]
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "enabled"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "song.trash"
+              ]
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "confirmed": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
         }
       ]
     }

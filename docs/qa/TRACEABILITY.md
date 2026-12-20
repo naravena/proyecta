@@ -7,7 +7,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
 **Escenarios funcionales (200):** automatizada: 177, parcial: 13, manual: 5, pendiente: 4, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 79 requisitos, 198 escenarios vinculados, 2 sin requisito y 25 requisitos sin escenario.
+**SDD:** 12 especificaciones, 79 requisitos, 198 escenarios vinculados, 2 sin requisito y 24 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -190,7 +190,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-SIN-014 | [Lote atómico y replay autorizado antes de responder](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd sync: transactional batches, concurrent replay, lost responses and authorization before replay`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-SYNC-002](../specs/sync.md) |
 | QA-SIN-015 | [Cursor de sincronización ligado al alcance](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd sync: consistent snapshot, cursor scope isolation, tampering and newly granted visibility`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-SYNC-003](../specs/sync.md) |
 | QA-SIN-016 | [Snapshot paginado sin mezclar versiones](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd sync: page watermark rejects mixed snapshots, no proposal data crosses bands`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-SYNC-003](../specs/sync.md) |
-| QA-SIN-017 | [Miembro sincroniza creación y edición con control de versión](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd songbook: a church member can synchronise a new song and later edits`](../../apps/api/tests/runtime.test.mjs) | automatizada | workerd y libSQL locales, Hrana simulado | [REQ-SYNC-004](../specs/sync.md) |
+| QA-SIN-017 | [Autoridad editorial, control de versión y retirada por autoría](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd songbook: only authorized editors can publish and projector music changes are denied`](../../apps/api/tests/runtime.test.mjs) | automatizada | workerd y libSQL locales, Hrana simulado | [REQ-SONG-004](../specs/song.md), [REQ-SONG-010](../specs/song.md), [REQ-SYNC-004](../specs/sync.md) |
 | QA-SIN-018 | [Sincronización aislada, revocable y atómica](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd song sync: isolates churches, rejects revoked membership and rolls back audit failure`](../../apps/api/tests/runtime.test.mjs) | automatizada | workerd y libSQL locales, Hrana simulado | [REQ-SYNC-002](../specs/sync.md) |
 | QA-SIN-019 | [Ediciones nativas se encolan explícitamente con su revisión de origen](features/sincronizacion.feature) | P0 | integración | [`shared_song_edits_are_scoped_durable_and_only_queued_explicitly`](../../crates/songbook-store/src/api.rs) | automatizada | Rust y SQLite local en memoria | [REQ-SYNC-004](../specs/sync.md) |
 | QA-SIN-020 | [Cancionero local conserva procedencia y no duplica altas](features/sincronizacion.feature) | P0 | integración | [`local_songbook_sync_tracks_acknowledged_versions_without_duplicate_creates`](../../crates/songbook-store/src/api.rs)<br>[`identical_local_and_shared_song_is_not_a_conflict_or_upload`](../../crates/songbook-store/src/api.rs) | automatizada | Rust y SQLite local en memoria | [REQ-SYNC-004](../specs/sync.md) |
@@ -278,13 +278,13 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-SONG-001](../specs/song.md) | [QA-CAN-001](features/cancionero.feature), [QA-CAN-002](features/cancionero.feature), [QA-CAN-003](features/cancionero.feature), [QA-CAN-009](features/cancionero.feature), [QA-CAN-010](features/cancionero.feature), [QA-OFF-010](features/offline.feature) |
 | [REQ-SONG-002](../specs/song.md) | [QA-CAN-007](features/cancionero.feature), [QA-CAN-008](features/cancionero.feature) |
 | [REQ-SONG-003](../specs/song.md) | [QA-CAN-004](features/cancionero.feature), [QA-CAN-005](features/cancionero.feature), [QA-CAN-006](features/cancionero.feature), [QA-CAN-011](features/cancionero.feature) |
-| [REQ-SONG-004](../specs/song.md) | [QA-CAN-015](features/cancionero.feature) |
+| [REQ-SONG-004](../specs/song.md) | [QA-CAN-015](features/cancionero.feature), [QA-SIN-017](features/sincronizacion.feature) |
 | [REQ-SONG-005](../specs/song.md) | Sin escenario |
 | [REQ-SONG-006](../specs/song.md) | [QA-CAN-013](features/cancionero.feature) |
 | [REQ-SONG-007](../specs/song.md) | [QA-CAN-011](features/cancionero.feature) |
 | [REQ-SONG-008](../specs/song.md) | [QA-CAN-012](features/cancionero.feature), [QA-CAN-014](features/cancionero.feature) |
 | [REQ-SONG-009](../specs/song.md) | Sin escenario |
-| [REQ-SONG-010](../specs/song.md) | Sin escenario |
+| [REQ-SONG-010](../specs/song.md) | [QA-SIN-017](features/sincronizacion.feature) |
 | [REQ-SYNC-001](../specs/sync.md) | [QA-OFF-001](features/offline.feature), [QA-OFF-002](features/offline.feature), [QA-OFF-003](features/offline.feature), [QA-OFF-004](features/offline.feature), [QA-OFF-005](features/offline.feature), [QA-SIN-002](features/sincronizacion.feature), [QA-SIN-003](features/sincronizacion.feature), [QA-SIN-006](features/sincronizacion.feature), [QA-SIN-007](features/sincronizacion.feature), [QA-SIN-008](features/sincronizacion.feature), [QA-SIN-009](features/sincronizacion.feature), [QA-SIN-011](features/sincronizacion.feature), [QA-SIN-012](features/sincronizacion.feature), [QA-SIN-022](features/sincronizacion.feature), [QA-SIN-029](features/sincronizacion.feature) |
 | [REQ-SYNC-002](../specs/sync.md) | [QA-SIN-001](features/sincronizacion.feature), [QA-SIN-005](features/sincronizacion.feature), [QA-SIN-010](features/sincronizacion.feature), [QA-SIN-013](features/sincronizacion.feature), [QA-SIN-014](features/sincronizacion.feature), [QA-SIN-018](features/sincronizacion.feature) |
 | [REQ-SYNC-003](../specs/sync.md) | [QA-SIN-004](features/sincronizacion.feature), [QA-SIN-015](features/sincronizacion.feature), [QA-SIN-016](features/sincronizacion.feature), [QA-SIN-024](features/sincronizacion.feature), [QA-SIN-025](features/sincronizacion.feature), [QA-SIN-027](features/sincronizacion.feature) |
@@ -298,7 +298,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-005, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-005, REQ-SONG-009, REQ-SYNC-006, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

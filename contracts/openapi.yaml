@@ -16,6 +16,54 @@
     }
   ],
   "paths": {
+    "/sync/catalog/{songId}": {
+      "get": {
+        "operationId": "get_sync_catalog_song",
+        "summary": "Read a catalog song and its independent revisions",
+        "x-phase": 4,
+        "parameters": [
+          {
+            "name": "songId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current active catalog song in the selected church. Legacy records can have no creator or separated revisions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSong"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/bootstrap": {
       "post": {
         "operationId": "post_bootstrap",
@@ -113,44 +161,8 @@
         "x-phase": 3,
         "summary": "Inspect an invitation without listing profiles for individual onboarding",
         "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "token"
-                ],
-                "properties": {
-                  "token": {
-                    "type": "string",
-                    "pattern": "^[a-f0-9]{64}$",
-                    "writeOnly": true
-                  },
-                  "includeKind": {
-                    "type": "boolean"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Selectable profiles for a legacy general invitation; with includeKind=true, individual onboarding and new device links return kind=individual or kind=device and an empty profiles array."
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["token"], "properties": {"token": {"type": "string", "pattern": "^[a-f0-9]{64}$", "writeOnly": true}, "includeKind": {"type": "boolean"}}}}}},
+        "responses": {"200": {"description": "Selectable profiles for a legacy general invitation; with includeKind=true, individual onboarding and new device links return kind=individual or kind=device and an empty profiles array."}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
       }
     },
     "/members": {
@@ -158,52 +170,9 @@
         "operationId": "post_member",
         "x-phase": 3,
         "summary": "Create a non-privileged church profile without a device",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "displayName"
-                ],
-                "properties": {
-                  "displayName": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Profile created"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["displayName"], "properties": {"displayName": {"type": "string", "minLength": 1, "maxLength": 100}}}}}},
+        "responses": {"200": {"description": "Profile created"}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
       }
     },
     "/invitations/accept": {
@@ -1455,40 +1424,8 @@
         "operationId": "offer_admin_transfer",
         "x-phase": 3,
         "summary": "Offer succession to an existing member as the reinforced current owner of a single-admin church",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "userId"
-                ],
-                "properties": {
-                  "userId": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Private one-use offer and expiry; does not change roles."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["userId"], "properties": {"userId":{"type":"string","format":"uuid"}}}}}},
+        "responses": {"200":{"description":"Private one-use offer and expiry; does not change roles."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"429":{"$ref":"#/components/responses/Error429"}}
       }
     },
     "/admin/transfer/accept": {
@@ -1496,48 +1433,8 @@
         "operationId": "accept_admin_transfer",
         "x-phase": 3,
         "summary": "Accept succession from the designated member's session and set a new administrative password",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "token",
-                  "password"
-                ],
-                "properties": {
-                  "token": {
-                    "type": "string",
-                    "pattern": "^[a-f0-9]{64}$",
-                    "writeOnly": true
-                  },
-                  "password": {
-                    "type": "string",
-                    "minLength": 15,
-                    "maxLength": 256,
-                    "writeOnly": true
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Atomic succession. Sign in again with the new password."
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["token","password"], "properties": {"token":{"type":"string","pattern":"^[a-f0-9]{64}$","writeOnly":true},"password":{"type":"string","minLength":15,"maxLength":256,"writeOnly":true}}}}}},
+        "responses": {"200":{"description":"Atomic succession. Sign in again with the new password."},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"429":{"$ref":"#/components/responses/Error429"}}
       }
     },
     "/platform/admin-transfer": {
@@ -1545,45 +1442,8 @@
         "operationId": "offer_platform_admin_transfer",
         "x-phase": 3,
         "summary": "Offer succession as platform authority when the current administrator cannot",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "workspaceId",
-                  "userId"
-                ],
-                "properties": {
-                  "workspaceId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "userId": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Private one-use offer and expiry; does not change roles."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["workspaceId","userId"], "properties": {"workspaceId":{"type":"string","format":"uuid"},"userId":{"type":"string","format":"uuid"}}}}}},
+        "responses": {"200":{"description":"Private one-use offer and expiry; does not change roles."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"429":{"$ref":"#/components/responses/Error429"}}
       }
     },
     "/platform/workspaces": {
@@ -1630,63 +1490,11 @@
         "x-phase": 3,
         "summary": "Create a non-administrative member as platform authority",
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "format": "uuid"}}
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "displayName"
-                ],
-                "properties": {
-                  "displayName": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Existing or newly created member."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["displayName"], "properties": {"displayName":{"type":"string","minLength":1,"maxLength":100}}}}}},
+        "responses": {"200":{"description":"Existing or newly created member."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"429":{"$ref":"#/components/responses/Error429"}}
       }
     },
     "/platform/workspaces/{workspaceId}/members/{userId}": {
@@ -1695,110 +1503,21 @@
         "x-phase": 3,
         "summary": "Rename an active member as platform authority",
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "userId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "displayName",
-                  "expectedVersion"
-                ],
-                "properties": {
-                  "displayName": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
-                  },
-                  "expectedVersion": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Member renamed."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["displayName","expectedVersion"], "properties": {"displayName":{"type":"string","minLength":1,"maxLength":100},"expectedVersion":{"type":"integer","minimum":1}}}}}},
+        "responses": {"200":{"description":"Member renamed."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"429":{"$ref":"#/components/responses/Error429"}}
       },
       "delete": {
         "operationId": "deactivate_platform_member",
         "x-phase": 3,
         "summary": "Deactivate an ordinary member in one church; transfer an administrator instead",
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "userId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         ],
-        "responses": {
-          "200": {
-            "description": "Membership deactivated and its sessions revoked."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "responses": {"200":{"description":"Membership deactivated and its sessions revoked."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"429":{"$ref":"#/components/responses/Error429"}}
       }
     },
     "/platform/workspaces/{workspaceId}/members/{userId}/devices": {
@@ -1806,40 +1525,11 @@
         "operationId": "get_platform_member_devices",
         "x-phase": 3,
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "userId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         ],
         "summary": "List a member's devices in one church (platform authority only)",
-        "responses": {
-          "200": {
-            "description": "Device IDs, labels and active-session availability; no credentials."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "responses": {"200": {"description": "Device IDs, labels and active-session availability; no credentials."}, "403": {"$ref": "#/components/responses/Error403"}, "404": {"$ref": "#/components/responses/Error404"}, "429": {"$ref": "#/components/responses/Error429"}}
       }
     },
     "/platform/workspaces/{workspaceId}/members/{userId}/devices/{deviceId}": {
@@ -1847,49 +1537,12 @@
         "operationId": "revoke_platform_member_device_sessions",
         "x-phase": 3,
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "userId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "deviceId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "userId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "deviceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         ],
         "summary": "Revoke a lost device's sessions only for the specified member and church (platform authority only)",
-        "responses": {
-          "200": {
-            "description": "Sessions revoked; repeating the request has no additional effect."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          }
-        }
+        "responses": {"200": {"description": "Sessions revoked; repeating the request has no additional effect."}, "403": {"$ref": "#/components/responses/Error403"}, "404": {"$ref": "#/components/responses/Error404"}, "429": {"$ref": "#/components/responses/Error429"}}
       }
     },
     "/platform/reset": {
@@ -2035,54 +1688,6 @@
           }
         }
       }
-    },
-    "/sync/catalog/{songId}": {
-      "get": {
-        "operationId": "get_sync_catalog_song",
-        "summary": "Read a catalog song and its independent revisions",
-        "x-phase": 4,
-        "parameters": [
-          {
-            "name": "songId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Current active catalog song in the selected church. Legacy records can have no creator or separated revisions.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogSong"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          }
-        }
-      }
     }
   },
   "components": {
@@ -2104,6 +1709,121 @@
       }
     },
     "schemas": {
+      "CatalogSong": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version",
+          "revision",
+          "creatorUserId",
+          "song",
+          "structure",
+          "originalMusic"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "creatorUserId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "song": {
+            "type": "object",
+            "description": "Compatibility Song v1 document for the current catalog revision."
+          },
+          "structure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "revision",
+              "sections"
+            ],
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "label",
+                    "lines"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "text"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "nullable": true
+          },
+          "originalMusic": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "revision",
+              "structureRevision",
+              "music"
+            ],
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "structureRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "music": {
+                "type": "object"
+              }
+            },
+            "nullable": true
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "additionalProperties": false,
@@ -2162,9 +1882,7 @@
       "Invitation": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "userId"
-        ],
+        "required": ["userId"],
         "properties": {
           "userId": {
             "type": "string",
@@ -2190,14 +1908,8 @@
             "minLength": 1,
             "maxLength": 100
           },
-          "profileId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Existing selectable non-privileged profile."
-          },
-          "linkExisting": {
-            "type": "boolean"
-          },
+          "profileId": {"type": "string", "format": "uuid", "description": "Existing selectable non-privileged profile."},
+          "linkExisting": {"type": "boolean"},
           "deviceLabel": {
             "type": "string",
             "minLength": 1,
@@ -2440,7 +2152,8 @@
               "setlist.publish",
               "event.write",
               "performance.confirm",
-              "performance.void"
+              "performance.void",
+              "catalog.projector"
             ]
           },
           "document": {
@@ -2598,24 +2311,6 @@
                         "type": "boolean"
                       }
                     }
-                  }
-                },
-                "required": [
-                  "action",
-                  "document"
-                ]
-              },
-              {
-                "properties": {
-                  "action": {
-                    "enum": [
-                      "song.trash"
-                    ]
-                  },
-                  "document": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {}
                   }
                 },
                 "required": [
@@ -2955,6 +2650,45 @@
                   "action",
                   "document"
                 ]
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "catalog.projector"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "enabled"
+                    ],
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "song.trash"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "confirmed": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -3025,121 +2759,6 @@
           },
           "owner": {
             "type": "boolean"
-          }
-        }
-      },
-      "CatalogSong": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "version",
-          "revision",
-          "creatorUserId",
-          "song",
-          "structure",
-          "originalMusic"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "creatorUserId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "song": {
-            "type": "object",
-            "description": "Compatibility Song v1 document for the current catalog revision."
-          },
-          "structure": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "revision",
-              "sections"
-            ],
-            "properties": {
-              "revision": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "sections": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "id",
-                    "label",
-                    "lines"
-                  ],
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "label": {
-                      "type": "string"
-                    },
-                    "lines": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "id",
-                          "text"
-                        ],
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "text": {
-                            "type": "string"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "nullable": true
-          },
-          "originalMusic": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "revision",
-              "structureRevision",
-              "music"
-            ],
-            "properties": {
-              "revision": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "structureRevision": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "music": {
-                "type": "object"
-              }
-            },
-            "nullable": true
           }
         }
       }

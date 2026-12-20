@@ -869,21 +869,29 @@ test('workerd: name-based admin login avoids manual UUIDs and enforces disambigu
   }finally{await s.close();}
 });
 
-test('workerd songbook: a church member can synchronise a new song and later edits',async()=>{
+test('workerd songbook: only authorized editors can publish and projector music changes are denied',async()=>{
  const s=await setup();try{
   const a=await s.owner(),member=(await accept(s,await invite(s,a))).body;
   const newSong=proposal().document.song;
   const create=action('song.sync',newSong.id,0,{song:newSong,baseRevision:null});
+  assert.equal((await operations(s,member,[create])).status,403);
+  assert.equal((await operations(s,a,[action('catalog.projector',member.userId,0,{enabled:true})])).status,200);
   const first=await operations(s,member,[create]);assert.equal(first.status,200,JSON.stringify(first.body));
   const retry=await operations(s,member,[create]);assert.deepEqual(retry.body,first.body);
   const edited={...newSong,title:'Edited synthetic song',slides:[{...newSong.slides[0],body:'New words',chordsBody:'[C]New words'}]};
   const update=action('song.sync',newSong.id,1,{song:edited,baseRevision:1});
-  assert.equal((await operations(s,member,[update])).status,200);
+  assert.equal((await operations(s,member,[update])).status,403);
+  assert.equal((await operations(s,a,[update])).status,200);
   assert.equal((await operations(s,member,[action('song.sync',newSong.id,1,{song:edited,baseRevision:1})])).status,409);
   const snapshot=await s.request('/sync/snapshot','GET',a.session);
   const song=snapshot.body.documents.find(d=>d.entityType==='song' && d.document.id===newSong.id);
   assert(song);assert.equal(song.document.song.slides[0].body,'New words');
   assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM song_revisions WHERE workspace_id=? AND song_id=?',args:[a.workspaceId,newSong.id]})).rows[0].n,2);
+  const foreign=proposal().document.song;
+  assert.equal((await operations(s,a,[action('song.sync',foreign.id,0,{song:foreign,baseRevision:null})])).status,200);
+  assert.equal((await operations(s,member,[action('song.trash',foreign.id,1,{confirmed:true})])).status,403);
+  assert.equal((await operations(s,member,[action('song.trash',newSong.id,2,{confirmed:false})])).status,403);
+  assert.equal((await operations(s,member,[action('song.trash',newSong.id,2,{confirmed:true})])).status,200);
  }finally{await s.close();}
 });
 
@@ -914,6 +922,7 @@ test('workerd: membership updates and revocation apply to both device sessions b
     }
 
     const song=proposal().document.song,op=action('song.sync',song.id,0,{song,baseRevision:null});
+    assert.equal((await operations(s,owner,[action('catalog.projector',first.userId,0,{enabled:true})])).status,200);
     assert.equal((await operations(s,first,[op])).status,200);
     assert.equal((await operations(s,second.body,[op])).status,200);
     const edits=devices.map((_,index)=>action('song.sync',song.id,1,{
@@ -949,6 +958,7 @@ test('workerd song sync: isolates churches, rejects revoked membership and rolls
   const other=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Other church',displayName:'Other owner',password});
   assert.equal(other.status,200);
   const song=proposal().document.song,op=action('song.sync',song.id,0,{song,baseRevision:null});
+  assert.equal((await operations(s,a,[action('catalog.projector',member.userId,0,{enabled:true})])).status,200);
   s.g.failAudit(true);assert.equal((await operations(s,member,[op])).status,500);s.g.failAudit(false);
   assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM songs WHERE workspace_id=? AND id=?',args:[a.workspaceId,song.id]})).rows[0].n,0);
   assert.equal((await operations(s,member,[op])).status,200);

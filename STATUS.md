@@ -5,7 +5,7 @@
 | Bloque | Estado | Evidencia o siguiente acción |
 | --- | --- | --- |
 | A · Dominio y contratos | en curso | Migración aditiva `0013`, anclajes Rust y GET de catálogo versionado con OpenAPI. RED→GREEN: migración, núcleo (22/22), contrato/SQLite (22/22), lectura workerd (1/1) y TypeScript. Faltan escrituras de estructura y composición y adaptación de clientes. |
-| B · Autoridad editorial | pendiente | Baja de autores, gestión vigente de papelera y conservación de propuestas ratificadas. |
+| B · Autoridad editorial | en curso | API: autorización explícita de proyección, alta sin música oficial, edición de letra, retirada confirmada por autoría; pruebas workerd de permisos, carrera y revocación. Falta integrar gestión y acciones en clientes y retirar la aprobación ordinaria de propuestas previas. |
 | C · Variantes | pendiente | Visibilidad y resolución de incompatibilidades ratificadas. |
 | D · Copia y adopción | pendiente | Adopción explícita de acordes, ubicación y tonalidad ratificada. |
 | E · Tonalidades | pendiente | Escritura delegada ratificada; tono por cantante y canción, ajustable por aparición de una semana a otra, sin cambiar preferencias ni historial automáticamente. |

@@ -1,9 +1,9 @@
 import type {Client} from '@libsql/client/web';
 import type {Transaction} from '@libsql/client/web';
-import {authenticate,audit,row,statement,write,type Identity} from '../database';
+import {admin,authenticate,audit,row,statement,write,type Identity} from '../database';
 import {authorizeMusic} from '../permissions';
 import {body,ensure,id,digest} from '../security';
-import {songbook} from './songbook';
+import {authorizeCatalogEditor,songbook} from './songbook';
 import {collaboration} from './collaboration';
 
 export type Operation={id:string;action:string;entityId:string;baseVersion:number;document:Record<string,unknown>};
@@ -37,8 +37,10 @@ export async function feed(tx:Transaction,a:Identity,op:Operation,type:string,en
 }
 // Entity handlers are explicit. No arbitrary table, generic official upsert or client actor.
 export async function authorizeOperation(tx:Transaction,a:Identity,op:Operation){
-  if(op.action==='song.propose' || op.action==='song.sync'){await authorizeMusic(tx,a,'propose');return;}
-  if(['proposal.decide','song.trash','song.restore'].includes(op.action)){await authorizeMusic(tx,a,'approve');return;}
+  if(op.action==='song.propose'){await authorizeMusic(tx,a,'propose');return;}
+  if(op.action==='catalog.projector'){admin(a);return;}
+  if(op.action==='song.sync' || op.action==='song.trash'){await authorizeCatalogEditor(tx,a);return;}
+  if(['proposal.decide','song.restore'].includes(op.action)){await authorizeMusic(tx,a,'approve');return;}
   if(op.action==='song.purge'){await authorizeMusic(tx,a,'purge');return;}
   if(['setlist.write','setlist.publish','event.write','performance.confirm','performance.void'].includes(op.action)){
     const band=id(op.document.bandId);await authorizeMusic(tx,a,op.action==='setlist.publish'?'setlist.publish':'setlist.write',band);return;

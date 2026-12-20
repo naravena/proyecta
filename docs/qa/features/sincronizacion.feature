@@ -136,12 +136,12 @@ Característica: Sincronización
     Entonces el cursor antiguo devuelve CURSOR_RESET y el último tramo nuevo contiene 21 documentos
 
   @QA-SIN-017 @P0 @integración_de_sistemas @automatizada
-  Escenario: Miembro sincroniza creación y edición con control de versión
+  Escenario: Autoridad editorial, control de versión y retirada por autoría
     # Entorno: workerd y libSQL locales, Hrana simulado
-    # Prueba: apps/api/tests/runtime.test.mjs :: workerd songbook: a church member can synchronise a new song and later edits
-    Dado un miembro activo de una iglesia
-    Cuando sincroniza una canción nueva y una edición de letra y acordes
-    Entonces el replay no duplica revisiones y una edición obsoleta se rechaza
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd songbook: only authorized editors can publish and projector music changes are denied
+    Dado un integrante, un administrador y una autorización explícita de proyección
+    Cuando se reintenta un alta, se editan acordes y se intenta retirar una canción propia o ajena
+    Entonces el replay no duplica revisiones, se rechazan ediciones obsoletas, solo el administrador edita música oficial y el proyeccionista confirma la retirada de su propia canción
 
   @QA-SIN-018 @P0 @integración_de_sistemas @automatizada
   Escenario: Sincronización aislada, revocable y atómica

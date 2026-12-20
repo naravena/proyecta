@@ -52,7 +52,7 @@ test('collaborative songbook upgrade preserves legacy revisions and isolates imm
   assert.ok(next,'collaborative songbook migration is registered');
   await assert.rejects(applyMigrations(db,[...previous,{...next,statements:[...next.statements,'INSERT INTO absent VALUES (1)']}]));
   assert.equal((await db.execute("SELECT count(*) AS n FROM sqlite_master WHERE name='song_structures'")).rows[0].n,0);
-  assert.deepEqual(await applyMigrations(db,migrations),[migration]);
+  assert.deepEqual(await applyMigrations(db,migrations),migrations.slice(previous.length).map(entry=>entry.name));
   assert.deepEqual((await db.execute('SELECT * FROM song_revisions')).rows,before.rows);
   assert.equal((await db.execute('SELECT count(*) AS n FROM catalog_song_creators')).rows[0].n,0);
   await db.execute("INSERT INTO song_structures VALUES ('w','song',1,'[]')");
