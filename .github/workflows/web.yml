@@ -64,6 +64,7 @@ jobs:
         with:
           name: ensayo-web-validated
           path: apps/ensayo/web/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v7.0.2
@@ -103,6 +104,8 @@ jobs:
         with:
           name: ensayo-web-validated
           path: apps/ensayo/web
+      - name: Require Android App Links declaration in the validated build
+        run: test -s apps/ensayo/web/.well-known/assetlinks.json
       - name: Publish validated build to Cloudflare Pages
         working-directory: apps/ensayo
         run: bunx wrangler@4.172.1 pages deploy web --project-name=proyecta-ensayo --branch=main

@@ -54,8 +54,20 @@ mod tests {
             .expect("test:pwa-api step must exist");
         assert!(pwa_idx < upload_idx);
         assert!(pwa_api_idx < upload_idx);
+        let upload = workflow[upload_idx..]
+            .split("\n      - uses:")
+            .next()
+            .expect("validated web upload block");
+        assert!(upload.contains("include-hidden-files: true"));
 
         assert!(workflow.contains("uses: actions/download-artifact@v8"));
+        let association_idx = workflow
+            .find("test -s apps/ensayo/web/.well-known/assetlinks.json")
+            .expect("downloaded Android App Links declaration must be checked");
+        let publish_idx = workflow
+            .find("name: Publish validated build to Cloudflare Pages")
+            .expect("publish step must exist");
+        assert!(association_idx < publish_idx);
         assert!(workflow.contains("wrangler@4.172.1 pages deploy"));
         assert!(workflow.contains("--project-name=proyecta-ensayo --branch=main"));
     }

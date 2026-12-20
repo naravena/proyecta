@@ -19,6 +19,8 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 
 ## Registro
 
+- Diagnóstico App Links J: tanto staging como el sitio público devolvían HTTP 200 con HTML de Ensayo en `/.well-known/assetlinks.json`; Android no podía asociar esos dominios. El artefacto validado omitía archivos ocultos: se conserva `.well-known` y CI exige la declaración antes de publicar. RED/GREEN en la prueba de CI. La APK de prueba aislada y la preview instalada tampoco coinciden con la relación paquete/firma versionada; no se añadió la firma descartable ni se cambió manualmente la asociación. Sigue pendiente publicar en staging y verificar con un candidato autorizado. Sin push ni despliegue.
+
 - Validación física J del código de `99fbf5e`: APK ARM64 con identificador de prueba `es.proyecta.ensayo.s71test` y firma local v2/v3 verificada. Se instaló junto a la preview sin sustituir sus datos. Android abrió en frío la pantalla de invitación con `proyecta://invite`; el error contra `api.invalid` era esperado. El escáner nativo abrió el permiso de cámara. El HTTPS de staging sigue resolviendo al selector con la firma de prueba. Sin asociación manual de enlaces, despliegue ni acceso a Atelier.
 
 - Comprobación física J con la APK ya instalada: ADB autorizado, `proyecta://invite` con código sintético y API reservada `api.invalid` lanzó `MainActivity` en frío. No se pudo confirmar la pantalla de destino en el árbol accesible. Los enlaces HTTPS de staging no estaban verificados para la preview y Android devolvió el selector. La única APK disponible en el worktree era una compilación anterior sin firma; no se reinstaló nada, no se cambió la asociación de enlaces y no se usó Atelier.
