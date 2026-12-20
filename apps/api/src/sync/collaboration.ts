@@ -75,7 +75,8 @@ export async function collaboration(tx:Transaction,a:Identity,op:Operation){
       for(const [position,e] of d.entries.entries()){
         ensure(e.proposalId===null,409,'PENDING_PROPOSAL');
         const song=await row(tx,'SELECT r.song_json FROM songs s JOIN song_revisions r ON r.workspace_id=s.workspace_id AND r.song_id=s.id WHERE s.workspace_id=? AND s.id=? AND s.deleted_at IS NULL AND r.revision=?',a.workspace,e.songId,e.revision);ensure(song,409,'CONFLICT');
-        entries.push({...e,position,song:JSON.parse(String(song.song_json)),targetKey:e.targetKey??(JSON.parse(String(song.song_json)).key||null)});
+        const snapshot=JSON.parse(String(song.song_json));
+        entries.push({id:e.id,songId:e.songId,revision:e.revision,proposalId:null,position,song:snapshot,targetKey:e.targetKey??(snapshot.key||null)});
       }
       const revision=Number((await row(tx,'SELECT coalesce(max(revision),0)+1 AS n FROM setlist_revisions WHERE workspace_id=? AND setlist_id=?',a.workspace,op.entityId))!.n);
       await tx.execute(statement('INSERT INTO setlist_revisions(workspace_id,setlist_id,revision,name,created_by) VALUES (?,?,?,?,?)',a.workspace,op.entityId,revision,String(current.name),a.user));

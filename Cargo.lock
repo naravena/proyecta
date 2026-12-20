@@ -3394,7 +3394,6 @@ version = "0.2.1"
 dependencies = [
  "lumenstage-core",
  "proyecta-songbook-store",
- "proyecta-turso-sync",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

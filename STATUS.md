@@ -4,16 +4,16 @@
 
 | Bloque | Estado | Evidencia o siguiente acción |
 | --- | --- | --- |
-| A · Dominio y contratos | en curso | Migración aditiva `0013`, anclajes Rust y GET de catálogo versionado con OpenAPI. RED→GREEN: migración, núcleo (22/22), contrato/SQLite (22/22), lectura workerd (1/1) y TypeScript. Faltan escrituras de estructura y composición y adaptación de clientes. |
-| B · Autoridad editorial | en curso | API: autorización explícita de proyección, alta sin música oficial, edición de letra, retirada confirmada por autoría; pruebas workerd de permisos, carrera y revocación. Falta integrar gestión y acciones en clientes y retirar la aprobación ordinaria de propuestas previas. |
-| C · Variantes | en curso | API con revisiones ancladas, autoría, permisos vigentes y lectura privada; falta edición offline y revisión de acordes en clientes. |
-| D · Copia y adopción | en curso | API con copia explícita de revisión y procedencia, adopción del tono y acordes con permiso y letra intacta. Falta integrar revisión previa y acciones de clientes. |
-| E · Tonalidades | en curso | API de preferencia privada y atribuida, separada del original y del historial. Falta selector y comprobación con repertorios y participantes. |
-| F · Sincronización | en curso | workerd/libSQL verifica ACK perdido/reintento y conflicto 200/409 sin sobrescritura para dos sesiones del mismo autor. Falta integrar caché, borradores y resolución de variantes en clientes. |
+| A · Dominio y contratos | implementado | `0013–0016` aditivas, claves compuestas y revisiones independientes, anclajes Rust, contrato HTTPS/OpenAPI y compatibilidad Song v1. RED→GREEN en migración y núcleo. |
+| B · Autoridad editorial | implementado | API/UI: permiso explícito de proyección, edición de letra, retirada confirmada por autoría, propuestas históricas consultables y reutilización explícita sin aprobación ordinaria. |
+| C · Variantes | implementado | API y UI compartida con caché propia offline, anclajes, conflictos estructurales y previsualización Rust/WASM. Verificado en workerd y PWA local; falta aceptación nativa interactiva del flujo nuevo. |
+| D · Copia y adopción | implementado | API y UI cambian solo los campos musicales ratificados. workerd verifica copia independiente, autorización por origen y que el repertorio fijado no cambia. |
+| E · Tonalidades | implementado | Preferencia privada y atribuida, elección del cantante asignado por aparición y registro explícito de cantante y tono real. workerd verifica independencia de original, apariciones repetidas, publicación fijada e historial. |
+| F · Sincronización | implementado | ACK repetido, conflicto 200/409, cola y caché en IndexedDB/SQLite, draft conservado y resolución explícita tras reconectar. Falta aceptación cruzada física. |
 | G · Retirada de Turso directo | implementado | Ensayo retira comandos de red directa y archiva datos de recuperación en SQLite sin leer ni borrar la credencial. La UI permite copiar una versión a la biblioteca local sin enviar; Ensayo/Chromium con bridge Rust 8/8 y chequeo del adaptador host correctos. Pendiente actualización Android física. |
-| H · Interfaz | pendiente | Depende de operaciones y permisos del contrato. |
-| I · Compatibilidad | en curso | Actualización central sintética comprobada: fallo revierte tablas y registro, reintento conserva revisiones legadas y no inventa autoría. Falta actualización de clientes y recuperación de Turso directo. |
-| J · Regresión y aceptación | pendiente | Base: 195 escenarios; ahora 197 (+2 pendientes, sin cambio en cobertura automatizada). `check-qa`, `bun run test:tools` (21/21) y `bun run --cwd apps/api check` correctos. Evidencia de línea base, no de implementación S7.2 ni de aceptación física. |
+| H · Interfaz | implementado | Fuente compartida regenerada para Desktop/Ensayo, integración PWA local del flujo variante/lector/tono. Pendientes las pruebas nativas sobre el flujo nuevo y accesibilidad física. |
+| I · Compatibilidad | implementado | Actualizaciones sintéticas central/local preservan historia, biblioteca, bases, borradores y conflictos; fallo y reintento no dejan migración parcial. Pendiente actualización Android instalada. |
+| J · Regresión y aceptación | en curso | Pruebas ejecutables en Rust, SQLite, workerd y PWA local. No extrapolar a segundo monitor, Android instalado, Safari instalado, Supabase Edge ni Turso reales. |
 
 ## Checklist S7.1
 

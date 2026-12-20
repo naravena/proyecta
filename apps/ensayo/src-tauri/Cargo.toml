@@ -17,7 +17,6 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 tauri = { version = "2", features = [] }
-proyecta-turso-sync = { path = "../../../crates/turso-sync" }
 tokio = { version = "1", features = ["time"] }
 proyecta-songbook-store = { path = "../../../crates/songbook-store" }
 tauri-plugin-dialog = "2"

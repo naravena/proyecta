@@ -115,6 +115,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     onChange?.().catch(() => {});
   });
   let renderVersion = 0;
+  let catalogActor, catalogActorScope;
   let state,
     songs = [],
     publications = [],
@@ -1135,6 +1136,14 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       }
     }
     if (version !== renderVersion) return;
+    if (catalogActorScope !== state.active.scope) catalogActor = null;
+    catalogActorScope = state.active.scope;
+    let updatedActor;
+    try { updatedActor = await send({action:"account",id:state.active.id,operation:{kind:"profile"}}); }
+    catch { /* Keep the same scope's last capabilities while offline. */ }
+    if (version !== renderVersion) return;
+    if (updatedActor) catalogActor=updatedActor;
+    const modernCatalog = catalogActor?.catalogPolicy === 2;
     const pending = section("Pendientes y conflictos");
     text(
       pending,
@@ -1157,6 +1166,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
               )
               .join("\n") ||
             operation.document.name ||
+            operation.document.music?.chords.map(line=>line.placements.map(chord=>chord.symbol).join(" ")).join("\n") ||
             operation.action,
           "pre",
         ),
@@ -1178,6 +1188,15 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         await refresh();
       });
       button(row, "Reenviar con revisión actual", async () => {
+        if (operation.action === "catalog.variant.write") {
+          const entry = songs.find(song=>song.id===operation.entityId && !song.deleted);
+          if (!entry) throw new Error("La canción ya no está disponible.");
+          const current = await send({action:"catalog",scope:state.active.scope,song:entry.id,query:{kind:"variants"}});
+          if (current.offline) throw new Error("Conecta para revisar la última revisión.");
+          await catalogMusic(entry,operation);
+          return;
+        }
+        if (operation.action.startsWith("catalog.")) throw new Error("Revisa el estado actual y crea una nueva operación desde el cancionero.");
         const remote = (
           operation.action.startsWith("setlist.")
             ? setlists
@@ -1229,17 +1248,36 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         `${entry.song?.title || entry.id} · r${entry.revision}${entry.deleted ? " · Papelera" : ""}`,
       );
       button(row, "Leer / tonalidad personal", () => readSong(entry.song));
-      button(row, "Proponer edición", () => compose(entry));
-      button(row, entry.deleted ? "Restaurar" : "Enviar a papelera", () =>
-        queue(
+      if (!entry.deleted) button(row, "Variantes y tono por cantante", () => catalogMusic(entry));
+      if (!modernCatalog) button(row, "Proponer edición", () => compose(entry));
+      if (!modernCatalog || catalogActor.role==="admin" || (!entry.deleted && catalogActor.catalogProjector)) button(row, entry.deleted ? "Restaurar" : "Enviar a papelera", async () => {
+        let document={};
+        if(modernCatalog && catalogActor.role!=="admin"){
+          const current=await send({action:"catalog",scope:state.active.scope,song:entry.id,query:{kind:"song"}});
+          if(current.creatorUserId!==catalogActor.userId)throw new Error("Solo puedes retirar una canción de tu autoría.");
+          if(!confirm(`¿Enviar a papelera «${entry.song.title}»?`))return;
+          document={confirmed:true};
+        }
+        return queue(
           entry.deleted ? "song.restore" : "song.trash",
           entry.id,
           entry.version,
-          {},
-        ),
-      );
+          document,
+        );
+      });
     }
-    button(catalog, "Nueva propuesta", () => compose());
+    if(!modernCatalog)button(catalog, "Nueva propuesta", () => compose());
+    else if(catalogActor.role==="admin" || catalogActor.catalogProjector)
+      button(catalog,"Publicar canción nueva",()=>compose(null,null,true));
+    if(modernCatalog && catalogActor.role==="admin") button(catalog,"Gestionar proyeccionistas",async()=>{
+      const scope=state.active.scope;
+      const roster=await send({action:"account",id:state.active.id,operation:{kind:"members"}});
+      const roles=section("Permisos de proyección");
+      for(const member of roster.members.filter(member=>member.role!=="admin")){
+        button(roles,`${member.catalogProjector?"Retirar":"Conceder"} permiso · ${member.displayName}`,
+          ()=>queue("catalog.projector",member.userId,member.catalogProjectorVersion,{enabled:!member.catalogProjector},scope));
+      }
+    });
     const decisions = await all("proposal_decision");
     const review = section("Propuestas");
     for (const p of proposals) {
@@ -1254,7 +1292,11 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         p.song.slides.map((s) => s.chordsBody || s.body).join("\n\n"),
         "pre",
       );
-      if (!decisions.some((d) => d.id === p.id))
+      if (modernCatalog && catalogActor.role==="admin" && !decisions.some(d=>d.id===p.id))
+        button(row,"Revisar como nueva edición",()=>compose(songs.find(song=>song.id===p.songId),{
+          id:crypto.randomUUID(),draft:{title:p.song.title,key:p.song.key,chart:p.song.slides.map(s=>s.chordsBody||s.body).join("\n\n")},
+        },true));
+      if (!modernCatalog && !decisions.some((d) => d.id === p.id))
         for (const [decision, title] of [
           ["approve", "Aprobar"],
           ["reject", "Rechazar"],
@@ -1273,7 +1315,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     for (const record of await allDrafts()) {
       if (record.draft.editor === "song")
         button(drafts, `Recuperar: ${record.draft.title || "Sin título"}`, () =>
-          compose(null, record),
+          compose(null, record, modernCatalog),
         );
       else if (record.draft.queuedOperation?.action === "setlist.write")
         button(
@@ -1299,7 +1341,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
                 .join("\n\n"),
               source: songs.find((s) => s.id === record.draft.song.id),
             },
-          }),
+          }, modernCatalog),
         );
       else
         text(drafts, record.draft.name || "Borrador de operación conservado");
@@ -1336,9 +1378,208 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         });
     }
   }
-  function compose(source, recovered) {
+  async function catalogMusic(entry, recovery = null) {
+    const active = state.active;
+    const profile = state.profiles.find(item => item.id === active.id);
+    if (!profile?.userId) throw new Error("No hay integrante activo");
+    const read = query => send({action:"catalog",scope:active.scope,song:entry.id,query});
+    const [detail, first, ownKey] = await Promise.all([
+      read({kind:"song"}), read({kind:"variants"}), read({kind:"singerKey",singer:profile.userId}),
+    ]);
+    if (state.active?.scope !== active.scope) throw new Error("El perfil cambió");
+    const panel = section(entry.song.title);
+    text(panel, detail.offline || first.offline ? "Copia sin conexión · solo tu variante guardada" : "Composición original y variantes autorizadas");
+    button(panel, "Leer composición original", () => readSong(detail.song));
+    if(detail.originalMusic && detail.originalMusic.structureRevision!==detail.structure?.revision){
+      const previous=document.createElement("details");
+      panel.append(previous);
+      text(previous,"Arreglo original anterior · revisar tras el cambio de letra","summary");
+      const music=detail.originalMusic.music;
+      if(music.key)text(previous,`Tono original: ${music.key}`);
+      if(typeof music.chords==="string" && music.chords)text(previous,music.chords,"pre");
+      for(const row of music.sections||[])text(previous,row.chart,"pre");
+      if(Array.isArray(music.chords))for(const row of music.chords)text(previous,
+        row.placements.map(chord=>`${chord.offset}:${chord.symbol}`).join(", "),"pre");
+    }
+    if(ownKey.targetKey) button(panel,"Leer original en mi tono",()=>readSong(detail.song,ownKey.targetKey));
+    if(detail.canEdit) button(panel,"Editar letra y estructura",()=>editCatalogLyrics(detail,active.scope));
+    if(detail.canAdopt) button(panel,"Editar composición original",()=>compose(detail,null,true));
+    const preference = field(panel, "Mi tono preferido para esta canción", ownKey.targetKey ?? "");
+    button(panel, "Guardar mi tono preferido", async () => {
+      if (!preference.value.trim()) throw new Error("Introduce una tonalidad");
+      await queue("catalog.singer-key.write",entry.id,ownKey.version,{singerId:profile.userId,targetKey:preference.value.trim()},active.scope);
+    });
+    const chooseSinger = button(panel, "Consultar otro cantante", async () => {
+      const roster = await send({action:"account",id:active.id,operation:{kind:"members"}});
+      const choices = (roster.members || []).filter(member => member.userId!==profile.userId);
+      if (!choices.length) {text(panel,"No hay otros cantantes disponibles.");return;}
+      const picker = select(panel,"Cantante",choices.map(member => [member.userId,member.displayName]));
+      button(panel,"Consultar tono guardado",async () => {
+        const singer=picker.value;
+        const saved=await read({kind:"singerKey",singer});
+        text(panel,saved.targetKey ? `Tono guardado: ${saved.targetKey}` : "Sin tono guardado");
+        const director=(roster.bandMembers||[]).some(group=>group.userId===profile.userId && group.role==="director"
+          && roster.bandMembers.some(member=>member.bandId===group.bandId && member.userId===singer));
+        if (detail.canAdopt || director) {
+          const value=field(panel,"Tono para el cantante",saved.targetKey??"");
+          button(panel,"Guardar tono del cantante",()=>queue("catalog.singer-key.write",entry.id,saved.version,{singerId:singer,targetKey:value.value.trim()},active.scope));
+        }
+      });
+      chooseSinger.remove();
+    });
+    if (ownKey.offline) chooseSinger.remove();
+    if (!detail.structure) {
+      text(panel, "Esta canción conserva el formato anterior y todavía no tiene líneas identificadas.");
+      if (detail.canEdit && !detail.offline) button(panel,"Habilitar variantes para esta canción",()=>queue(
+        "song.sync",entry.id,detail.version,{song:detail.song,baseRevision:detail.revision,sections:newSections(detail.song)},active.scope,
+      ));
+      return;
+    }
+    const lines = detail.structure.sections.flatMap(section => section.lines);
+    const mine = first.own;
+    const renderVariant = variant => send({
+      action:"variantView",song:detail.song,sections:detail.structure.sections,
+      baseSections:variant.baseSections || detail.structure.sections,music:variant.music,
+    });
+    const variants = section("Arreglos disponibles");
+    const show = page => {
+      for (const variant of [...(page.own?[page.own]:[]),...page.variants.filter(variant=>variant.authorUserId!==profile.userId)]) {
+        const row = document.createElement("details");
+        variants.append(row);
+        text(row, `${variant.authorUserId === profile.userId ? "Mi variante" : variant.authorName} · ${variant.music.key || "Sin tonalidad"}`,"summary");
+        const old = variant.structureRevision !== detail.structure.revision;
+        if (old) text(row,"La letra cambió. Los acordes originales se conservan; revisa su ubicación antes de adoptar.");
+        button(row,"Leer variante",async()=>{
+          const view=await renderVariant(variant);
+          if(view.needsReview.length)text(row,`${view.needsReview.length} líneas con acordes requieren reasignación.`);
+          await readSong(view.song);
+        });
+        const byId=new Map(lines.map(line=>[line.id,line.text]));
+        for(const line of variant.music.chords) text(row,
+          `${old ? "Anclaje de la revisión anterior" : byId.get(line.lineId)}: ${line.placements.map(chord=>`${chord.symbol} (posición ${chord.offset})`).join(", ")}`);
+        if (variant.authorUserId === profile.userId) continue;
+        button(row,"Copiar a mi variante",async()=>{
+          if (mine && !confirm("¿Crear una revisión de tu variante con este arreglo? Tu revisión anterior se conserva."))return;
+          await queue("catalog.variant.copy",entry.id,mine?.revision??0,{authorUserId:variant.authorUserId,revision:variant.revision,replace:Boolean(mine)},active.scope);
+        });
+        if (detail.canAdopt && !old) button(row,"Adoptar en el original",async()=>{
+          if (!confirm(`Se actualizarán los acordes, su posición y el tono (${variant.music.key || "sin tonalidad"}). No cambiarán letra, tempo ni compás. ¿Adoptar?`))return;
+          await queue("catalog.variant.adopt",entry.id,detail.version,{authorUserId:variant.authorUserId,revision:variant.revision,confirmed:true},active.scope);
+        });
+      }
+      if (page.next) {
+        const more=button(variants,"Ver más variantes",async()=>{const next=await read({kind:"variants",after:page.next});more.remove();show(next);});
+      }
+    };
+    show(first);
+    if(mine && !first.offline) button(panel,"Permitir a un administrador consultar mi variante",async()=>{
+      const roster=await send({action:"account",id:active.id,operation:{kind:"members"}});
+      const sharing=section("Permisos de mi variante");
+      for(const administrator of roster.members.filter(member=>member.role==="admin" && member.userId!==profile.userId)){
+        const grant=first.grants?.find(item=>item.adminUserId===administrator.userId);
+        button(sharing,`${grant?.granted?"Retirar acceso":"Dar acceso"} · ${administrator.displayName}`,()=>queue(
+          "catalog.variant.grant",entry.id,grant?.version??0,{adminUserId:administrator.userId,granted:!grant?.granted},active.scope,
+        ));
+      }
+    });
+    const edit = async () => {
+      const editor=section("Editar mi variante");
+      const old=mine?.structureRevision!==detail.structure.revision;
+      const recovered=recovery?.document?.structureRevision===detail.structure.revision;
+      const initial=recovered ? recovery.document.music : mine?.music;
+      if(mine && old && !recovered)text(editor,"Los acordes anteriores siguen conservados arriba. Reasigna aquí los que quieras usar en esta revisión.");
+      const key=field(editor,"Tonalidad de mi variante",initial?.key || "");
+      let existing=!old || recovered ? initial?.chords || [] : [];
+      if(old && mine?.baseSections && !recovered){
+        const view=await renderVariant(mine);
+        const review=new Set(view.needsReview.map(chord=>chord.lineId));
+        existing=mine.music.chords.filter(chord=>!review.has(chord.lineId));
+      }
+      const entries=new Map(existing.map(chord=>[chord.lineId,chord.placements]));
+      const linePicker=select(editor,"Línea",lines.map((line,i)=>[line.id,`${i+1}. ${line.text}`]));
+      const positions=field(editor,"Acordes de esta línea (posición:acorde, separados por comas)","","text");
+      let selected=linePicker.value;
+      const fill=()=>{positions.value=(entries.get(selected)||[]).map(chord=>`${chord.offset}:${chord.symbol}`).join(", ");};
+      const capture=()=>{
+        const length=Array.from(lines.find(line=>line.id===selected).text).length;
+        const placements=positions.value.trim()?positions.value.split(",").map(token=>{
+          const match=token.trim().match(/^(\d+):(.+)$/);
+          if(!match || Number(match[1])>length)throw new Error(`Usa posiciones entre 0 y ${length}, por ejemplo 0:Cmaj9/E`);
+          return {offset:Number(match[1]),symbol:match[2].trim()};
+        }).sort((a,b)=>a.offset-b.offset):[];
+        entries.set(selected,placements);
+      };
+      linePicker.onchange=()=>{
+        try {capture();selected=linePicker.value;fill();}
+        catch(error){linePicker.value=selected;showError(error);}
+      };
+      fill();
+      button(editor,"Guardar mi variante",async()=>{
+        capture();
+        const document={structureRevision:detail.structure.revision,
+          music:{key:key.value.trim(),chords:[...entries].filter(([,placements])=>placements.length).map(([lineId,placements])=>({lineId,placements}))}};
+        if(!recovery)return queue("catalog.variant.write",entry.id,mine?.revision??0,document,active.scope);
+        const replacement={id:crypto.randomUUID(),action:recovery.action,entityId:entry.id,baseVersion:mine?.revision??0,document};
+        await send({action:"resolve",scope:active.scope,id:recovery.id,replacement,draft:{...document,queuedOperation:replacement}});
+        await refresh();
+      });
+      editor.scrollIntoView({block:"nearest"});
+    };
+    if(recovery)await edit();
+    else button(panel,mine?"Editar mi variante":"Crear mi variante",edit);
+    panel.scrollIntoView({block:"nearest"});
+  }
+
+  function newSections(song) {
+    return song.slides.map(slide=>({id:slide.id,label:slide.label||"",lines:slide.body.split("\n").map(text=>({id:crypto.randomUUID(),text}))}));
+  }
+
+  function editCatalogLyrics(detail,scope) {
+    const panel=section("Letra y estructura compartidas");
+    const title=field(panel,"Título",detail.song.title);
+    const rows=document.createElement("div");
+    panel.append(rows);
+    const identity=new Map(detail.structure?.sections.map(section=>[section.id,section]) || []);
+    const addSlide=slide=>{
+      const row=document.createElement("section");
+      rows.append(row);
+      const label=field(row,"Nombre de sección",slide.label||"");
+      const lines=document.createElement("div");
+      row.append(lines);
+      const addLine=line=>{
+        const item=document.createElement("div");
+        lines.append(item);
+        const lyric=field(item,"Línea de letra",line.text);
+        item.catalogLine=()=>({id:line.id,text:lyric.value});
+        button(item,"Subir línea",()=>{if(item.previousElementSibling)lines.insertBefore(item,item.previousElementSibling);});
+        button(item,"Bajar línea",()=>{if(item.nextElementSibling)lines.insertBefore(item.nextElementSibling,item);});
+        button(item,"Quitar línea",()=>item.remove());
+      };
+      const known=identity.get(slide.id);
+      (known?.lines || slide.body.split("\n").map(text=>({id:crypto.randomUUID(),text}))).forEach(addLine);
+      row.catalogSection=()=>({id:slide.id,label:label.value,lines:[...lines.children].map(item=>item.catalogLine())});
+      row.catalogSlide=()=>{
+        const section=row.catalogSection(),body=section.lines.map(line=>line.text).join("\n");
+        return {...slide,label:section.label,body,chordsBody:slide.body!==body?"":slide.chordsBody};
+      };
+      button(row,"Añadir línea",()=>addLine({id:crypto.randomUUID(),text:""}));
+      button(row,"Subir sección",()=>{if(row.previousElementSibling)rows.insertBefore(row,row.previousElementSibling);});
+      button(row,"Bajar sección",()=>{if(row.nextElementSibling)rows.insertBefore(row.nextElementSibling,row);});
+      button(row,"Quitar sección",()=>row.remove());
+    };
+    detail.song.slides.forEach(addSlide);
+    button(panel,"Añadir sección",()=>addSlide({id:crypto.randomUUID(),label:"",body:"",imagePath:null,chordsBody:""}));
+    button(panel,"Guardar para publicar",()=>{
+      const song={...detail.song,title:title.value,slides:[...rows.children].map(row=>row.catalogSlide())};
+      const sections=[...rows.children].map(row=>row.catalogSection());
+      return queue("song.sync",detail.id,detail.version,{song,sections,baseRevision:detail.revision,lyricsOnly:true},scope);
+    });
+    panel.scrollIntoView({block:"nearest"});
+  }
+
+  function compose(source, recovered, catalog = false) {
     const editorScope = state.active.scope;
-    const editor = section("Propuesta de canción");
+    const editor = section(catalog ? "Edición del catálogo" : "Propuesta de canción");
     const saved = recovered?.draft;
     draftId = recovered?.id || crypto.randomUUID();
     const currentId = draftId;
@@ -1356,11 +1597,16 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       editor,
       "Letra y acordes ChordPro",
       saved?.chart ||
-        source?.song.chords ||
+        (!catalog && source?.song.chords) ||
         source?.song.slides.map((s) => s.chordsBody || s.body).join("\n\n") ||
         "",
       "textarea",
     );
+    if(catalog && catalogActor?.role!=="admin"){
+      key.readOnly=true;
+      key.value="";
+      chart.parentElement.firstChild.textContent="Letra sin acordes";
+    }
     const draft = () => ({
       editor: "song",
       title: title.value,
@@ -1397,7 +1643,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       });
       message.textContent = "Borrador conservado localmente";
     });
-    button(editor, "Enviar propuesta", async () => {
+    button(editor, catalog ? "Guardar para publicar" : "Enviar propuesta", async () => {
       await saving;
       const original = source || saved?.source;
       await send({
@@ -1414,13 +1660,22 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         id: original?.id || null,
         original: original?.song || null,
       });
-      await queue(
-        "song.propose",
-        crypto.randomUUID(),
-        original?.version || 0,
-        { song, baseRevision: original?.revision || null },
-        editorScope,
-      );
+      if(catalog){
+        if(catalogActor?.role!=="admin"){
+          for(const slide of song.slides)slide.chordsBody="";
+          song.chords="";song.bpm=null;song.timeSignature="";song.sourceFormat=null;
+        }
+        if(original?.structure && !saved){
+          const previous=original.song.slides;
+          if(previous.length!==song.slides.length || previous.some((slide,i)=>slide.body!==song.slides[i].body))
+            throw new Error("La composición no puede cambiar la letra. Usa Editar letra y estructura.");
+          song.slides=song.slides.map((slide,i)=>({...previous[i],chordsBody:slide.chordsBody}));
+          song.chords="";
+        }
+        await queue("song.sync",song.id,original?.version||0,
+          {song,sections:original?.structure?.sections||newSections(song),baseRevision:original?.revision||null},editorScope);
+      }else await queue("song.propose",crypto.randomUUID(),original?.version||0,
+        {song,baseRevision:original?.revision||null},editorScope);
     });
     editor.scrollIntoView({ block: "nearest" });
   }
@@ -1433,12 +1688,28 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       button(row, "Editar orden, repeticiones y tonos", () =>
         editSetlist(setlist),
       );
+      if(catalogActor?.catalogPolicy===2)for(const entry of setlist.entries||[]){
+        if(entry.singerId!==catalogActor.userId)continue;
+        const title=songs.find(song=>song.id===entry.songId)?.song.title || entry.songId;
+        button(row,`Elegir mi tono · ${title}`,()=>{
+          const scope=state.active.scope,bandId=state.active.bandId;
+          const panel=section(`Tono de esta aparición · ${title}`);
+          const tone=field(panel,"Tono de esta aparición",entry.targetKey||"");
+          button(panel,"Usar mi preferencia como punto de partida",async()=>{
+            const preferred=await send({action:"catalog",scope,song:entry.songId,query:{kind:"singerKey",singer:catalogActor.userId}});
+            if(preferred.targetKey)tone.value=preferred.targetKey;
+            else text(panel,"No hay tono preferido guardado para esta canción.");
+          });
+          button(panel,"Guardar tono de esta aparición",()=>queue("setlist.singer-key",setlist.id,setlist.version,
+            {bandId,entryId:entry.id,targetKey:tone.value.trim()||null},scope));
+        });
+      }
       button(row, "Publicar revisión", () => {
         if (!setlist.entries?.length) {
           throw new Error("Añade al menos una canción antes de publicar.");
         }
         if (setlist.entries.some((e) => e.proposalId)) {
-          throw new Error("Aprueba las propuestas pendientes antes de publicar.");
+          throw new Error("Sustituye las propuestas pendientes por revisiones del catálogo antes de publicar.");
         }
         return queue("setlist.publish", setlist.id, setlist.version, {
           bandId: state.active.bandId,
@@ -1457,6 +1728,10 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       songs.filter((s) => !s.deleted).map((s) => [s.id, s.song.title]),
     );
     let entries = structuredClone(existing?.entries || []);
+    const modern=catalogActor?.catalogPolicy===2;
+    const profile=state.profiles.find(item=>item.id===state.active.id);
+    const group=profile?.bands?.find(item=>item.id===state.active.bandId);
+    const canChooseSinger=catalogActor?.role==="admin" || group?.myRole==="director";
     const rows = document.createElement("div");
     panel.append(rows);
     const draw = () => {
@@ -1470,12 +1745,20 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         );
         const key = field(
           row,
-          "Tono global fijado (director/admin)",
+          modern?"Tono de esta aparición":"Tono global fijado (director/admin)",
           entry.targetKey || "",
         );
         key.oninput = () => {
           entry.targetKey = key.value || null;
         };
+        if(modern){
+          key.readOnly=!canChooseSinger;
+          if(canChooseSinger){
+            const singer=select(row,"Cantante que elige el tono",[["","Sin asignar"],...(group?.members||[]).map(member=>[member.userId,member.displayName])]);
+            singer.value=entry.singerId||"";
+            singer.onchange=()=>{entry.singerId=singer.value||null;};
+          }
+        }
         button(row, "Subir", () => {
           if (index) {
             [entries[index - 1], entries[index]] = [
@@ -1509,6 +1792,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         draw();
       }
     });
+    if(!modern){
     const proposal = select(
       panel,
       "Propuesta para ensayo (no publicable hasta aprobación)",
@@ -1527,6 +1811,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         draw();
       }
     });
+    }
     button(panel, "Guardar repertorio", () =>
       queue(
         "setlist.write",
@@ -1589,18 +1874,16 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     const profile = state.profiles.find((p) => p.id === state.active.id);
     const people =
       profile.bands.find((b) => b.id === state.active.bandId)?.members || [];
-    const participantFields = (parent) => {
-      const rows = people.map((person) => ({
-        person,
-        part: field(
-          parent,
-          `${person.displayName} · instrumento/parte (vacío para no participar)`,
-        ),
-      }));
+    const participantFields = (parent, confirmSingers = false) => {
+      const rows = people.map(person=>{
+        const part=field(parent,`${person.displayName} · instrumento/parte (vacío para no participar)`);
+        const singer=confirmSingers?field(parent,`${person.displayName} · cantó`,"","checkbox"):null;
+        return {person,part,singer};
+      });
       return () =>
         rows
-          .filter((r) => r.part.value.trim())
-          .map((r) => ({ userId: r.person.userId, part: r.part.value.trim() }));
+          .filter((r) => r.part.value.trim() || r.singer?.checked)
+          .map((r) => ({ userId: r.person.userId, part: r.part.value.trim() || "Voz", sang:Boolean(r.singer?.checked) }));
     };
     button(panel, "Nuevo evento", () => {
       const editor = section("Preparar evento");
@@ -1625,7 +1908,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
           kind: kind.value,
           startsAt: new Date(date.value).toISOString(),
           timezone: timezone.value,
-          participants: participants(),
+          participants: participants().map(({userId,part})=>({userId,part})),
         });
       });
     });
@@ -1651,7 +1934,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
           new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0, 16),
           "datetime-local",
         );
-        const participants = participantFields(editor);
+        const participants = participantFields(editor,catalogActor?.catalogPolicy===2);
         button(editor, "Confirmar explícitamente", async () => {
           const selected = songs.find((s) => s.id === song.value);
           if (!selected) throw new Error("Elige una canción oficial");
@@ -1673,20 +1956,37 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
             revision: selected.revision,
             performedKey: key.value || null,
             performedAt: new Date(date.value).toISOString(),
-            participants: selectedParticipants,
+            participants: selectedParticipants.map(({userId,part})=>({userId,part})),
+            ...(catalogActor?.catalogPolicy===2?{singerIds:selectedParticipants.filter(item=>item.sang).map(item=>item.userId)}:{}),
           });
         });
       });
     }
     const history = section("Historial confirmado");
     const voids = await all("performance_void");
-    for (const item of await all("performance")) {
+    const performances=await all("performance");
+    const singerNames=new Map(performances.flatMap(item=>(item.singers||[]).map(singer=>[singer.personId,singer.displayName])));
+    const songFilter=select(history,"Filtrar por canción",[
+      ["","Todas"],...Array.from(new Set(performances.map(item=>item.songId)),id=>[id,songs.find(song=>song.id===id)?.song.title||id]),
+    ]);
+    const singerFilter=select(history,"Filtrar por cantante",[["","Todos"],...singerNames]);
+    const rows=[];
+    function filterHistory(){
+      for(const {row,item} of rows)row.hidden=Boolean(
+        (songFilter.value && item.songId!==songFilter.value) ||
+        (singerFilter.value && !item.singers?.some(singer=>singer.personId===singerFilter.value)));
+    }
+    songFilter.onchange=filterHistory;
+    singerFilter.onchange=filterHistory;
+    for (const item of performances) {
       const row = document.createElement("div");
+      rows.push({row,item});
       history.append(row);
       text(
         row,
-        `${item.eventName} · ${item.performedAt} · ${songs.find((s) => s.id === item.songId)?.song.title || item.songId} · r${item.revision} · ${item.performedKey || ""}${voids.some((v) => v.id === item.id) ? " · Anulada" : ""}`,
+        `${item.eventName} · ${item.performedAt} · ${songs.find((s) => s.id === item.songId)?.song.title || item.songId} · r${item.revision} · ${item.performedKey || "Tono desconocido"}${voids.some((v) => v.id === item.id) ? " · Anulada" : ""}`,
       );
+      if(item.singers?.length)text(row,`Cantaron: ${item.singers.map(singer=>singer.displayName).join(", ")}`);
       text(
         row,
         item.participants.map((p) => `${p.displayName}: ${p.part}`).join(", "),

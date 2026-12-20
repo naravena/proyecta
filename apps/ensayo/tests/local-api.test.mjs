@@ -79,6 +79,8 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
   const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Administración sintética',workspaceName:'Iglesia sintética',password});assert.equal(boot.status,200);
   const owner=boot.body;assert.equal((await api('/admin/reinforce','POST',owner.session,{password})).status,200);
   const member=await api('/members','POST',owner.session,{displayName:'Miembro sintético'});assert.equal(member.status,200);
+  const projector=await api('/sync/operations','POST',owner.session,{operations:[{id:crypto.randomUUID(),action:'catalog.projector',entityId:member.body.userId,baseVersion:0,document:{enabled:true}}]});
+  assert.equal(projector.status,200);
   const invitation=await legacyInvite(owner);
   const context=await createContext();
   const page=await createAdapterPage(context);
@@ -97,7 +99,7 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
   setOffline(true);await context.setOffline(true);
   const local=await page.evaluate(async ()=>{
    const {dispatch}=await import('/adapters/collaboration.js');const {invoke}=await import('/adapters/web.js');
-   await invoke('save_mobile_song',{draft:{id:null,title:'Canción local',artist:'',author:'Sintético',key:'C',bpm:null,timeSignature:'',chart:'[C]Letra inicial',chords:'',notes:''}});
+   await invoke('save_mobile_song',{draft:{id:null,title:'Canción local',artist:'',author:'Sintético',key:'',bpm:null,timeSignature:'',chart:'Letra inicial',chords:'',notes:''}});
    const song=(await invoke('get_mobile_library')).songs.find(s=>s.title==='Canción local');
    const result=await dispatch({action:'syncLocalSongbook'});return {id:song.id,result};
   });
@@ -110,12 +112,116 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
   await page.evaluate(async id=>{
    const {invoke}=await import('/adapters/web.js');const {dispatch}=await import('/adapters/collaboration.js');
    const original=(await invoke('get_mobile_library')).songs.find(s=>s.id===id);
-   await invoke('save_mobile_song',{original,draft:{id,title:'Canción editada',artist:'',author:'Sintético',key:'G',bpm:null,timeSignature:'',chart:'[G]Letra editada',chords:'',notes:''}});
+   await invoke('save_mobile_song',{original,draft:{id,title:'Canción editada',artist:'',author:'Sintético',key:'',bpm:null,timeSignature:'',chart:'Letra editada',chords:'',notes:''}});
    await dispatch({action:'syncLocalSongbook'});
   },local.id);
   snapshot=await api('/sync/snapshot','GET',owner.session);row=snapshot.body.documents.find(d=>d.entityType==='song' && d.document.id===local.id);assert(row);assert.equal(row.document.song.title,'Canción editada');assert.equal(row.document.revision,2);
+  const line=crypto.randomUUID(),song=row.document.song;
+  const sections=[{id:song.slides[0].id,label:song.slides[0].label??'',lines:[{id:line,text:song.slides[0].body}]}];
+  assert.equal((await api('/sync/operations','POST',owner.session,{operations:[{id:crypto.randomUUID(),action:'song.sync',entityId:local.id,baseVersion:2,document:{song,sections,baseRevision:2}}]})).status,200);
+  await page.evaluate(async song=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const scope=(await dispatch({action:'status'})).active.scope;
+    for (const kind of ['song','variants']) await dispatch({action:'catalog',scope,song,query:{kind}});
+  },local.id);
+  setOffline(true);await context.setOffline(true);
+  await page.evaluate(async ({song,line})=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const scope=(await dispatch({action:'status'})).active.scope;
+    const cached=await dispatch({action:'catalog',scope,song,query:{kind:'song'}});
+    if(!cached.offline || cached.structure.sections[0].lines[0].id!==line)throw new Error('No se conservó la estructura offline');
+    const document={structureRevision:cached.structure.revision,music:{key:'D',chords:[{lineId:line,placements:[{offset:0,symbol:'D7/F#'}]}]}};
+    await dispatch({action:'queue',scope,operation:{id:crypto.randomUUID(),action:'catalog.variant.write',entityId:song,baseVersion:0,document},draft:document});
+    if(!(await dispatch({action:'status'})).active.pending.some(op=>op.action==='catalog.variant.write'))throw new Error('Falta el borrador durable');
+  },{song:local.id,line});
+  setOffline(false);await context.setOffline(false);
+  const own=await page.evaluate(async song=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const scope=(await dispatch({action:'reconnect'})).active.scope;
+    return (await dispatch({action:'catalog',scope,song,query:{kind:'variants'}})).own;
+  },local.id);
+  assert.equal(own.music.chords[0].placements[0].symbol,'D7/F#');
+  const secondCode=await page.evaluate(async ()=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const id=(await dispatch({action:'status'})).active.id;
+    return (await dispatch({action:'account',id,operation:{kind:'deviceLink'}})).token;
+  });
+  const secondDevice=await api('/invitations/accept','POST',undefined,{token:secondCode,displayName:'Miembro sintético',deviceLabel:'Segundo navegador'});
+  assert.equal(secondDevice.status,200);
+  setOffline(true);await context.setOffline(true);
+  const localDraft=await page.evaluate(async song=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const scope=(await dispatch({action:'status'})).active.scope;
+    const {own,offline}=await dispatch({action:'catalog',scope,song,query:{kind:'variants'}});
+    if(!offline || own.music.key!=='D')throw new Error('No se conservó mi variante offline');
+    const document={structureRevision:own.structureRevision,music:{...own.music,key:'E'}};
+    const operation={id:crypto.randomUUID(),action:'catalog.variant.write',entityId:song,baseVersion:own.revision,document};
+    await dispatch({action:'queue',scope,operation,draft:document});
+    return operation;
+  },local.id);
+  const competing={...localDraft,id:crypto.randomUUID(),document:{...localDraft.document,music:{...localDraft.document.music,key:'F'}}};
+  assert.equal((await api('/sync/operations','POST',secondDevice.body.session,{operations:[competing]})).status,200);
+  setOffline(false);await context.setOffline(false);
+  const conflict=await page.evaluate(async song=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const state=await dispatch({action:'reconnect'});
+    const remote=await dispatch({action:'catalog',scope:state.active.scope,song,query:{kind:'variants'}});
+    return {pending:state.active.pending,remote:remote.own};
+  },local.id);
+  assert.equal(conflict.remote.music.key,'F');
+  assert.equal(conflict.pending.find(op=>op.id===localDraft.id).document.music.key,'E');
+  await page.evaluate(async ({localDraft,remote})=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const scope=(await dispatch({action:'status'})).active.scope;
+    const replacement={...localDraft,id:crypto.randomUUID(),baseVersion:remote.revision};
+    await dispatch({action:'resolve',scope,id:localDraft.id,replacement,draft:localDraft.document});
+    await dispatch({action:'reconnect'});
+  },{localDraft,remote:conflict.remote});
+  await page.evaluate(async ()=>{
+    const [{openCollaboration},{invoke}]=await Promise.all([import('/collaboration.js'),import('/adapters/web.js')]);
+    await openCollaboration(invoke,null,null,{webLocal:true});
+  });
+  const modal=page.getByRole('dialog');
+  await modal.getByRole('button',{name:'Variantes y tono por cantante',exact:true}).click();
+  await modal.getByText('Mi variante · E',{exact:true}).click();
+  await modal.getByText('Letra editada: D7/F# (posición 0)',{exact:true}).waitFor();
+  await modal.getByRole('button',{name:'Leer variante',exact:true}).click();
+  await modal.getByText(/\[D7\/F#\]Letra editada/).waitFor();
+  await modal.getByLabel('Mi tono preferido para esta canción').fill('F#');
+  await modal.getByRole('button',{name:'Guardar mi tono preferido',exact:true}).click();
+  await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'reconnect'}));
+  const preference=await page.evaluate(async ({song,singer})=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const scope=(await dispatch({action:'status'})).active.scope;
+    return dispatch({action:'catalog',scope,song,query:{kind:'singerKey',singer}});
+  },{song:local.id,singer:member.body.userId});
+  assert.equal(preference.targetKey,'F#');
+  const secondTab=await createAdapterPage(context);
+  setOffline(true);
+  const reopened=await secondTab.evaluate(async song=>{
+    const {dispatch}=await import('/adapters/collaboration.js');
+    const state=await dispatch({action:'openLocal'});
+    const own=await dispatch({action:'catalog',song,scope:state.active.scope,query:{kind:'variants'}});
+    return {offline:own.offline,key:own.own.music.key};
+  },local.id);
+  assert.deepEqual(reopened,{offline:true,key:'E'});
+  await secondTab.close();
+  setOffline(false);
   const second=await api('/workspaces','POST',bootstrap,{workspaceName:'Otra iglesia',displayName:'Otra administración',password});assert.equal(second.status,200);
   const foreign=await api('/sync/snapshot','GET',second.body.session);assert.equal(foreign.body.documents.some(d=>d.entityType==='song' && d.document.id===local.id),false);
+  assert.equal((await api('/members/'+member.body.userId,'DELETE',owner.session)).status,200);
+  const revoked=await page.evaluate(async song=>{
+    const [{dispatch},{invoke}]=await Promise.all([import('/adapters/collaboration.js'),import('/adapters/web.js')]);
+    const scope=(await dispatch({action:'status'})).active.scope;
+    let hidden=false;
+    try { await dispatch({action:'catalog',scope,song,query:{kind:'variants'}}); } catch { hidden=true; }
+    return {
+      hidden,reauthorize:(await dispatch({action:'status'})).active.needsAuthentication,
+      local:(await invoke('get_mobile_library')).songs.some(item=>item.id===song),
+      draft:(await dispatch({action:'drafts',after:''})).some(record=>record.draft.music?.key==='E'),
+    };
+  },local.id);
+  assert.deepEqual(revoked,{hidden:true,reauthorize:true,local:true,draft:true});
   await context.close();
  });
 },120000);

@@ -63,6 +63,7 @@ export async function session(db:DB,workspace:string,user:string,device:string,h
 export async function deactivateMembership(tx:Transaction,workspace:string,user:string){
   const ts=now(),deletedAt=new Date(ts).toISOString();
   await tx.execute(statement('UPDATE workspace_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',deletedAt,workspace,user));
+  await tx.execute(statement('UPDATE catalog_projectors SET enabled=0,version=version+1 WHERE workspace_id=? AND user_id=? AND enabled=1',workspace,user));
   await tx.execute(statement('UPDATE band_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',deletedAt,workspace,user));
   await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE workspace_id=? AND user_id=? AND revoked_at IS NULL',ts,workspace,user));
 }

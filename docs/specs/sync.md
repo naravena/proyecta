@@ -1,6 +1,6 @@
 # SPEC-SYNC — Sincronización y recuperación offline
 
-Estado: política de conflicto, publicación offline y recuperación heredada ratificada en S7.2; implementación pendiente.
+Estado: política de conflicto, publicación offline y recuperación heredada ratificada en S7.2; evidencia local, aceptación física pendiente.
 
 **Alcance:** Desktop, Ensayo y API; compatibilidad directa Android separada.
 
@@ -8,7 +8,7 @@ Estado: política de conflicto, publicación offline y recuperación heredada ra
 
 | ID | Estado | Comportamiento verificable | Escenarios |
 | --- | --- | --- | --- |
-| REQ-SYNC-001 | confirmado | Guardar sin red conserva cambios; el ACK tardío, conflicto o borrado remoto no descarta trabajo local. Los conflictos incompatibles se resuelven explícitamente. | QA-OFF-001, QA-OFF-002, QA-OFF-003, QA-OFF-004, QA-OFF-005, QA-SIN-002, QA-SIN-003, QA-SIN-006, QA-SIN-007, QA-SIN-008, QA-SIN-009, QA-SIN-011, QA-SIN-012, QA-SIN-022, QA-SIN-029 |
+| REQ-SYNC-001 | confirmado | Guardar sin red conserva cambios; el ACK tardío, conflicto o borrado remoto no descarta trabajo local. Los conflictos incompatibles se resuelven explícitamente. | QA-OFF-001, QA-OFF-002, QA-OFF-003, QA-OFF-004, QA-OFF-005, QA-SIN-002, QA-SIN-003, QA-SIN-006, QA-SIN-007, QA-SIN-008, QA-SIN-009, QA-SIN-011, QA-SIN-012, QA-SIN-022, QA-SIN-029, QA-SIN-031 |
 | REQ-SYNC-002 | confirmado | Un reintento autorizado de la misma escritura no duplica efectos; un lote fallido no aplica parcialmente sus operaciones. | QA-SIN-001, QA-SIN-005, QA-SIN-010, QA-SIN-013, QA-SIN-014, QA-SIN-018 |
 | REQ-SYNC-003 | confirmado | Descarga y recuperación se limitan al ámbito autorizado y nunca sustituyen la copia local por un snapshot incompleto. | QA-SIN-004, QA-SIN-015, QA-SIN-016, QA-SIN-024, QA-SIN-025, QA-SIN-027 |
 | REQ-SYNC-004 | observado | El envío explícito usa la revisión observada y conserva procedencia sin duplicar canciones ni reenviar copias obsoletas. | QA-SIN-017, QA-SIN-019, QA-SIN-020, QA-SIN-021, QA-SIN-023 |
@@ -25,7 +25,7 @@ Estado: política de conflicto, publicación offline y recuperación heredada ra
 ## Inventario inicial de retirada del transporte directo
 
 - [Persistencia heredada](../../crates/songbook-store/src/cloud.rs): `cloud_binding` identifica conexión y dispositivo, `cloud_config` contiene credencial y estado, y `cloud_songs` guarda revisión base, cambios pendientes, identificador de operación y conflicto. En la recuperación hay que considerar altas, ediciones y borrados pendientes, además de la biblioteca visible; exportar solo las canciones visibles no basta.
-- [Adaptador Android](../../apps/ensayo/src-tauri/src/lib.rs) tiene los comandos de conexión, sincronización y conflicto directo; [Ensayo web](../../apps/ensayo/web/connections.js) presenta ese flujo. El crate [turso-sync](../../crates/turso-sync/) también contiene cliente HTTPS y reconciliación usados por el almacén: retirar el transporte directo no equivale a eliminar el crate completo. Turso sigue siendo persistencia de la API.
+- El [adaptador Android](../../apps/ensayo/src-tauri/src/lib.rs) ya no registra conexión, sincronización ni resolución remota directa. La [pantalla de recuperación](../../apps/ensayo/web/connection-view.js) lee el archivo local y restaura copias explícitas. El crate [turso-sync](../../crates/turso-sync/) se conserva por su cliente HTTPS, reconciliación y verificación del formato heredado. Turso sigue siendo persistencia de la API.
 - Verificar con una base sintética actualizada que se conservan biblioteca, bases, operaciones pendientes y conflictos, también tras interrumpir y reintentar la actualización. Mantener la credencial privada fuera de recuperación/exportación, sin borrar datos reales, enviar colas heredadas a HTTPS ni buscar contenido remoto no disponible localmente.
 
 ## Ratificación S7.2
@@ -36,7 +36,7 @@ Estado: política de conflicto, publicación offline y recuperación heredada ra
 
 ## Ratificación S6 — bloque 3
 
-- **REQ-SYNC-006:** el sistema actual sincroniza una revisión musical oficial, no variantes independientes por miembro. La convivencia evita conflictos entre miembros distintos, no dos escrituras sobre la misma variante. Se conserva la regla ratificada de no perder cambios ni resolver conflictos incompatibles por última escritura. No se aprobó cambiar el momento de publicación de letra y estructura.
+- **REQ-SYNC-006:** en S6 solo existía una revisión musical oficial. Las variantes evitan conflictos entre miembros distintos, no dos escrituras sobre la misma variante. Se conserva la regla de no resolver conflictos incompatibles por última escritura. El momento de publicación offline se ratificó después en S7.2.
 - **REQ-SYNC-007 (ratificación S7.1-F/G):** al detectar la revocación se preservan las copias propias y los borradores quedan visibles en solo lectura. Se oculta la caché compartida y se conserva la cola bloqueada; recuperar el acceso no la reenvía automáticamente. No se promete detectar la revocación sin red.
-- **REQ-SYNC-008:** la conexión directa sigue implementada. «Retirar de inmediato» significa que no habrá transición de transportes en el producto objetivo; S6 no toca credenciales, despliegues ni datos locales. Inventariar y preservar los datos existentes al implementar la retirada.
+- **REQ-SYNC-008:** en S6 la conexión directa seguía disponible. Su retirada en S7.2 no toca credenciales, despliegues ni datos remotos y no mantiene ambos transportes activos.
 - Safari instalado y la interoperabilidad física no se extrapolan de WebKit o workerd.

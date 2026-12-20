@@ -819,6 +819,7 @@ test('workerd songbook: legacy proposals are read-only with explicit reuse and p
   assert.equal((await operations(s,a,[action('song.trash',songId,4)])).status,200);
   assert.equal((await operations(s,a,[action('song.purge',songId,5)])).body.code,'HISTORY_PROTECTED');
   const unreferenced=await official(s,a);
+  assert.equal((await s.request('/sync/catalog/'+unreferenced,'GET',a.session)).status,200);
   assert.equal((await operations(s,a,[action('song.trash',unreferenced,1)])).status,200);
   const purge=action('song.purge',unreferenced,2);
   s.g.failAudit(true);assert.equal((await operations(s,a,[purge])).status,500);s.g.failAudit(false);

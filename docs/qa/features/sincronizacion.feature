@@ -97,6 +97,14 @@ Característica: Sincronización
     Cuando falla la actualización, se reintenta y se vuelve a editar la biblioteca local
     Entonces no queda migración parcial, se preservan ambas versiones y la credencial original sin reenviar la cola
 
+  @QA-SIN-031 @P0 @integración_de_sistemas @automatizada
+  Escenario: Una variante offline se conserva y se resuelve explícitamente tras una carrera
+    # Entorno: PWA Chromium, IndexedDB y WASM reales; API workerd/libSQL locales; segundo dispositivo por sesión
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia
+    Dada una variante guardada de un integrante con dos sesiones
+    Cuando una sesión edita sin Internet y la otra confirma otra versión
+    Entonces la cola local no sobrescribe la revisión remota y tras resolver se lee el arreglo confirmado con sus acordes y tono
+
   @QA-SIN-012 @P0 @sistema @automatizada
   Esquema del escenario: Cola PWA y aislamiento ante ACK perdido en <motor>
     # Entorno: PWA en Chromium y WebKit; WASM/IndexedDB/SW reales, HTTP simulado cuando aplica; no dispositivo físico
