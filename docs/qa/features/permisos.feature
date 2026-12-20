@@ -41,3 +41,12 @@ Característica: Permisos
     Dadas dos iglesias con administradores tras login y un miembro sin permisos administrativos
     Cuando el administrador crea integrantes sin refuerzo adicional y luego intentan hacerlo un miembro, un administrador de otra iglesia y una sesión revocada
     Entonces solo el administrador vigente crea integrantes en su propia iglesia y los demás intentos reciben rechazo del servidor
+
+  @QA-PER-006 @P0 @integración_de_sistemas @parcial
+  Escenario: Los cambios de membresía y roles alcanzan dos dispositivos antes de sincronizar
+    # Entorno: workerd y libSQL locales, sesiones obtenidas mediante vinculación legada; transición al flujo nuevo pendiente
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: membership updates and revocation apply to both device sessions before sync replay
+    Dada una identidad con dos sesiones de dispositivo en la iglesia
+    Cuando cambia su rol y se retira su membresía de un grupo
+    Entonces ambos dispositivos reciben los permisos vigentes y dejan de ver el grupo
+    Y al dar de baja al integrante se rechazan descargas y reintentos de ambos dispositivos sin duplicar la revisión

@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (188):** automatizada: 174, parcial: 6, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (189):** automatizada: 174, parcial: 7, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 78 requisitos, 186 escenarios vinculados, 2 sin requisito y 35 requisitos sin escenario.
+**SDD:** 12 especificaciones, 78 requisitos, 187 escenarios vinculados, 2 sin requisito y 34 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -113,6 +113,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-PER-002 | [Un miembro no hereda privilegios del director](features/permisos.feature) | P0 | integración de sistemas | [`workerd: band member collaboration does not grant director, global key, administration or foreign church access`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-ID-001](../specs/id.md) |
 | QA-PER-003 | [Último administrador, versión obsoleta y baja de permisos](features/permisos.feature) | P0 | integración de sistemas | [`workerd: last legacy administrator, stale versions, membership revocation and strict bounded input`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-ID-004](../specs/id.md) |
 | QA-PER-004 | [Administrador crea integrantes sin refuerzo repetido; miembro sin permisos o de otra iglesia es rechazado](features/permisos.feature) | P0 | integración de sistemas | [`workerd: admin creates members without repeated step-up while non-admins, foreign churches and revoked sessions are rejected`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales | [REQ-ID-004](../specs/id.md) |
+| QA-PER-006 | [Los cambios de membresía y roles alcanzan dos dispositivos antes de sincronizar](features/permisos.feature) | P0 | integración de sistemas | [`workerd: membership updates and revocation apply to both device sessions before sync replay`](../../apps/api/tests/runtime.test.mjs) | parcial | workerd y libSQL locales, sesiones obtenidas mediante vinculación legada; transición al flujo nuevo pendiente | [REQ-ID-001](../specs/id.md), [REQ-SYNC-007](../specs/sync.md) |
 | QA-PST-001 | [Abrir servicios de formato anterior](features/persistencia.feature) | P0 | componente | [`old_service_files_without_metadata_still_open`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-DATA-001](../specs/data.md) |
 | QA-PST-002 | [Persistir cambios musicales sin alterar el servicio](features/persistencia.feature) | P0 | integración | [`music_changes_survive_restart_without_changing_live_preview_or_private_service_data`](../../apps/desktop/src-tauri/src/persistence.rs) | automatizada | Windows; Rust/SQLite local, sin interfaz física | [REQ-LIVE-001](../specs/live.md) |
 | QA-PST-003 | [Recuperación tras fallar al guardar el servicio](features/persistencia.feature) | P0 | integración | [`failed_production_commit_keeps_a_recoverable_pending_file_and_can_be_retried`](../../apps/desktop/src-tauri/src/persistence.rs) | automatizada | Windows; Rust/SQLite local, sin interfaz física | [REQ-DATA-001](../specs/data.md) |
@@ -228,7 +229,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-HIST-005](../specs/hist.md) | Sin escenario |
 | [REQ-HIST-006](../specs/hist.md) | [QA-REP-010](features/repertorios.feature) |
 | [REQ-HIST-007](../specs/hist.md) | Sin escenario |
-| [REQ-ID-001](../specs/id.md) | [QA-IGL-001](features/iglesias.feature), [QA-IGL-003](features/iglesias.feature), [QA-IGL-004](features/iglesias.feature), [QA-GRU-001](features/grupos.feature), [QA-GRU-002](features/grupos.feature), [QA-PER-002](features/permisos.feature), [QA-AUT-023](features/autenticacion.feature) |
+| [REQ-ID-001](../specs/id.md) | [QA-IGL-001](features/iglesias.feature), [QA-IGL-003](features/iglesias.feature), [QA-IGL-004](features/iglesias.feature), [QA-GRU-001](features/grupos.feature), [QA-GRU-002](features/grupos.feature), [QA-PER-002](features/permisos.feature), [QA-PER-006](features/permisos.feature), [QA-AUT-023](features/autenticacion.feature) |
 | [REQ-ID-002](../specs/id.md) | [QA-INT-001](features/integrantes.feature), [QA-INT-002](features/integrantes.feature), [QA-AUT-024](features/autenticacion.feature), [QA-AUT-025](features/autenticacion.feature), [QA-AUT-026](features/autenticacion.feature), [QA-AUT-028](features/autenticacion.feature), [QA-AUT-029](features/autenticacion.feature), [QA-IGL-002](features/iglesias.feature) |
 | [REQ-ID-003](../specs/id.md) | [QA-AUT-002](features/autenticacion.feature), [QA-AUT-003](features/autenticacion.feature), [QA-AUT-004](features/autenticacion.feature), [QA-AUT-005](features/autenticacion.feature), [QA-AUT-006](features/autenticacion.feature), [QA-AUT-007](features/autenticacion.feature), [QA-AUT-010](features/autenticacion.feature), [QA-AUT-011](features/autenticacion.feature), [QA-AUT-012](features/autenticacion.feature), [QA-AUT-013](features/autenticacion.feature), [QA-AUT-014](features/autenticacion.feature) |
 | [REQ-ID-004](../specs/id.md) | [QA-PER-001](features/permisos.feature), [QA-PER-003](features/permisos.feature), [QA-PER-004](features/permisos.feature), [QA-INT-003](features/integrantes.feature) |
@@ -278,14 +279,14 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-SYNC-004](../specs/sync.md) | [QA-SIN-017](features/sincronizacion.feature), [QA-SIN-019](features/sincronizacion.feature), [QA-SIN-020](features/sincronizacion.feature), [QA-SIN-021](features/sincronizacion.feature), [QA-SIN-023](features/sincronizacion.feature) |
 | [REQ-SYNC-005](../specs/sync.md) | [QA-SIN-026](features/sincronizacion.feature), [QA-SIN-028](features/sincronizacion.feature), [QA-OFF-006](features/offline.feature), [QA-OFF-007](features/offline.feature), [QA-OFF-008](features/offline.feature) |
 | [REQ-SYNC-006](../specs/sync.md) | Sin escenario |
-| [REQ-SYNC-007](../specs/sync.md) | Sin escenario |
+| [REQ-SYNC-007](../specs/sync.md) | [QA-PER-006](features/permisos.feature) |
 | [REQ-SYNC-008](../specs/sync.md) | Sin escenario |
 | [REQ-SYNC-009](../specs/sync.md) | Sin escenario |
 | [REQ-UI-001](../specs/ui.md) | [QA-PST-022](features/persistencia.feature), [QA-PRO-017](features/proyeccion.feature), [QA-OFF-009](features/offline.feature) |
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-ADMIN-003, REQ-ADMIN-004, REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-008, REQ-ID-009, REQ-ID-010, REQ-ID-011, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-007, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-ADMIN-003, REQ-ADMIN-004, REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-008, REQ-ID-009, REQ-ID-010, REQ-ID-011, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

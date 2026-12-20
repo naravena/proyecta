@@ -719,6 +719,46 @@ test('workerd songbook: a church member can synchronise a new song and later edi
  }finally{await s.close();}
 });
 
+test('workerd: membership updates and revocation apply to both device sessions before sync replay',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),group=await band(s,owner);
+    const first=(await accept(s,await invite(s,owner,group))).body;
+    const link=await s.request('/devices/link','POST',first.session);
+    assert.equal(link.status,200);
+    const second=await accept(s,link.body);
+    assert.equal(second.status,200);
+    const devices=[first,second.body];
+    for (const device of devices){
+      assert.equal((await s.request('/profile','GET',device.session)).body.role,'viewer');
+      assert((await s.request('/bands','GET',device.session)).body.bands.some(b=>b.id===group));
+    }
+
+    const memberPath='/members/'+first.userId;
+    assert.equal((await s.request(memberPath,'PATCH',owner.session,{role:'editor',expectedVersion:1})).status,200);
+    assert.equal((await s.request(`/bands/${group}/members/${first.userId}`,'DELETE',owner.session)).status,200);
+    for (const device of devices){
+      assert.equal((await s.request('/profile','GET',device.session)).body.role,'editor');
+      assert.deepEqual((await s.request('/bands','GET',device.session)).body.bands,[]);
+      assert.equal((await s.request('/members','POST',device.session,{displayName:'Synthetic'},{'Idempotency-Key':crypto.randomUUID()})).status,403);
+    }
+
+    const song=proposal().document.song,op=action('song.sync',song.id,0,{song,baseRevision:null});
+    assert.equal((await operations(s,first,[op])).status,200);
+    assert.equal((await operations(s,second.body,[op])).status,200);
+    assert.equal((await s.request(memberPath,'DELETE',owner.session)).status,200);
+    const pendingSong=proposal().document.song;
+    const pending=action('song.sync',pendingSong.id,0,{song:pendingSong,baseRevision:null});
+    for (const device of devices){
+      assert.equal((await s.request('/sync/snapshot','GET',device.session)).status,401);
+      assert.equal((await operations(s,device,[op])).status,401);
+      assert.equal((await operations(s,device,[pending])).status,401);
+    }
+    const {rows}=await s.g.db.execute({sql:'SELECT count(*) AS total FROM song_revisions WHERE workspace_id=? AND song_id IN (?,?)',args:[owner.workspaceId,song.id,pendingSong.id]});
+    assert.equal(Number(rows[0].total),1);
+  }finally{await s.close();}
+});
+
 test('workerd song sync: isolates churches, rejects revoked membership and rolls back audit failure',async()=>{
  const s=await setup();try{
   const a=await s.owner(),member=(await accept(s,await invite(s,a))).body;
