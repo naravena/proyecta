@@ -3,12 +3,10 @@ import {type Env,write,row,statement,authenticate,admin,audit,session,rate} from
 import {ensure,now,uuid,token,digest,equal,body,id,name,credential,password,hashPassword,verifyPassword} from './security';
 import {SELECTABLE_PROFILE_FILTER,enrollmentProfile} from './permissions';
 
-async function provisionWorkspace(tx:Transaction,workspace:string,workspaceName:string,user:string,device:string,secret:string,auditAction:string,newOwner?:{display:string;encoded:string}){
-  if(newOwner){
-    await tx.execute(statement('INSERT INTO users(id,display_name) VALUES (?,?)',user,newOwner.display));
-    await tx.execute(statement('INSERT INTO admin_credentials(user_id,password_hash) VALUES (?,?)',user,newOwner.encoded));
-  }
-  await tx.execute(statement('INSERT INTO workspaces(id,name) VALUES (?,?)',workspace,workspaceName));
+async function provisionWorkspace(tx:Transaction,workspace:string,workspaceName:string,user:string,device:string,secret:string,auditAction:string,newOwner:{display:string;encoded:string}){
+  await tx.execute(statement('INSERT INTO users(id,display_name) VALUES (?,?)',user,newOwner.display));
+  await tx.execute(statement('INSERT INTO admin_credentials(user_id,password_hash) VALUES (?,?)',user,newOwner.encoded));
+  await tx.execute(statement("INSERT INTO workspaces(id,name,identity_model) VALUES (?,?,'single_admin')",workspace,workspaceName));
   await tx.execute(statement("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'admin')",workspace,user));
   await tx.execute(statement('INSERT INTO workspace_owners VALUES (?,?)',workspace,user));
   await tx.execute(statement('INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',device,user,'Bootstrap'));
@@ -34,17 +32,11 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
   }
   if(path==='/workspaces' && req.method==='POST'){
     ensure(equal(req.headers.get('authorization')?.replace(/^Bearer /,'')||'',env.BOOTSTRAP_TOKEN),401,'UNAUTHENTICATED');
-    const b=await body(req,['workspaceName'],['displayName','password','ownerUserId']);
+    const b=await body(req,['workspaceName','displayName','password']);
     const workspaceName=name(b.workspaceName),workspace=uuid(),device=uuid(),secret=token();
-    const existingOwner=b.ownerUserId!==undefined;
-    if(existingOwner){ensure(b.displayName===undefined && b.password===undefined);}
-    const user=existingOwner?id(b.ownerUserId):uuid();
-    const newOwner=existingOwner?undefined:{display:name(b.displayName),encoded:await hashPassword(password(b.password))};
+    const user=uuid();
+    const newOwner={display:name(b.displayName),encoded:await hashPassword(password(b.password))};
     await write(db,async tx=>{
-      if(existingOwner){
-        ensure(await row(tx,'SELECT 1 FROM users WHERE id=?',user),404,'NOT_FOUND');
-        ensure(await row(tx,'SELECT 1 FROM admin_credentials WHERE user_id=?',user),404,'NOT_FOUND');
-      }
       await provisionWorkspace(tx,workspace,workspaceName,user,device,secret,'workspace.create',newOwner);
     });
     return {userId:user,workspaceId:workspace,workspaceName,deviceId:device,session:secret};
@@ -55,7 +47,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     return write(db,async tx=>{
       const inv=await row(tx,`SELECT i.* FROM invitations i JOIN workspaces w ON w.id=i.workspace_id
         WHERE i.token_hash=? AND i.expires_at>? AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL
-          AND (i.target_user_id IS NULL OR (? AND (i.initial_enrollment=1 OR i.source_session_hash IS NOT NULL)))`,invited,now(),b.includeKind===true?1:0);
+          AND ((i.target_user_id IS NULL AND w.identity_model='legacy') OR (? AND (i.initial_enrollment=1 OR i.source_session_hash IS NOT NULL)))`,invited,now(),b.includeKind===true?1:0);
       ensure(inv,401,'UNAUTHENTICATED');
       const creator=await row(tx,'SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.created_by);ensure(creator,401,'UNAUTHENTICATED');
       if(inv.initial_enrollment===1){
@@ -96,7 +88,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
         const sessionHash=digest(secret);
         await session(tx,workspace,user,device,sessionHash);
         // Keep the existing restrictions on sessions obtained without independent account proof.
-        await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash) VALUES (?)',sessionHash));
+        await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash,individual) VALUES (?,1)',sessionHash));
         await audit(tx,{user,workspace,device,hash:sessionHash,role:'viewer',owner:false,reinforced:0},'invitation.consume',user);
         return String(target.display_name);
       }
@@ -106,8 +98,10 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       if(linkExisting){
         ensure(inv.target_user_id===null && hash,401,'UNAUTHENTICATED');
         const actor=await authenticate(tx,hash);
+        ensure(!await row(tx,`SELECT 1 FROM workspaces WHERE id IN (?,?) AND identity_model='single_admin'`,workspace,actor.workspace),403,'FORBIDDEN');
         user=actor.user;device=actor.device;
       }
+      if(inv.target_user_id===null) ensure(await row(tx,"SELECT 1 FROM workspaces WHERE id=? AND identity_model='legacy'",workspace),401,'UNAUTHENTICATED');
       if(inv.target_user_id!==null){
         ensure(inv.target_user_id===inv.created_by && inv.band_id===null,401,'UNAUTHENTICATED');
         user=String(inv.target_user_id);
@@ -152,7 +146,8 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       }
       await session(tx,workspace,user,device,digest(secret));
       const restrictionSource=sourceHash || (linkExisting?hash:undefined);
-      if(b.profileId!==undefined || (restrictionSource && await row(tx,'SELECT 1 FROM selected_profile_sessions WHERE token_hash=?',restrictionSource))) await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash) VALUES (?)',digest(secret)));
+      const restriction=restrictionSource && await row(tx,'SELECT individual FROM selected_profile_sessions WHERE token_hash=?',restrictionSource);
+      if(b.profileId!==undefined || restriction) await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash,individual) VALUES (?,?)',digest(secret),restriction?restriction.individual:0));
       await audit(tx,{user,workspace,device,hash:digest(secret),role:'viewer',owner:false,reinforced:0},'invitation.consume',user);
       return linkedName;
     });
@@ -169,7 +164,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     if(hasUuid){
       const userFilter=id(b.userId),workspaceFilter=id(b.workspaceId);
       await rate(db,env,'password',userFilter,5,900000);
-      candidates=(await db.execute(statement(`SELECT c.user_id,c.password_hash,c.version,w.id AS workspace_id,w.name AS workspace_name,u.display_name FROM admin_credentials c JOIN workspace_members m ON m.user_id=c.user_id JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=c.user_id WHERE c.user_id=? AND m.workspace_id=? AND m.role='admin' AND m.deleted_at IS NULL AND w.deleted_at IS NULL`,userFilter,workspaceFilter))).rows;
+      candidates=(await db.execute(statement(`SELECT c.user_id,c.password_hash,c.version,w.id AS workspace_id,w.name AS workspace_name,u.display_name FROM admin_credentials c JOIN workspace_members m ON m.user_id=c.user_id JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=c.user_id WHERE c.user_id=? AND m.workspace_id=? AND m.deleted_at IS NULL AND w.deleted_at IS NULL`,userFilter,workspaceFilter))).rows;
     }else{
       const workspaceLookup=name(b.workspaceName);
       const displayLookup=typeof b.displayName==='string' && b.displayName.trim()!==''?name(b.displayName):null;
@@ -190,10 +185,12 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       const current=await row(tx,'SELECT * FROM admin_credentials WHERE user_id=?',user);
       ensure(current?.password_hash===stored.password_hash && current?.version===stored.version,401,'UNAUTHENTICATED');
       ensure(!await row(tx,'SELECT 1 FROM temporary_credentials WHERE user_id=?',user),401,'UNAUTHENTICATED');
-      ensure(await row(tx,`SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.user_id=? AND m.role='admin' AND m.deleted_at IS NULL AND w.deleted_at IS NULL`,workspace,user),401,'UNAUTHENTICATED');
+      const membership=await row(tx,`SELECT m.role FROM workspace_members m JOIN workspaces w ON w.id=m.workspace_id
+        WHERE m.workspace_id=? AND m.user_id=? AND m.deleted_at IS NULL AND w.deleted_at IS NULL`,workspace,user);
+      ensure(membership && (hasUuid || membership.role==='admin'),401,'UNAUTHENTICATED');
       await tx.execute(statement('INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',device,user,label));
       await session(tx,workspace,user,device,digest(secret));
-      await audit(tx,{user,workspace,device,hash:digest(secret),role:'admin',owner:false,reinforced:0},'session.login',device);
+      await audit(tx,{user,workspace,device,hash:digest(secret),role:String(membership.role),owner:false,reinforced:0},'session.login',device);
     });
     return {userId:user,workspaceId:workspace,workspaceName,displayName,session:secret,deviceId:device};
   }

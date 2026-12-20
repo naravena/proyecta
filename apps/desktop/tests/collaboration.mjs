@@ -303,8 +303,9 @@ let browser;
           });
           await page.getByText('No hay iglesias vinculadas', { exact: false }).waitFor();
           assert.equal(await page.getByLabel('Clave local', { exact: false }).count(), 0);
-          await page.getByRole('button', { name: 'Bloquear perfiles' }).first().click();
-          await page.getByRole('button', { name: 'Desbloquear con Windows' }).waitFor();
+          await page.getByRole('button', { name: 'Usar solo este dispositivo' }).click();
+          await page.getByText('Modo solo local.',{exact:false}).waitFor();
+          assert.equal(await page.getByRole('button', { name: 'Desbloquear con Windows' }).count(),0);
           assert.equal(await page.getByLabel('Clave local', { exact: false }).count(), 0);
         } finally { await page.close(); }
       },
@@ -633,7 +634,7 @@ let browser;
           assert.deepEqual(errors, []);
 
           await page.setViewportSize({ width: 1024, height: 768 });
-          await page.getByRole('button', { name: 'Bloquear perfiles' }).click();
+          await page.getByRole('button', { name: 'Usar solo este dispositivo' }).click();
           });
         });
       },

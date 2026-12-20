@@ -266,6 +266,22 @@ impl ApiClient {
     pub async fn bands(&self) -> Result<Value, ApiFailure> {
         self.request("/bands", None).await
     }
+    pub async fn account_login(
+        base: &str,
+        workspace: Uuid,
+        user: Uuid,
+        password: &str,
+        label: &str,
+    ) -> Result<Value, ApiFailure> {
+        Self::new_anonymous(base)?
+            .request(
+                "/admin/login",
+                Some(serde_json::json!({
+                    "workspaceId":workspace,"userId":user,"password":password,"deviceLabel":label
+                })),
+            )
+            .await
+    }
     pub async fn members(&self) -> Result<Value, ApiFailure> {
         self.request("/members", None).await
     }
@@ -417,6 +433,22 @@ impl ApiClient {
     pub async fn invite_member(&self, user: Uuid) -> Result<Value, ApiFailure> {
         self.request("/invitations", Some(serde_json::json!({"userId":user})))
             .await
+    }
+    pub async fn offer_succession(&self, user: Uuid) -> Result<Value, ApiFailure> {
+        self.request("/admin/transfer", Some(serde_json::json!({"userId":user})))
+            .await
+    }
+
+    pub async fn accept_succession(
+        &self,
+        token: &str,
+        password: &str,
+    ) -> Result<Value, ApiFailure> {
+        self.request(
+            "/admin/transfer/accept",
+            Some(serde_json::json!({"token":token,"password":password})),
+        )
+        .await
     }
     pub async fn revoke_invitation(&self, invitation: &str) -> Result<Value, ApiFailure> {
         if invitation.len() != 64 || !invitation.bytes().all(|c| c.is_ascii_hexdigit()) {

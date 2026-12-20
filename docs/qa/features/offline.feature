@@ -1,6 +1,18 @@
 # language: es
 Característica: Offline
 
+  @QA-OFF-013 @P0 @integración @parcial
+  Escenario: La revocación oculta la caché y conserva los borradores sin reenviar la cola
+    # Entorno: Rust/SQLite local y PWA Chromium con workerd/libSQL; aceptación física pendiente
+    # Prueba: crates/songbook-store/src/api.rs :: revocation_quarantines_existing_operations_without_discarding_the_draft
+    # Prueba: crates/songbook-store/src/collaboration.rs :: revoked_session_stops_sync_and_requires_relogin_preserving_local_data
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: PWA y API local: revocar conserva borradores y bloquea el reenvío tras iniciar sesión
+    Dada una sesión con cancionero compartido en caché y cambios locales en cola
+    Cuando se detecta la revocación
+    Entonces se oculta la caché sin borrarla y los borradores se conservan
+    Y la cola anterior no se reenvía automáticamente
+    Y el integrante puede usar solo este dispositivo sin bloquear el almacén local
+
   @QA-OFF-001 @P0 @integración @automatizada
   Escenario: Una edición offline sobrevive a un pull conflictivo
     # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos

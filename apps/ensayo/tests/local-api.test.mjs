@@ -29,6 +29,7 @@ async function withPwaApiHarness(prefix, run) {
     server=await startPwaServer(resolve('apps/ensayo/web'),()=>0);
     async function legacyInvite(owner){
       const token=secret();
+      await g.db.execute({sql:"UPDATE workspaces SET identity_model='legacy' WHERE id=?",args:[owner.workspaceId]});
       await g.db.execute({sql:'INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at) VALUES (?,?,?,?)',
         args:[createHash('sha256').update(token).digest('hex'),owner.workspaceId,owner.userId,Date.now()+86400000]});
       return {token};
@@ -49,11 +50,19 @@ async function withPwaApiHarness(prefix, run) {
       });
       return context;
     };
+    const createAdapterPage=async context=>{
+      const page=await context.newPage();
+      const url=new URL('/local-adapter-fixture',server.baseUrl).href;
+      await page.route(url,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Adapter fixture</title>'}));
+      await page.goto(url);
+      return page;
+    };
     await run({
       api,
       bootstrap,
       server,
       createContext,
+      createAdapterPage,
       legacyInvite,
       setOffline: value => { offline = Boolean(value); },
     });
@@ -65,14 +74,14 @@ async function withPwaApiHarness(prefix, run) {
 }
 
 test('PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia',async()=>{
- await withPwaApiHarness('proyecta-pwa-api-', async ({ api, bootstrap, server, createContext, setOffline, legacyInvite }) => {
+ await withPwaApiHarness('proyecta-pwa-api-', async ({ api, bootstrap, createContext, createAdapterPage, setOffline, legacyInvite }) => {
   const password='contraseña sintética administrativa';
   const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Administración sintética',workspaceName:'Iglesia sintética',password});assert.equal(boot.status,200);
   const owner=boot.body;assert.equal((await api('/admin/reinforce','POST',owner.session,{password})).status,200);
   const member=await api('/members','POST',owner.session,{displayName:'Miembro sintético'});assert.equal(member.status,200);
   const invitation=await legacyInvite(owner);
   const context=await createContext();
-  const page=await context.newPage();await page.goto(server.baseUrl);
+  const page=await createAdapterPage(context);
   const linkedId=await page.evaluate(async ({token,userId})=>{
    const {dispatch}=await import('/adapters/collaboration.js');
    await dispatch({action:'openLocal'});
@@ -80,6 +89,7 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
    if (!available.profiles.some(p=>p.userId===userId)) throw new Error('Perfil precreado no disponible');
    const linked=await dispatch({action:'link',base:'https://api.synthetic.test/v1',token,name:'Miembro sintético',label:'Navegador',profileId:userId});
    await dispatch({action:'activate',id:linked.profiles[0].id,band:null});await dispatch({action:'reconnect'});
+   await import('/adapters/web.js');
    const wasm=await import('/wasm/proyecta_ensayo_web.js');await wasm.default();
    return linked.profiles[0].userId;
   },{token:invitation.token,userId:member.body.userId});
@@ -111,15 +121,14 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
 },120000);
 
 test('PWA y API local: vínculo secundario por QR conserva identidad y nombre',async()=>{
-  await withPwaApiHarness('proyecta-device-qr-',async ({api,bootstrap,server,createContext})=>{
+  await withPwaApiHarness('proyecta-device-qr-',async ({api,bootstrap,createContext,createAdapterPage})=>{
     const owner=await api('/bootstrap','POST',bootstrap,{displayName:'Admin',workspaceName:'Iglesia QR',password:'contraseña administrativa sintética'});
     assert.equal(owner.status,200);
     const member=await api('/members','POST',owner.body.session,{displayName:'Perfil QR'});
     assert.equal(member.status,200);
     const invitation=await api('/invitations','POST',owner.body.session,{userId:member.body.userId});
     assert.equal(invitation.status,200);
-    const first=await (await createContext()).newPage(),second=await (await createContext()).newPage();
-    await Promise.all([first.goto(server.baseUrl),second.goto(server.baseUrl)]);
+    const [first,second]=await Promise.all([createContext(),createContext()].map(async context=>createAdapterPage(await context)));
     const issued=await first.evaluate(async token=>{
       const {dispatch}=await import('/adapters/collaboration.js');
       const base='https://api.synthetic.test/v1';
@@ -142,6 +151,63 @@ test('PWA y API local: vínculo secundario por QR conserva identidad y nombre',a
     assert.equal(issued.profile.userId,member.body.userId);
     assert.equal(linked.profile.userId,member.body.userId);
     assert.equal(linked.profile.displayName,'Perfil QR');
+    assert.equal((await api('/admin/reinforce','POST',owner.body.session,{password:'contraseña administrativa sintética'})).status,200);
+    const succession=await api('/admin/transfer','POST',owner.body.session,{userId:member.body.userId});
+    assert.equal(succession.status,200);
+    const newRole=await second.evaluate(async ({id,token})=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      const password='contraseña sintética del sucesor';
+      await dispatch({action:'account',id,operation:{kind:'acceptSuccession',token,password}});
+      const login=await dispatch({action:'accountLogin',id,password,label:'Navegador sucesor'});
+      return (await dispatch({action:'account',id:login.linkedProfileId,operation:{kind:'profile'}})).role;
+    },{id:linked.profile.id,token:succession.body.token});
+    assert.equal(newRole,'admin');
+  });
+},120000);
+
+test('PWA y API local: revocar conserva borradores y bloquea el reenvío tras iniciar sesión',async()=>{
+  await withPwaApiHarness('proyecta-revoked-queue-',async ({api,bootstrap,createContext,createAdapterPage,setOffline})=>{
+    const workspaceName='Iglesia cuarentena',password='contraseña administrativa sintética';
+    const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Admin',workspaceName,password});
+    assert.equal(boot.status,200);
+    const page=await createAdapterPage(await createContext());
+    const login=async()=>page.evaluate(async ({workspaceName,password})=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      await dispatch({action:'openLocal'});
+      const linked=await dispatch({action:'adminLogin',base:'https://api.synthetic.test/v1',workspaceName,password,label:'Navegador cuarentena'});
+      await dispatch({action:'activate',id:linked.linkedProfileId});
+      return dispatch({action:'reconnect'});
+    },{workspaceName,password});
+    const state=await login();
+    const scope=state.active.scope,draftId=crypto.randomUUID(),songId=crypto.randomUUID();
+    setOffline(true);
+    await page.evaluate(async ({scope,draftId,songId})=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      await dispatch({action:'queue',scope,operation:{id:draftId,action:'song.sync',entityId:songId,baseVersion:0,
+        document:{baseRevision:null,song:{id:songId,title:'En cuarentena',author:'Sintético',slides:[{id:crypto.randomUUID(),body:'Verso'}],chords:'',notes:''}}},
+        draft:{title:'En cuarentena'}});
+    },{scope,draftId,songId});
+    const devices=await api('/sessions','GET',boot.body.session);
+    const browserDevice=devices.body.devices.find(device=>device.label==='Navegador cuarentena');
+    assert.equal((await api('/sessions/'+browserDevice.id,'DELETE',boot.body.session)).status,200);
+    setOffline(false);
+    const restricted=await page.evaluate(async ({scope,draftId})=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      const status=await dispatch({action:'reconnect'});
+      const drafts=await dispatch({action:'drafts',after:''});
+      let writable=true;
+      try { await dispatch({action:'saveDraft',scope,id:draftId,draft:{title:'No debe guardar'}}); }
+      catch { writable=false; }
+      return {revoked:status.active.needsAuthentication,drafts,writable};
+    },{scope,draftId});
+    assert.equal(restricted.revoked,true);
+    assert.equal(restricted.writable,false);
+    assert.equal(restricted.drafts[0].draft.title,'En cuarentena');
+    const resumed=await login();
+    assert.equal(resumed.active.pending[0].id,draftId);
+    assert.equal(resumed.active.needsAuthentication,false);
+    const serverState=await api('/sync/snapshot','GET',boot.body.session);
+    assert.equal(serverState.body.documents.some(item=>item.document.id===songId),false);
   });
 },120000);
 

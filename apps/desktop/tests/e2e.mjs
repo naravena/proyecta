@@ -776,11 +776,10 @@ await runSuite(suiteName, smokeOnly ? [{
         const { operator } = firstRun;
         await operator.locator('[data-action="shared-library"]').click();
         const ws = operator.locator('.shared-workspace');
-        await ws.getByRole('button', {name:'Bloquear perfiles'}).waitFor();
-        await ws.getByRole('button', {name:'Bloquear perfiles'}).click();
-        await ws.getByRole('button', {name:'Desbloquear con Windows'}).waitFor();
+        await ws.getByRole('button', {name:'Usar solo este dispositivo'}).click();
+        await ws.getByText('Modo solo local.',{exact:false}).waitFor();
         assert.equal(await ws.getByLabel('Clave local', {exact:false}).count(), 0);
-        assert.equal((await desktopInvoke(operator, 'shared_action', {request:{action:'status'}})).unlocked, false);
+        assert.equal((await desktopInvoke(operator, 'shared_action', {request:{action:'status'}})).unlocked, true);
         assert.ok((await readFile(join(dataDir, 'profiles.windows-key'))).length > 32);
         await ws.locator('[data-shared="close"]').click();
         await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
@@ -789,7 +788,7 @@ await runSuite(suiteName, smokeOnly ? [{
         const restarted = (await startApp()).operator;
         await restarted.locator('[data-action="shared-library"]').click();
         const reopened = restarted.locator('.shared-workspace');
-        await reopened.getByRole('button', {name:'Bloquear perfiles'}).waitFor();
+        await reopened.getByRole('button', {name:'Usar solo este dispositivo'}).waitFor();
         assert.deepEqual((await desktopInvoke(restarted, 'shared_action', {request:{action:'status'}})).profiles, []);
       }),
   },

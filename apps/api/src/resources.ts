@@ -1,5 +1,5 @@
 import type {Client} from '@libsql/client/web';
-import {write,row,statement,authenticate,admin,bandMember,audit} from './database';
+import {write,row,statement,authenticate,admin,bandMember,audit,deactivateMembership} from './database';
 import {ensure,now,uuid,token,digest,body,id,name} from './security';
 import {INITIAL_ENROLLMENT_FILTER,enrollmentProfile} from './permissions';
 
@@ -44,7 +44,8 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
       WHERE m.workspace_id=? AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND w.deleted_at IS NULL
       AND (?='admin' OR EXISTS (SELECT 1 FROM band_members s WHERE s.workspace_id=m.workspace_id AND s.band_id=m.band_id AND s.user_id=? AND s.deleted_at IS NULL))
       ORDER BY m.band_id,u.display_name,m.user_id`,a.workspace,a.role,a.user))).rows.map(m=>({...m,protected:Boolean(m.protected)}));
-    return {members,bandMembers};
+    const workspace=await row(tx,'SELECT identity_model FROM workspaces WHERE id=?',a.workspace);
+    return {members,bandMembers,singleAdmin:workspace?.identity_model==='single_admin',canOfferSuccession:a.owner && workspace?.identity_model==='single_admin'};
   });
   const simple=(path==='/profile' && ['GET','PATCH'].includes(method)) || (path==='/sessions' && method==='GET') || (path==='/audit' && method==='GET');
   if(simple){
@@ -146,10 +147,13 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
           await tx.execute(statement('UPDATE band_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND band_id=? AND user_id=?',new Date().toISOString(),a.workspace,band,user));
         }else {
           admin(a,false);ensure(b?.role==='member'||b?.role==='director');ensure(Number.isSafeInteger(b.expectedVersion) && b.expectedVersion===existing.version,409,'CONFLICT');
-          // Protected responsibilities cannot be removed by this generic endpoint.
-          ensure(existing.protected===0 || b.role==='director',403,'FORBIDDEN');
+          const single=await row(tx,"SELECT 1 FROM workspaces WHERE id=? AND identity_model='single_admin'",a.workspace);
+          // Legacy protected roles and the administrator's implicit authority are not removable here.
+          ensure(existing.protected===0 || b.role==='director' || (single && target.role!=='admin'),403,'FORBIDDEN');
           await tx.execute(statement('UPDATE band_members SET role=?,protected=?,version=version+1 WHERE workspace_id=? AND band_id=? AND user_id=?',b.role,b.role==='director'?1:0,a.workspace,band,user));
-          if(b.role==='director' && existing.role!=='director') await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL AND token_hash IN (SELECT token_hash FROM selected_profile_sessions)',now(),user,a.workspace));
+          if(b.role==='director' && existing.role!=='director') await tx.execute(statement(`UPDATE sessions SET revoked_at=?,reinforced_until=0
+            WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL AND token_hash IN
+            (SELECT token_hash FROM selected_profile_sessions WHERE individual=0)`,now(),user,a.workspace));
         }
       }
       await audit(tx,a,'band.member.'+method.toLowerCase(),user);return {ok:true};
@@ -167,6 +171,7 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
       ensure(!await row(tx,'SELECT 1 FROM workspace_owners WHERE workspace_id=? AND user_id=?',a.workspace,user),403,'FORBIDDEN');
       const target=await row(tx,'SELECT * FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',a.workspace,user);ensure(target,404,'NOT_FOUND');
       ensure(Number.isSafeInteger(b.expectedVersion) && b.expectedVersion===target.version,409,'CONFLICT');
+      if(nextRole==='admin') ensure(!await row(tx,"SELECT 1 FROM workspaces WHERE id=? AND identity_model='single_admin'",a.workspace),409,'CONFLICT');
       const roleToSave=typeof nextRole==='string'?nextRole:String(target.role);
       if(typeof nextRole==='string' && target.role==='admin' && nextRole!=='admin') ensure(await row(tx,"SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id<>? AND role='admin' AND deleted_at IS NULL",a.workspace,user),409,'CONFLICT');
       await tx.execute(statement('UPDATE workspace_members SET role=?,version=version+1 WHERE workspace_id=? AND user_id=?',roleToSave,a.workspace,user));
@@ -186,11 +191,7 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
       ensure(!await row(tx,'SELECT 1 FROM workspace_owners WHERE workspace_id=? AND user_id=?',a.workspace,user),403,'FORBIDDEN');
       const target=await row(tx,'SELECT * FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',a.workspace,user);ensure(target,404,'NOT_FOUND');
       if(target.role==='admin') ensure(await row(tx,"SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id<>? AND role='admin' AND deleted_at IS NULL",a.workspace,user),409,'CONFLICT');
-      const ts=now();
-      const deletedAt=new Date(ts).toISOString();
-      await tx.execute(statement('UPDATE workspace_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',deletedAt,a.workspace,user));
-      await tx.execute(statement('UPDATE band_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',deletedAt,a.workspace,user));
-      await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE workspace_id=? AND user_id=? AND revoked_at IS NULL',ts,a.workspace,user));
+      await deactivateMembership(tx,a.workspace,user);
       await audit(tx,a,'member.delete',user);return {ok:true};
     });
   }

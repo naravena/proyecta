@@ -60,3 +60,9 @@ export async function audit(db:DB,a:Identity,action:string,subject:string){
 export async function session(db:DB,workspace:string,user:string,device:string,hash:string){
   await db.execute(statement('INSERT INTO sessions(token_hash,workspace_id,user_id,device_id,expires_at) VALUES (?,?,?,?,?)',hash,workspace,user,device,now()+30*86400000));
 }
+export async function deactivateMembership(tx:Transaction,workspace:string,user:string){
+  const ts=now(),deletedAt=new Date(ts).toISOString();
+  await tx.execute(statement('UPDATE workspace_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',deletedAt,workspace,user));
+  await tx.execute(statement('UPDATE band_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',deletedAt,workspace,user));
+  await tx.execute(statement('UPDATE sessions SET revoked_at=?,reinforced_until=0 WHERE workspace_id=? AND user_id=? AND revoked_at IS NULL',ts,workspace,user));
+}

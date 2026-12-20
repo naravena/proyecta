@@ -1,6 +1,17 @@
 # language: es
 Característica: Permisos
 
+  @QA-PER-007 @P0 @integración_de_sistemas @parcial
+  Escenario: El sucesor acepta antes de que cambie el administrador único
+    # Entorno: workerd/libSQL locales; consumidores y aceptación física pendientes
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: administrator succession is atomic and leaves legacy owners untouched
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: PWA y API local: vínculo secundario por QR conserva identidad y nombre
+    Dada una iglesia nueva con un administrador y un integrante sucesor designado
+    Cuando el sucesor acepta y configura su contraseña
+    Entonces el relevo conserva exactamente un administrador y revoca las sesiones anteriores del sucesor
+    Y el titular saliente conserva su perfil sin administración ni dirección
+    Y las iglesias legadas no pueden usar este relevo
+
   @QA-PER-005 @P0 @integración @parcial
   Escenario: Confirmar expresamente los cambios de rol y la baja de un integrante
     # Entorno: Chromium con IPC Desktop simulado; autoridad real y aceptación física se verifican por separado

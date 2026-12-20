@@ -11,6 +11,16 @@ const scopeOf = (p, band) => `${p.id}:${p.workspaceId}:${p.userId}:${band || ''}
 const profileInfo = id => { const p = profiles.find(p=>p.id === id); if ((!key && !localOpen) || !p) throw new Error('Abre un perfil local'); return p; };
 const profile = id => { const p=profileInfo(id);if(!p.session) throw new Error('Vuelve a iniciar sesión o vincular el dispositivo');return p; };
 const requireScope = scope => { if (!active || active.scope !== scope) throw new Error('El perfil o banda cambió; no se guardó en otro ámbito'); return active; };
+const revocationKey = p => `revocation:${p.base}:${p.workspaceId}:${p.userId}`;
+async function cacheHidden(p, data) {
+  const marker = p && await read(revocationKey(p));
+  return Boolean(marker && (data.revocation !== marker || data.snapshot));
+}
+async function requireWritable(a) {
+  if (a.needsAuthentication && await cacheHidden(profileInfo(a.id), await read(a.scope) || fresh())) {
+    throw new Error('Sin acceso compartido: el borrador se conserva en solo lectura');
+  }
+}
 async function vaultSave() {
   if (localOpen) {
     const saved=await update('local-profiles',current=>{
@@ -68,10 +78,10 @@ async function request(p,path,body,method,operation) {
 }
 async function status() {
   const data = active ? await read(active.scope) || fresh() : null;
-  const availableSongs = data
+  const activeProfile = active ? profiles.find(item => item.id === active.id) : null;
+  const availableSongs = data && !await cacheHidden(activeProfile,data)
     ? Object.values(data.documents || {}).filter(row => row.entityType === 'song' && row.document?.deleted !== true && row.document?.song).length
     : 0;
-  const activeProfile = active ? profiles.find(item => item.id === active.id) : null;
   const revoked = Boolean(active && (!activeProfile?.session || active.needsAuthentication));
   const phase = !active ? null : revoked ? 'reauthorize' : active.phase || (data?.snapshot ? 'download' : 'complete');
   return {
@@ -92,7 +102,8 @@ async function status() {
 }
 export async function officialSongs() {
   if (!active) return [];
-  const data = await read(active.scope) || fresh();
+  const a=active,data = await read(a.scope) || fresh();
+  if (await cacheHidden(profileInfo(a.id),data) || active?.scope!==a.scope) return [];
   return Object.values(data.documents || {})
     .filter(row => row.entityType === 'song' && row.document?.deleted !== true && row.document?.song)
     .map(row => row.document.song);
@@ -101,10 +112,11 @@ export async function sharedSongState() {
   if (!active) return {scope:null,rows:[],edits:{}};
   const scope=active.scope,data=await read(scope) || fresh();
   if (active?.scope!==scope) throw new Error('El perfil cambió; vuelve a abrir la canción.');
-  return {scope,rows:Object.values(data.documents || {}).filter(row=>row.entityType==='song' && !row.document?.deleted && row.document?.song),edits:data.songEdits || {}};
+  const hidden=await cacheHidden(profileInfo(active.id),data);
+  return {scope,rows:hidden?[]:Object.values(data.documents || {}).filter(row=>row.entityType==='song' && !row.document?.deleted && row.document?.song),edits:data.songEdits || {}};
 }
 export async function saveSharedSong(scope,song,base,original) {
-  requireScope(scope);
+  await requireWritable(requireScope(scope));
   await update(scope,data=>{
     requireScope(scope);data ||= fresh();data.songEdits ||= {};
     const previous=data.songEdits[song.id];
@@ -122,8 +134,15 @@ async function cycle() {
   try {
     const actor = await request(p,'/profile'); still();
     if (actor.userId !== p.userId || actor.workspaceId !== p.workspaceId) throw new Error('La sesión no corresponde a esta cola local');
-    const data = await read(current.scope) || fresh();
-    const operations = data.pending.slice(0,1);
+    const marker=await read(revocationKey(p));
+    let data = await read(current.scope) || fresh();
+    if(marker && data.revocation!==marker){
+      data=await update(current.scope,value=>{
+        still();value ||= fresh();
+        return {...value,revocation:marker,quarantined:value.pending.map(op=>op.id),cursor:null,snapshot:true,staging:{}};
+      });
+    }
+    const operations = data.pending.filter(op=>!data.quarantined?.includes(op.id)).slice(0,1);
     let rejected = null;
     if (operations.length) {
       try {
@@ -189,6 +208,7 @@ async function cycle() {
       active.needsAuthentication=error.status===401;
       active.phase=error.status===401?'reauthorize':'error';
       if (error.status===401) {
+        await update(revocationKey(p),()=>crypto.randomUUID());
         p.session='';
         try { await vaultSave(); } catch {}
       }
@@ -263,6 +283,8 @@ export async function dispatch(r) {
       }
       return status();
     }
+    case 'localOnly':
+      generation++;active=null;return status();
     case 'status':
     case 'syncStatus':return status();
     case 'invitationProfiles': return request({base:r.base},'/invitations/profiles',{token:r.token,includeKind:true});
@@ -289,6 +311,14 @@ export async function dispatch(r) {
       if (generation!==epoch) throw new Error('El perfil cambió');
       return saveAuthProfile(r.base, displayName || r.workspaceName, result, r.workspaceName);
     }
+    case 'accountLogin': {
+      const p=profileInfo(r.id), epoch=generation;
+      const result=await request({base:p.base},'/admin/login',{
+        workspaceId:p.workspaceId,userId:p.userId,password:r.password,deviceLabel:r.label,
+      });
+      if (generation!==epoch) throw new Error('El perfil cambió');
+      return saveAuthProfile(p.base,p.displayName,result,p.workspaceName);
+    }
     case 'recoverAdminCode':return request({base:r.base},'/recovery/code',{userId:r.userId,code:r.code,password:r.password});
     case 'recoverTemporary':return request({base:r.base},'/recovery/temporary',{userId:r.userId,workspaceId:r.workspaceId,temporaryPassword:r.temporaryPassword,password:r.password});
     case 'bands': {
@@ -312,6 +342,7 @@ export async function dispatch(r) {
     case 'reconnect': if (active) {profile(active.id);active.stopped = false; retryAt = 0; } await sync();return status();
     case 'syncLocalSongbook': {
       const a=requireScope(r.scope ?? active?.scope),authenticated=Boolean(profileInfo(a.id).session);
+      await requireWritable(a);
       const local=(await read('library'))?.library?.songs || [];
       let queued=0;
       await update(a.scope,data=>{
@@ -356,13 +387,14 @@ export async function dispatch(r) {
     }
     case 'documents': {
       const a=requireScope(active?.scope),data=await read(a.scope) || fresh();
+      if (await cacheHidden(profileInfo(a.id),data)) return [];
       return Object.values(data.documents).filter(row=>row.entityType===r.kind && row.document.id>r.after).sort((a,b)=>a.document.id.localeCompare(b.document.id)).slice(0,100);
     }
     case 'drafts': {const a=requireScope(active?.scope),data=await read(a.scope) || fresh();return Object.entries(data.drafts).filter(([id])=>id>r.after).sort(([a],[b])=>a.localeCompare(b)).slice(0,100).map(([id,draft])=>({id,draft}));}
-    case 'saveDraft': {const a=requireScope(r.scope);await update(a.scope,data=>{data ||= fresh();data.drafts[r.id]=r.draft;return data;});return null;}
-    case 'queue': {const a=requireScope(r.scope);await update(a.scope,data=>{requireScope(r.scope);return enqueue(data || fresh(),r.operation,r.draft);});retryAt=0;void sync();return null;}
+    case 'saveDraft': {const a=requireScope(r.scope);await requireWritable(a);await update(a.scope,data=>{data ||= fresh();data.drafts[r.id]=r.draft;return data;});return null;}
+    case 'queue': {const a=requireScope(r.scope);await requireWritable(a);await update(a.scope,data=>{requireScope(r.scope);return enqueue(data || fresh(),r.operation,r.draft);});retryAt=0;void sync();return null;}
     case 'resolve': {
-      const a=requireScope(r.scope);await update(a.scope,data=>{
+      const a=requireScope(r.scope);await requireWritable(a);await update(a.scope,data=>{
         requireScope(r.scope);const original=data.pending.find(op=>op.id===r.id);if(!original) throw new Error('Pendiente no encontrado');
         if(!r.replacement && original.action==='song.sync'){
           const edit=data.songEdits?.[original.entityId];
@@ -385,6 +417,15 @@ export async function dispatch(r) {
       if(op.kind==='recoveryCodes') return request(p,'/recovery/codes',{});
       if(op.kind==='sessions') return request(p,'/sessions');
       if(op.kind==='reinforce') return request(p,'/admin/reinforce',{password:op.password});
+      if(op.kind==='offerSuccession') return request(p,'/admin/transfer',{userId:op.user});
+      if(op.kind==='acceptSuccession') {
+        const result=await request(p,'/admin/transfer/accept',{token:op.token,password:op.password});
+        await update(revocationKey(p),()=>crypto.randomUUID());
+        p.session='';
+        if (active?.id===p.id) {active.stopped=true;active.needsAuthentication=true;}
+        if (profiles.includes(p) && (key || localOpen)) await vaultSave();
+        return result;
+      }
       if(op.kind==='inviteMember') return request(p,'/invitations',{userId:op.user});
       if(op.kind==='revokeInvitation'){
         if (!/^[a-f0-9]{64}$/.test(op.invitation)) throw new Error('Invitación no válida');

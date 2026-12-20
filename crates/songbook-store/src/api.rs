@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS api_outbox(sequence INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,id TEXT NOT NULL UNIQUE,operation TEXT NOT NULL,draft TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS api_revocation(id INTEGER PRIMARY KEY CHECK(id=1),queued_through INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS api_drafts(scope TEXT NOT NULL,id TEXT NOT NULL,draft TEXT NOT NULL,PRIMARY KEY(scope,id));
 CREATE TABLE IF NOT EXISTS api_cache(scope TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,document TEXT NOT NULL,PRIMARY KEY(scope,kind,id));
 CREATE TABLE IF NOT EXISTS api_snapshot(scope TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,document TEXT NOT NULL,PRIMARY KEY(scope,kind,id));
@@ -338,12 +339,22 @@ impl SongbookStore {
         tx.commit().map_err(error)
     }
     pub fn api_pending(&self, scope: &str) -> Result<Vec<ApiOperation>, String> {
+        self.api_operations(scope, true)
+    }
+
+    fn api_operations(
+        &self,
+        scope: &str,
+        include_quarantined: bool,
+    ) -> Result<Vec<ApiOperation>, String> {
         let mut query = self
             .connection
-            .prepare("SELECT operation FROM api_outbox WHERE scope=? ORDER BY sequence LIMIT 20")
+            .prepare("SELECT operation FROM api_outbox WHERE scope=? AND (? OR sequence>COALESCE((SELECT queued_through FROM api_revocation WHERE id=1),0)) ORDER BY sequence LIMIT 20")
             .map_err(error)?;
         let rows = query
-            .query_map([scope], |r| r.get::<_, String>(0))
+            .query_map(params![scope, include_quarantined], |r| {
+                r.get::<_, String>(0)
+            })
             .map_err(error)?;
         let mut result = Vec::new();
         let mut bytes = 32;
@@ -456,6 +467,9 @@ impl SongbookStore {
         if !(1..=100).contains(&limit) {
             return Err("Límite de lectura no válido".into());
         }
+        if self.api_cache_hidden(scope)? {
+            return Ok(Vec::new());
+        }
         let mut query=self.connection.prepare("SELECT document FROM api_cache WHERE scope=? AND kind=? AND id>? ORDER BY id LIMIT ?").map_err(error)?;
         let rows = query
             .query_map(params![scope, kind, after, limit], |row| {
@@ -491,6 +505,9 @@ impl SongbookStore {
     }
 
     pub fn api_song_count(&self, scope: &str) -> Result<u64, String> {
+        if self.api_cache_hidden(scope)? {
+            return Ok(0);
+        }
         self.connection
             .query_row(
                 "SELECT COUNT(*) FROM api_cache WHERE scope=? AND kind='song'
@@ -500,6 +517,23 @@ impl SongbookStore {
                 |row| row.get(0),
             )
             .map_err(error)
+    }
+
+    pub fn quarantine_api_access(&mut self) -> Result<(), String> {
+        let tx = self.connection.transaction().map_err(error)?;
+        tx.execute("INSERT INTO api_revocation(id,queued_through) VALUES (1,COALESCE((SELECT MAX(sequence) FROM api_outbox),0))
+            ON CONFLICT(id) DO UPDATE SET queued_through=MAX(queued_through,excluded.queued_through)",[]).map_err(error)?;
+        tx.execute("UPDATE api_cursors SET snapshot=1,cursor=NULL", [])
+            .map_err(error)?;
+        tx.execute("DELETE FROM api_snapshot", []).map_err(error)?;
+        tx.commit().map_err(error)
+    }
+
+    fn api_cache_hidden(&self, scope: &str) -> Result<bool, String> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM api_revocation) AND COALESCE((SELECT snapshot FROM api_cursors WHERE scope=?),1)",
+            [scope],|row| row.get(0),
+        ).map_err(error)
     }
 
     pub fn api_snapshot_song_count(&self, scope: &str) -> Result<u64, String> {
@@ -878,13 +912,10 @@ impl ApiSync {
                 false
             }
             Err(CycleError::Reauthorize) => {
-                update(
-                    "reauthorize",
-                    "Sesión revocada o caducada; vuelve a iniciar sesión",
-                    None,
-                    None,
-                    true,
-                );
+                let message = store.quarantine_api_access().err().unwrap_or_else(|| {
+                    "Sesión revocada o caducada; vuelve a iniciar sesión".into()
+                });
+                update("reauthorize", &message, None, None, true);
                 true
             }
             Err(CycleError::Message(error)) => {
@@ -960,7 +991,7 @@ impl ApiSync {
             ));
         }
         let scope = self.scope();
-        let operations = store.api_pending(&scope)?;
+        let operations = store.api_operations(&scope, false)?;
         let mut conflict = false;
         let mut rejected: Option<ApiFailure> = None;
         if !operations.is_empty() {
@@ -1128,6 +1159,35 @@ mod tests {
                     .get::<_, i64>(0))
                 .unwrap(),
             2
+        );
+    }
+
+    #[test]
+    fn revocation_quarantines_existing_operations_without_discarding_the_draft() {
+        let mut db = SongbookStore::open(std::path::Path::new(":memory:")).unwrap();
+        let op = ApiOperation {
+            id: Uuid::new_v4(),
+            action: "song.propose".into(),
+            entity_id: Uuid::new_v4(),
+            base_version: 0,
+            document: serde_json::json!({}),
+        };
+        db.queue_api("scope", &op, &serde_json::json!({"draft":"recoverable"}))
+            .unwrap();
+        db.quarantine_api_access().unwrap();
+        assert_eq!(db.api_pending("scope").unwrap()[0].id, op.id);
+        assert!(db.api_operations("scope", false).unwrap().is_empty());
+        let mut replacement = op.clone();
+        replacement.id = Uuid::new_v4();
+        db.resolve_api_pending(
+            "scope",
+            op.id,
+            Some((&replacement, &serde_json::json!({"draft":"reviewed"}))),
+        )
+        .unwrap();
+        assert_eq!(
+            db.api_operations("scope", false).unwrap()[0].id,
+            replacement.id
         );
     }
 

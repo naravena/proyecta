@@ -1371,6 +1371,33 @@
         ]
       }
     },
+    "/admin/transfer": {
+      "post": {
+        "operationId": "offer_admin_transfer",
+        "x-phase": 3,
+        "summary": "Offer succession to an existing member as the reinforced current owner of a single-admin church",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["userId"], "properties": {"userId":{"type":"string","format":"uuid"}}}}}},
+        "responses": {"200":{"description":"Private one-use offer and expiry; does not change roles."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"429":{"$ref":"#/components/responses/Error429"}}
+      }
+    },
+    "/admin/transfer/accept": {
+      "post": {
+        "operationId": "accept_admin_transfer",
+        "x-phase": 3,
+        "summary": "Accept succession from the designated member's session and set a new administrative password",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["token","password"], "properties": {"token":{"type":"string","pattern":"^[a-f0-9]{64}$","writeOnly":true},"password":{"type":"string","minLength":15,"maxLength":256,"writeOnly":true}}}}}},
+        "responses": {"200":{"description":"Atomic succession. Sign in again with the new password."},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"429":{"$ref":"#/components/responses/Error429"}}
+      }
+    },
+    "/platform/admin-transfer": {
+      "post": {
+        "operationId": "offer_platform_admin_transfer",
+        "x-phase": 3,
+        "summary": "Offer succession as platform authority when the current administrator cannot",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["workspaceId","userId"], "properties": {"workspaceId":{"type":"string","format":"uuid"},"userId":{"type":"string","format":"uuid"}}}}}},
+        "responses": {"200":{"description":"Private one-use offer and expiry; does not change roles."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"429":{"$ref":"#/components/responses/Error429"}}
+      }
+    },
     "/platform/workspaces": {
       "get": {
         "operationId": "platform_workspaces",
@@ -1407,6 +1434,42 @@
             "$ref": "#/components/responses/Error500"
           }
         }
+      }
+    },
+    "/platform/workspaces/{workspaceId}/members": {
+      "post": {
+        "operationId": "create_platform_member",
+        "x-phase": 3,
+        "summary": "Create a non-administrative member as platform authority",
+        "parameters": [
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["displayName"], "properties": {"displayName":{"type":"string","minLength":1,"maxLength":100}}}}}},
+        "responses": {"200":{"description":"Existing or newly created member."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"429":{"$ref":"#/components/responses/Error429"}}
+      }
+    },
+    "/platform/workspaces/{workspaceId}/members/{userId}": {
+      "patch": {
+        "operationId": "rename_platform_member",
+        "x-phase": 3,
+        "summary": "Rename an active member as platform authority",
+        "parameters": [
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "userId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["displayName","expectedVersion"], "properties": {"displayName":{"type":"string","minLength":1,"maxLength":100},"expectedVersion":{"type":"integer","minimum":1}}}}}},
+        "responses": {"200":{"description":"Member renamed."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"429":{"$ref":"#/components/responses/Error429"}}
+      },
+      "delete": {
+        "operationId": "deactivate_platform_member",
+        "x-phase": 3,
+        "summary": "Deactivate an ordinary member in one church; transfer an administrator instead",
+        "parameters": [
+          {"name": "workspaceId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "userId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "responses": {"200":{"description":"Membership deactivated and its sessions revoked."},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"429":{"$ref":"#/components/responses/Error429"}}
       }
     },
     "/platform/workspaces/{workspaceId}/members/{userId}/devices": {

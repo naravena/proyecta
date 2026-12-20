@@ -78,3 +78,13 @@ Característica: Portal web de Proyecta
     Cuando se consulta el backoffice sin sesión o una ruta administrativa no admitida
     Entonces se exige identificación o se rechaza la ruta
     Y el service worker no intercepta las rutas administrativas
+  @QA-WEB-110 @P0 @integración_de_sistemas @parcial
+  Escenario: El superadministrador gestiona integrantes y restablece solo credenciales existentes
+    # Entorno: workerd/libSQL locales y backoffice con API simulada; aceptación física pendiente
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: platform member CRUD is scoped, versioned and audited
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: platform resets an existing password without restoring administrative authority
+    # Prueba: apps/website/tests/website.test.ts :: Soporte de dispositivos exige una sesión separada y una revocación confirmada
+    Dada una sesión de soporte independiente del portal técnico
+    Cuando se crea, renombra o da de baja un integrante en su iglesia, o se restablece una contraseña existente
+    Entonces el alta es idempotente, se comprueba la versión y se auditan las modificaciones
+    Y la contraseña temporal exige sustitución, revoca sesiones y no concede un rol nuevo

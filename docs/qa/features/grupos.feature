@@ -5,10 +5,12 @@ Característica: Grupos
   Escenario: El administrador dirige todos los grupos de su iglesia
     # Entorno: workerd/libSQL locales; verifica autorización ya existente, no el nuevo modelo ni el relevo
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd: church administrator directs groups without a band membership
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: appointed directors gain and lose authority across linked devices
     Dado un administrador de iglesia sin pertenencia explícita a un grupo y un director asignado a otro
     Cuando ambos intentan leer y cambiar el tono de un repertorio de ese grupo
     Entonces el administrador de la iglesia puede hacerlo
     Y el director de otro grupo y un administrador de otra iglesia reciben rechazo
+    Y al promover y retirar a un director adicional se aplica la autoridad vigente a todos sus dispositivos
 
   @QA-GRU-001 @P0 @integración @automatizada
   Escenario: No referenciar canciones, eventos o personas de otro grupo

@@ -8,16 +8,18 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | --- | --- | --- |
 | A · Incorporación individual | implementado | Entrega privada manual, registro al consumir y fin de emisión general; se respetan enlaces anteriores vigentes. App Links/APK física pendientes. |
 | B · Multidispositivo | implementado | Vínculo de un uso sin segunda aprobación y soporte separado para revocar sesiones perdidas. Escaneo y aceptación física pendientes. |
-| C · Autorización y aislamiento | en curso | QA-PER-006 cubre ACL vigente, baja y bloqueo de reintentos en dos sesiones por el vínculo nuevo. Falta coexistencia de modelos. |
-| D · Administradores y roles | en curso | Ratificado: relevo por el titular, sustitución excepcional por plataforma y dirección de todos los grupos propios. Verificado el alcance de dirección en API; faltan el relevo y el modelo único sin convertir iglesias legadas. |
+| C · Autorización y aislamiento | implementado | workerd/libSQL verifica iglesias nuevas y legadas, permiso vigente, baja, rechazo cruzado y dos sesiones. Falta aceptación cruzada física. |
+| D · Administradores y roles | implementado | Administrador único en nuevas iglesias, relevo dirigido y aceptado, alternativa de plataforma, dirección de todos los grupos y directores revocables. Pendiente aceptación física; las atribuciones del proyeccionista ligadas al catálogo/variantes no se anticiparon. |
 | E · Operaciones sensibles | implementado | Confirmación nominal de roles, dirección y bajas sin pedir contraseña. Cancelación y orden única comprobadas en Desktop simulado; faltan aceptación cruzada y cobertura de cambios de dirección con el modelo final. |
-| F · Acceso local y offline | bloqueado | Falta decidir quién selecciona modo local y el tratamiento de la caché, borradores y colas. |
-| G · Sincronización multidispositivo | en curso | API local: repetición idempotente, conflicto concurrente y baja con el vínculo nuevo. Faltan conflictos y colas en los consumidores. |
-| H · Superadministración | bloqueado | CRUD pendiente; el alcance de los controles del reset ampliado requiere decisión. |
+| F · Acceso local y offline | implementado | Modo solo local voluntario; al detectar baja oculta caché, conserva borradores en solo lectura y bloquea la cola. Verificado en Rust/SQLite y PWA local. |
+| G · Sincronización multidispositivo | implementado | Conflicto simultáneo, reintento idempotente y conservación de la cola sin reenvío tras login verificados localmente; falta prueba física cruzada y continuidad de un directo durante el vínculo. |
+| H · Superadministración | implementado | Alta, consulta, edición versionada y baja auditadas; reset solo de credenciales existentes. Backoffice y portal técnico usan sesiones distintas. Falta aceptación con el entorno autorizado. |
 | I · Integración y experiencia | en curso | Paridad de incorporación individual y confirmaciones sobre fuentes compartidas; pendientes el resto de flujos y aceptación por plataforma. |
-| J · Regresión y aceptación | en curso | Desktop WebView2, Ensayo con Rust/SQLite y PWA Chromium/WebKit verdes; falta el flujo transversal completo y la aceptación física. |
+| J · Regresión y aceptación | bloqueado | Regresión selectiva local verde; falta aceptación cruzada con APK, App Links/QR y continuidad del directo. ADB sin dispositivo autorizado; no se desplegó. |
 
 ## Registro
+
+- S7.1-D–H: `0010–0012` son migraciones aditivas. El relevo se consume de forma atómica solo por el sucesor con su contraseña; un fallo de auditoría revierte todo, una carrera solo confirma una aceptación y no modifica propietarios anteriores a la migración. El saliente conserva su perfil como integrante. F/G incorpora modo solo local y cuarentena persistente; una sesión nueva autoriza una descarga fresca, no la cola anterior. H separa las credenciales de soporte de las del portal técnico, con auditoría y sin leer contraseñas anteriores. Evidencia: API 37/37, contratos/migraciones 21/21, Rust/SQLite 42/42, clientes 14/14, Desktop WebView2 11/11, Ensayo Rust/SQLite 8/8, PWA Chromium/WebKit 16/16, PWA/API 4/4, Website 9/9, adaptador Pages 4/4. Trazabilidad: 195 escenarios (13 parciales). No se tocó Atelier ni se inició S7.2.
 
 - S7.1-D: se registró REQ-ID-013 para el relevo ratificado. QA-GRU-003 comprueba dirección en un grupo propio sin membresía explícita y rechazo de director ajeno al grupo o administrador de otra iglesia. El permiso de dirección del administrador ahora comprueba grupo activo y pertenencia a su iglesia antes de aplicar la operación. API 33/33. No se modificaron propietarios legados ni se habilitó un relevo parcial; falta cerrar la transición de credenciales y el rol posterior del titular.
 

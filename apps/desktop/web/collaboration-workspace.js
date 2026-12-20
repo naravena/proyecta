@@ -79,7 +79,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       <div class="win-header-actions">
         <span class="win-status-pill" data-shared="connection">Comprobando</span>
         <button type="button" class="btn" data-shared="refresh">Actualizar</button>
-        <button type="button" class="btn" data-shared="lock" hidden>Bloquear perfiles</button>
+        <button type="button" class="btn" data-shared="local-only" hidden>Usar solo este dispositivo</button>
         <button type="button" class="btn primary" data-shared="save" hidden>Guardar</button>
         <button type="button" class="btn" data-shared="close" aria-label="Cerrar biblioteca compartida">Cerrar ✕</button>
       </div>
@@ -119,7 +119,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   const reauthBanner = root.querySelector('[data-shared="reauth-banner"]');
   const contentEl = root.querySelector('[data-shared="content"]');
   const saveBtn = root.querySelector('[data-shared="save"]');
-  const lockBtn = root.querySelector('[data-shared="lock"]');
+  const lockBtn = root.querySelector('[data-shared="local-only"]');
 
   const setError = (err = "") => {
     const msg = err instanceof Error ? err.message : String(err || "");
@@ -888,20 +888,48 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         if (!rosterCache?.members?.length) { host.innerHTML = '<p class="subheading">Sin integrantes cargados.</p>'; return; }
         const loadedSelf = rosterCache.members.find((m) => m.userId === prof.userId);
         const canManage = loadedSelf ? loadedSelf.role === "admin" : true;
-        host.innerHTML = rosterCache.members.map((person, idx) => `<div class="win-list-row">
+        const accept = rosterCache.singleAdmin && loadedSelf && !canManage ? `<details>
+          <summary>Aceptar relevo de administración</summary>
+          <label>Código de relevo <input class="field" id="sh-transfer-code" type="password" /></label>
+          <label>Nueva contraseña de administración <input class="field" id="sh-transfer-password" type="password" autocomplete="new-password" /></label>
+          <button type="button" class="btn" id="sh-transfer-accept">Aceptar el cargo</button>
+        </details>` : "";
+        host.innerHTML = accept + rosterCache.members.map((person, idx) => `<div class="win-list-row">
           <div><strong>${esc(person.displayName)}</strong><small>${esc(person.role)}${person.isOwner ? " · Propietario" : ""}</small></div>
           ${canManage && !person.isOwner ? `<div class="win-actions-row">
             <input class="field" data-sh-name="${idx}" value="${esc(person.displayName)}" maxlength="100" aria-label="Nombre de ${esc(person.displayName)}" />
             <select class="field" data-sh-role="${idx}" aria-label="Rol de ${esc(person.displayName)}">
               <option value="viewer" ${person.role === "viewer" ? "selected" : ""}>Lector / miembro</option>
               <option value="editor" ${person.role === "editor" ? "selected" : ""}>Editor</option>
-              <option value="admin" ${person.role === "admin" ? "selected" : ""}>Administrador</option>
+              ${rosterCache.singleAdmin ? "" : `<option value="admin" ${person.role === "admin" ? "selected" : ""}>Administrador</option>`}
             </select>
             <button type="button" class="small-btn primary" data-sh-save-member="${idx}">Guardar cambios</button>
             ${person.canInvite ? `<button type="button" class="small-btn" data-sh-invite-member="${idx}">Generar invitación individual</button><div data-sh-member-invitation="${idx}"></div>` : ""}
+            ${rosterCache.canOfferSuccession ? `<button type="button" class="small-btn" data-sh-transfer="${idx}">Proponer relevo</button><div data-sh-transfer-result="${idx}"></div>` : ""}
             ${person.userId !== prof.userId ? `<button type="button" class="small-btn danger" data-sh-delete-member="${idx}">Eliminar integrante</button>` : ""}
           </div>` : ""}
         </div>`).join("");
+        const acceptBtn = host.querySelector("#sh-transfer-accept");
+        if (acceptBtn) acceptBtn.onclick = runSafe(async () => {
+          if (!confirm("¿Aceptar la administración de esta iglesia y cerrar tus sesiones anteriores?")) return;
+          const code = host.querySelector("#sh-transfer-code");
+          const pw = host.querySelector("#sh-transfer-password");
+          const operation = {kind:"acceptSuccession",token:code.value.trim(),password:pw.value};
+          pw.value = "";
+          await send({action:"account",id:prof.id,operation});
+          code.value = "";
+          setStatus("Relevo completado. Entra como administrador con tu nueva contraseña.");
+        });
+        host.querySelectorAll("[data-sh-transfer]").forEach(btn => {
+          const idx = Number(btn.dataset.shTransfer);
+          const candidate = rosterCache.members[idx];
+          btn.onclick = runSafe(async () => {
+            if (!confirm(`¿Proponer a «${candidate.displayName}» como nuevo administrador?`)) return;
+            const issued = await send({action:"account",id:prof.id,operation:{kind:"offerSuccession",user:candidate.userId}});
+            host.querySelector(`[data-sh-transfer-result="${idx}"]`).innerHTML =
+              `<label>Código de relevo (compartir en privado) <input class="field" readonly value="${esc(issued.token)}" /></label>`;
+          });
+        });
         host.querySelectorAll("[data-sh-invite-member]").forEach((btn) => {
           const idx = Number(btn.dataset.shInviteMember);
           const person = rosterCache.members[idx];
@@ -969,11 +997,15 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
           ${(currentBand.members || []).map((m, idx) => {
             const roleInfo = bandRoles.find((r) => r.userId === m.userId);
             const isProt = roleInfo ? (roleInfo.protected || roleInfo.role === "director") : false;
+            const administrator = rosterCache?.members.some(person=>person.userId===prof.userId && person.role==="admin");
+            const canManage = administrator || bandRoles.some(role=>role.userId===prof.userId && role.role==="director");
+            const explicitDirector = rosterCache?.singleAdmin && rosterCache.members.some(person=>person.userId===m.userId && person.role!=="admin");
             return `<div class="win-list-row">
               <div><strong>${esc(m.displayName)}</strong><small>${roleInfo ? esc(roleInfo.role) : "Integrante"}</small></div>
               <div class="win-actions-row">
-                ${roleInfo && !roleInfo.protected ? `<button type="button" class="small-btn" data-sh-dir="${idx}">Hacer director</button>` : roleInfo?.role === "director" ? `<button type="button" class="small-btn" data-sh-undir="${idx}">Quitar dirección</button>` : ""}
-                ${!isProt ? `<button type="button" class="small-btn danger" data-sh-rm="${idx}">Retirar</button>` : ""}
+                ${administrator && roleInfo?.role==="director" && (!roleInfo.protected || explicitDirector) ? `<button type="button" class="small-btn" data-sh-undir="${idx}">Quitar dirección</button>` :
+                  administrator && roleInfo && !roleInfo.protected && roleInfo.role!=="director" ? `<button type="button" class="small-btn" data-sh-dir="${idx}">Hacer director</button>` : ""}
+                ${canManage && !isProt ? `<button type="button" class="small-btn danger" data-sh-rm="${idx}">Retirar</button>` : ""}
               </div>
             </div>`;
           }).join("") || '<p class="subheading">Sin integrantes en este grupo.</p>'}
@@ -1143,12 +1175,15 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     const prof = state.profiles?.find((p) => p.id === selectedProfileId);
     contentEl.innerHTML = `<div class="shared-columns">
       <div class="win-card">
-        <div class="win-card-head"><h3>Bóveda local</h3><span class="win-badge">Cifrada en este PC</span></div>
-        <p class="subheading">Cierra la bóveda al finalizar o cambiar de operador para proteger las credenciales guardadas.</p>
-        <div class="win-actions-row"><button type="button" class="btn" id="sh-lock-vault">Bloquear perfiles ahora</button></div>
+        <div class="win-card-head"><h3>Acceso local</h3></div>
+        <p class="subheading">Deja de sincronizar y conserva el cancionero local. Puedes volver a abrir un perfil desde «Mi perfil e iglesia».</p>
       </div>
       ${prof ? `<div class="win-card">
         <div class="win-card-head"><h3>Sesión y cambios de seguridad</h3><span class="win-badge">Administración</span></div>
+        <details><summary>Iniciar sesión en un perfil que tiene contraseña</summary>
+          <label>Contraseña de este perfil <input class="field" id="sh-account-password" type="password" autocomplete="current-password" /></label>
+          <button type="button" class="btn" id="sh-account-login">Iniciar sesión en el perfil seleccionado</button>
+        </details>
         <p class="subheading">Las operaciones habituales (como crear integrantes, grupos o invitaciones) no piden reforzar sesión. Solo los cambios de seguridad piden contraseña de refuerzo.</p>
         <label>Contraseña administrativa (refuerzo de 5 min para cambios de seguridad) <input class="field" id="sh-stepup-pw" type="password" autocomplete="off" /></label>
         <div class="win-actions-row">
@@ -1157,12 +1192,15 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         </div>
       </div>` : ""}
     </div>`;
-    contentEl.querySelector("#sh-lock-vault").onclick = runSafe(async () => {
-      await send({ action: "lock" });
-      setStatus("Perfiles bloqueados.");
-      await refresh();
-    });
     if (prof) {
+      contentEl.querySelector("#sh-account-login").onclick = runSafe(async () => {
+        const input = contentEl.querySelector("#sh-account-password");
+        const password = input.value;
+        input.value = "";
+        const linked = await send({action:"accountLogin",id:prof.id,password,label:"Proyecta"});
+        if (linked?.linkedProfileId) await send({action:"activate",id:linked.linkedProfileId,band:null});
+        await refresh();
+      });
       contentEl.querySelector("#sh-reinforce-btn").onclick = runSafe(async () => {
         const inp = contentEl.querySelector("#sh-stepup-pw");
         const pw = inp.value;
@@ -1293,7 +1331,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       contentEl.querySelector("#sh-adm-pw")?.focus();
       return;
     }
-    if (act === "lock") { runSafe(async () => { await send({ action: "lock" }); setStatus("Perfiles bloqueados."); await refresh(); })(); return; }
+    if (act === "local-only") { runSafe(async () => { await send({ action: "localOnly" }); setStatus("Modo solo local. Abre un perfil para volver a conectar."); await refresh(); })(); return; }
     if (act === "save" && saveCurrentAction) { saveCurrentAction(); return; }
   });
 

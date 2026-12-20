@@ -122,7 +122,9 @@ test('Navega y busca documentos y escenarios dentro del espacio privado', async 
 test('Backoffice privado consulta iglesias y entrega la clave temporal solo en la respuesta del reset', async () => {
   const cookie = await signedCookie();
   const ws = 'a4d1f232-7215-4eab-b687-7cb7f9199e11', user = 'be1c8b87-1d3e-4d94-970c-8d0d4375fa01';
-  const adminEnv = {...env, PLATFORM_API_BASE:'https://synthetic.example.test/v1', PLATFORM_ADMIN_TOKEN:'ef'.repeat(32)};
+  const supportPassword='cd'.repeat(24);
+  const adminEnv = {...env, PLATFORM_API_BASE:'https://synthetic.example.test/v1', PLATFORM_ADMIN_TOKEN:'ef'.repeat(32),
+    PLATFORM_WEB_USER:'support',PLATFORM_WEB_PASSWORD_HASH:await passwordHash(supportPassword),PLATFORM_WEB_SESSION_SECRET:'bd'.repeat(32)};
   const calls: string[] = [];
   const fake = (async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push(String(input));
@@ -131,12 +133,18 @@ test('Backoffice privado consulta iglesias y entrega la clave temporal solo en l
     return Response.json({total:1,workspaces:[{id:ws,name:'Iglesia <sintética>',status:'active',members:[{userId:user,name:'Miembro <prueba>',role:'admin',status:'active'}]}]});
   }) as typeof fetch;
   const get = (cookieValue = '') => handle(new Request(origin+'/admin/churches',{headers:{Cookie:cookieValue}}),adminEnv,fake);
-  expect((await get()).status).toBe(303);expect(calls).toHaveLength(0);
-  const page = await get(cookie);const html=await page.text();
+  expect((await get()).status).toBe(200);
+  expect(await (await get(cookie)).text()).not.toContain('Iglesia &lt;sintética&gt;');
+  expect(calls).toHaveLength(0);
+  const support=await handle(new Request(origin+'/admin/churches/devices/login',{method:'POST',
+    headers:{Origin:origin,Cookie:cookie},body:new URLSearchParams({user:'support',password:supportPassword})}),adminEnv,fake);
+  expect(support.status).toBe(303);
+  const page = await get(support.headers.get('Set-Cookie')!.split(';')[0]);const html=await page.text();
   expect(page.status).toBe(200);expect(html).toContain('Iglesia &lt;sintética&gt;');expect(html).toContain('Miembro &lt;prueba&gt;');expect(html).not.toContain(adminEnv.PLATFORM_ADMIN_TOKEN);
   const postReset = (site:string) => handle(new Request(origin+'/admin/churches/reset',{method:'POST',headers:{Origin:site,Cookie:cookie},body:new URLSearchParams({workspaceId:ws,userId:user,operationId:crypto.randomUUID()})}),adminEnv,fake);
   expect((await postReset('https://other.invalid')).status).toBe(403);
-  const result=await postReset(origin);expect(result.status).toBe(200);expect(await result.text()).toContain('123456789012345');expect(result.headers.get('Cache-Control')).toContain('no-store');
+  const result=await postReset(origin);expect(result.status).toBe(405);expect(await result.text()).not.toContain('123456789012345');
+  expect(calls.some(url=>url.endsWith('/platform/reset'))).toBe(false);
   expect(await (await get(cookie)).text()).not.toContain('123456789012345');
 });
 
@@ -151,7 +159,9 @@ test('Soporte de dispositivos exige una sesión separada y una revocación confi
   const fake=(async(input:RequestInfo|URL,init?:RequestInit)=>{
     calls.push(`${init?.method ?? 'GET'} ${input}`);
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer '+supportEnv.PLATFORM_ADMIN_TOKEN);
-    return Response.json({devices:[{id:device,label:'Portátil <privado>',active:true}]});
+    if(String(input).endsWith('/platform/reset')) return Response.json({temporaryPassword:'123456789012345'});
+    if(init?.method==='POST' && String(input).endsWith('/members')) return Response.json({userId:user,displayName:'Integrante'});
+    return Response.json({version:1,canRemove:true,canResetPassword:true,devices:[{id:device,label:'Portátil <privado>',active:true}]});
   }) as typeof fetch;
   const send=(destination:string,cookie:string,body?:Record<string,string>)=>handle(new Request(origin+destination,{
     method:body?'POST':'GET',headers:{Cookie:cookie,Origin:origin},body:body?new URLSearchParams(body):undefined,
@@ -159,6 +169,7 @@ test('Soporte de dispositivos exige una sesión separada y una revocación confi
   const portal=await signedCookie();
   expect(await (await send(path+query,portal)).text()).not.toContain('Portátil');
   await send(path+'/revoke'+query,portal,{deviceId:device,confirm:'yes'});
+  await send(path+'/reset'+query,portal,{operationId:crypto.randomUUID(),confirm:'yes'});
   expect(calls).toHaveLength(0);
   const login=await send(path+'/login'+query,portal,{user:'support',password:supportPassword});
   expect(login.status).toBe(303);
@@ -175,4 +186,13 @@ test('Soporte de dispositivos exige una sesión separada y una revocación confi
   expect((await send(path+'/revoke'+query,support,{deviceId:device,confirm:'yes'})).status).toBe(303);
   expect(calls[1]).toEndWith(`/workspaces/${ws}/members/${user}/devices/${device}`);
   expect(calls[1]).toStartWith('DELETE ');
+  expect((await send(path+'/reset'+query,support,{operationId:crypto.randomUUID()})).status).toBe(400);
+  const reset=await send(path+'/reset'+query,support,{operationId:crypto.randomUUID(),confirm:'yes'});
+  expect(await reset.text()).toContain('123456789012345');
+  expect(reset.headers.get('Cache-Control')).toContain('no-store');
+  expect((await send(path+'/add'+query,support,{operationId:crypto.randomUUID(),displayName:'Integrante'})).status).toBe(303);
+  expect((await send(path+'/rename'+query,support,{version:'1',displayName:'Integrante editado'})).status).toBe(303);
+  expect((await send(path+'/remove'+query,support,{})).status).toBe(400);
+  expect((await send(path+'/remove'+query,support,{confirm:'yes'})).status).toBe(303);
+  expect(calls.slice(-3).map(call=>call.split(' ')[0])).toEqual(['POST','PATCH','DELETE']);
 });

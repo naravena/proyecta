@@ -40,6 +40,8 @@ impl Collaboration {
                 task.abort();
             }
         }
+        let path = self.root.join(format!("api-{id}.sqlite3"));
+        let _ = SongbookStore::open(&path).and_then(|mut store| store.quarantine_api_access());
     }
     pub fn unlock(&mut self, phrase: String) -> Result<Value, String> {
         self.lock();
@@ -155,6 +157,26 @@ impl Collaboration {
             let _ = self.mark_device_locked();
         }
         self.lock();
+    }
+    fn use_local_only(&mut self) -> Result<Value, String> {
+        if self.device_mode {
+            self.mark_device_locked()?;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        if let Some((_, _, _, _, (_, _, task))) = self.active.take() {
+            task.abort();
+        }
+        self.status()
+    }
+    fn require_shared_edit(&self) -> Result<(), String> {
+        if let Some((id, _, _, _, (_, reports, _))) = &self.active {
+            if reports.borrow().needs_authentication || self.revoked_profiles.contains(id) {
+                return Err(
+                    "Sin acceso compartido: el borrador se conserva en solo lectura".into(),
+                );
+            }
+        }
+        Ok(())
     }
     pub fn profile(&self, id: Uuid) -> Result<Profile, String> {
         self.vault
@@ -386,6 +408,7 @@ impl Collaboration {
         Ok(songs)
     }
     pub fn queue(&self, operation: &ApiOperation, draft: &Value) -> Result<(), String> {
+        self.require_shared_edit()?;
         let (_, band, scope, path, _) = self.active.as_ref().ok_or(LOCKED)?;
         // Church-level actions carry no band. Band operations cannot target a
         // different scope than the one the operator is editing.
@@ -406,6 +429,7 @@ impl Collaboration {
         songs: &[lumenstage_core::Song],
         expected_scope: Option<&str>,
     ) -> Result<Value, String> {
+        self.require_shared_edit()?;
         let (profile, _, scope, path, _) = self.active.as_ref().ok_or(LOCKED)?;
         if expected_scope.is_some_and(|expected| expected != format!("{profile}:{scope}")) {
             return Err("La iglesia activa cambió; revisa el destino antes de sincronizar".into());
@@ -435,6 +459,7 @@ impl Collaboration {
             }
             return Ok(false);
         };
+        self.require_shared_edit()?;
         if expected_scope.is_some_and(|s| s != format!("{profile}:{scope}")) {
             return Err("La iglesia activa cambió mientras editabas; conserva el texto y vuelve a abrir la canción".into());
         }
@@ -451,6 +476,7 @@ impl Collaboration {
         id: Uuid,
         replacement: Option<(&ApiOperation, &Value)>,
     ) -> Result<(), String> {
+        self.require_shared_edit()?;
         let (_, _, scope, path, _) = self.active.as_ref().ok_or(LOCKED)?;
         SongbookStore::open(path)?.resolve_api_pending(scope, id, replacement)?;
         self.signal(SyncSignal::Save);
@@ -549,6 +575,7 @@ pub enum Command {
         phrase: String,
     },
     Lock,
+    LocalOnly,
     Status,
     SyncStatus,
     Link {
@@ -587,6 +614,11 @@ pub enum Command {
         workspace_name: String,
         #[serde(default, rename = "displayName")]
         display_name: Option<String>,
+        password: String,
+        label: String,
+    },
+    AccountLogin {
+        id: Uuid,
         password: String,
         label: String,
     },
@@ -690,6 +722,14 @@ pub enum Command {
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum AccountCommand {
+    OfferSuccession {
+        #[serde(deserialize_with = "parse_required_uuid")]
+        user: Uuid,
+    },
+    AcceptSuccession {
+        token: String,
+        password: String,
+    },
     InviteMember {
         #[serde(deserialize_with = "parse_required_uuid")]
         user: Uuid,
@@ -788,6 +828,18 @@ pub async fn dispatch(
                 .map_err(|_| "Sesión no válida")?;
             let result = match operation {
                 AccountCommand::InviteMember { user } => client.invite_member(user).await,
+                AccountCommand::OfferSuccession { user } => client.offer_succession(user).await,
+                AccountCommand::AcceptSuccession { token, password } => {
+                    let token = Zeroizing::new(token);
+                    let password = Zeroizing::new(password);
+                    let result = client.accept_succession(&token, &password).await;
+                    if result.is_ok() {
+                        if let Ok(mut state) = lock() {
+                            state.mark_session_revoked(id);
+                        }
+                    }
+                    result
+                }
                 AccountCommand::RevokeInvitation { invitation } => {
                     client.revoke_invitation(&invitation).await
                 }
@@ -965,6 +1017,33 @@ pub async fn dispatch(
             }
             state.add_profile(profile)
         }
+        Command::AccountLogin {
+            id,
+            password,
+            label,
+        } => {
+            let (generation, profile) = {
+                let state = lock()?;
+                (state.generation, state.profile(id)?)
+            };
+            let password = Zeroizing::new(password);
+            let response = ApiClient::account_login(
+                &profile.base,
+                profile.workspace_id,
+                profile.user_id,
+                &password,
+                &label,
+            )
+            .await
+            .map_err(|_| "No se pudo iniciar sesión; revisa la contraseña y la conexión")?;
+            let profile =
+                profile_from_auth(profile.base.clone(), profile.display_name.clone(), response)?;
+            let mut state = lock()?;
+            if state.generation != generation {
+                return Err("El perfil cambió durante el inicio de sesión".into());
+            }
+            state.add_profile(profile)
+        }
         Command::AdminLogin {
             base,
             workspace_name,
@@ -1073,8 +1152,10 @@ pub async fn dispatch(
                     state.lock_explicitly();
                     state.status()
                 }
+                Command::LocalOnly => state.use_local_only(),
                 Command::Status | Command::SyncStatus => state.status(),
                 Command::SaveDraft { scope, id, draft } => {
+                    state.require_shared_edit()?;
                     let (_, _, current_scope, path, _) = state.active.as_ref().ok_or(LOCKED)?;
                     if scope
                         != format!("{}:{current_scope}", state.active.as_ref().ok_or(LOCKED)?.0)
@@ -1090,6 +1171,7 @@ pub async fn dispatch(
                     base_version,
                     base_revision,
                 } => {
+                    state.require_shared_edit()?;
                     let (profile, _, current_scope, path, _) =
                         state.active.as_ref().ok_or(LOCKED)?;
                     if scope != format!("{profile}:{current_scope}") {
@@ -1672,6 +1754,7 @@ mod tests {
             .unwrap();
         state.activate_foreground(profile_id, None, false).unwrap();
         let (_, _, scope, path, _) = state.active.as_ref().unwrap();
+        let revoked_cache_path = path.clone();
         let song = lumenstage_core::rehearsal::parse_chordpro(
             "{title: Guardada}\n{key: C}\n[C]Texto",
             "saved.cho",
@@ -1691,7 +1774,19 @@ mod tests {
         assert_eq!(status["active"]["needsAuthentication"], true);
         assert_eq!(status["active"]["phase"], "reauthorize");
         assert_eq!(status["active"]["stopped"], true);
-        assert_eq!(state.official_songs().unwrap().len(), 1);
+        assert!(state.official_songs().unwrap().is_empty());
+        assert_eq!(
+            SongbookStore::open(&revoked_cache_path)
+                .unwrap()
+                .connection
+                .query_row(
+                    "SELECT count(*) FROM api_cache WHERE kind='song'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            1
+        );
         let mutex = std::sync::Mutex::new(state);
         assert!(dispatch(
             &mutex,
@@ -1719,7 +1814,7 @@ mod tests {
             .unwrap()
             .activate_foreground(profile_id, None, false)
             .unwrap();
-        assert_eq!(mutex.lock().unwrap().official_songs().unwrap().len(), 1);
+        assert!(mutex.lock().unwrap().official_songs().unwrap().is_empty());
         mutex.lock().unwrap().lock();
         drop(mutex);
         tokio::task::yield_now().await;

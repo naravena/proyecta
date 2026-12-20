@@ -11,12 +11,14 @@ test('Pages habilita el rechazo seguro de redirecciones', async () => {
 });
 
 test('backoffice de Ensayo exige sesión y restringe las rutas', async () => {
-  const env = { ADMIN_USER: 'owner', ADMIN_PASSWORD_HASH: await passwordHash('a'.repeat(48)), SESSION_SECRET: 'b'.repeat(64), PLATFORM_ADMIN_TOKEN: 'c'.repeat(64), PLATFORM_API_BASE: 'https://api.example/v1' };
+  const env = { ADMIN_USER: 'owner', ADMIN_PASSWORD_HASH: await passwordHash('a'.repeat(48)), SESSION_SECRET: 'b'.repeat(64),
+    PLATFORM_ADMIN_TOKEN: 'c'.repeat(64), PLATFORM_API_BASE: 'https://api.example/v1',
+    PLATFORM_WEB_USER:'support', PLATFORM_WEB_PASSWORD_HASH:await passwordHash('d'.repeat(48)), PLATFORM_WEB_SESSION_SECRET:'e'.repeat(64) };
   const request = (path: string, init?: RequestInit) => new Request('https://ensayo.example' + path, init);
   const unauth = await handleAdmin(request('/admin/churches'), env);
-  expect(unauth.status).toBe(303);
-  expect(unauth.headers.get('location')).toContain('/admin/login');
-  const login = await handleAdmin(request('/admin/login', { method: 'POST', headers: { origin: 'https://ensayo.example', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ user: 'owner', password: 'a'.repeat(48), next: '/admin/churches' }) }), env);
+  expect(unauth.status).toBe(200);
+  expect(await unauth.text()).toContain('/admin/churches/devices/login');
+  const login = await handleAdmin(request('/admin/churches/devices/login', { method: 'POST', headers: { origin: 'https://ensayo.example', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ user: 'support', password: 'd'.repeat(48) }) }), env);
   expect(login.status).toBe(303);
   const cookie = login.headers.get('set-cookie')!.split(';')[0];
   const fetcher = async (_url: string | URL | Request, init?: RequestInit) => {
@@ -27,6 +29,7 @@ test('backoffice de Ensayo exige sesión y restringe las rutas', async () => {
   expect(await page.text()).toContain('Iglesia');
   expect(page.headers.get('cache-control')).toContain('no-store');
   expect((await handleAdmin(request('/admin/docs', { headers: { cookie } }), env)).status).toBe(404);
+  expect((await handleAdmin(request('/admin/churches/devices/unknown', { headers: { cookie } }), env)).status).toBe(404);
 });
 
 test('service worker no intercepta rutas administrativas', async () => {

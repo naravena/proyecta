@@ -92,11 +92,93 @@ test('workerd: one-time bootstrap, explicit step-up, profile, secret-free errors
 
 async function invite(s,a,bandId){
   // Synthetic record representing a general invitation issued before the transition.
+  await s.g.db.execute({sql:"UPDATE workspaces SET identity_model='legacy' WHERE id=?",args:[a.workspaceId]});
   const token=secret(),invitationId=sha(token),expiresAt=Date.now()+86400000;
   await s.g.db.execute({sql:'INSERT INTO invitations(token_hash,workspace_id,band_id,created_by,expires_at) VALUES (?,?,?,?,?)',
     args:[invitationId,a.workspaceId,bandId??null,a.userId,expiresAt]});
   return {token,invitationId,expiresAt};
 }
+test('workerd: administrator succession is atomic and leaves legacy owners untouched',async()=>{
+  const s=await setup();
+  try{
+    const current=await s.owner(),group=await band(s,current);
+    const userId=await createMember(s,current),otherId=await createMember(s,current);
+    const successor=(await accept(s,await inviteMember(s,current,userId))).body;
+    const other=(await accept(s,await inviteMember(s,current,otherId))).body;
+    const password='synthetic successor password';
+    const offer=await s.request('/admin/transfer','POST',current.session,{userId});
+    assert.equal(offer.status,200);
+    const confirm=(actor,code)=>s.request('/admin/transfer/accept','POST',actor.session,{token:code,password});
+    assert.equal((await confirm(other,offer.body.token)).status,403);
+    assert.equal((await s.request('/members/'+userId,'PATCH',current.session,{role:'admin',expectedVersion:1})).status,409);
+    const roles=async()=>Object.fromEntries((await s.g.db.execute({sql:'SELECT user_id,role FROM workspace_members WHERE workspace_id=?',args:[current.workspaceId]})).rows.map(m=>[m.user_id,m.role]));
+    assert.equal((await roles())[current.userId],'admin');
+    s.g.failAudit(true);
+    assert.equal((await confirm(successor,offer.body.token)).status,500);
+    s.g.failAudit(false);
+    assert.equal((await roles())[current.userId],'admin');
+    const race=await Promise.all([confirm(successor,offer.body.token),confirm(successor,offer.body.token)]);
+    assert.equal(race.filter(result=>result.status===200).length,1);
+    assert.deepEqual(await roles(),{[current.userId]:'viewer',[userId]:'admin',[otherId]:'viewer'});
+    assert.equal((await s.request('/profile','GET',current.session)).body.role,'viewer');
+    assert.equal((await s.request('/profile','GET',successor.session)).status,401);
+    assert.equal(await policy(s,current.session,'key.write',group),403);
+    const successorLogin=await s.request('/admin/login','POST',undefined,{workspaceId:current.workspaceId,userId,password,deviceLabel:'Successor'});
+    assert.equal(successorLogin.status,200);
+    const fallback=await s.request('/platform/admin-transfer','POST',s.platform,{workspaceId:current.workspaceId,userId:otherId});
+    assert.equal(fallback.status,200);
+    assert.equal((await confirm(other,fallback.body.token)).status,200);
+    assert.deepEqual(await roles(),{[current.userId]:'viewer',[userId]:'viewer',[otherId]:'admin'});
+    const legacy=(await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Legacy fixture',displayName:'Old owner',password})).body;
+    await invite(s,legacy);
+    const legacyMember=await createMember(s,legacy);
+    assert.equal((await s.request('/platform/admin-transfer','POST',s.platform,{workspaceId:legacy.workspaceId,userId:legacyMember})).status,404);
+  }finally{await s.close();}
+});
+
+test('workerd: appointed directors gain and lose authority across linked devices',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),group=await band(s,owner),userId=await createMember(s,owner);
+    const first=(await accept(s,await inviteMember(s,owner,userId))).body;
+    const code=await s.request('/devices/link','POST',first.session);
+    const second=(await accept(s,code.body)).body;
+    assert.equal((await s.request(`/bands/${group}/members`,'POST',owner.session,{userId})).status,200);
+    const role=`/bands/${group}/members/${userId}`;
+    assert.equal((await s.request(role,'PATCH',owner.session,{role:'director',expectedVersion:1})).status,200);
+    for (const device of [first,second]) assert.equal(await policy(s,device.session,'key.write',group),200);
+    assert.equal((await s.request(role,'PATCH',owner.session,{role:'member',expectedVersion:2})).status,200);
+    for (const device of [first,second]) {
+      assert.equal(await policy(s,device.session,'key.write',group),403);
+      assert.equal((await s.request('/profile','GET',device.session)).status,200);
+    }
+  }finally{await s.close();}
+});
+
+test('workerd: platform member CRUD is scoped, versioned and audited',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),collection=`/platform/workspaces/${owner.workspaceId}/members`;
+    const key={'Idempotency-Key':crypto.randomUUID()};
+    assert.equal((await s.request(collection,'POST',owner.session,{displayName:'Member'},key)).status,403);
+    const created=await s.request(collection,'POST',s.platform,{displayName:'Member'},key);
+    assert.equal(created.status,200);
+    assert.deepEqual((await s.request(collection,'POST',s.platform,{displayName:'Member'},key)).body,created.body);
+    const member=collection+'/'+created.body.userId;
+    assert.equal((await s.request(member,'PATCH',s.platform,{displayName:'Renamed',expectedVersion:1})).status,200);
+    assert.equal((await s.request(member,'PATCH',s.platform,{displayName:'Stale',expectedVersion:1})).status,409);
+    const other=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Other church',displayName:'Other admin',password});
+    const foreign=`/platform/workspaces/${other.body.workspaceId}/members/${created.body.userId}`;
+    assert.equal((await s.request(foreign,'DELETE',s.platform)).status,404);
+    const linked=(await accept(s,await inviteMember(s,owner,created.body.userId))).body;
+    assert.equal((await s.request(member,'DELETE',s.platform)).status,200);
+    assert.equal((await s.request(member,'DELETE',s.platform)).status,200);
+    assert.equal((await s.request('/profile','GET',linked.session)).status,401);
+    assert.equal((await s.request(collection+'/'+owner.userId,'DELETE',s.platform)).status,409);
+    const {rows}=await s.g.db.execute("SELECT action FROM platform_audit WHERE action LIKE 'member.%' ORDER BY sequence");
+    assert.deepEqual(rows.map(row=>row.action),['member.create','member.update','member.delete']);
+  }finally{await s.close();}
+});
 async function accept(s,inv){return s.request('/invitations/accept','POST',undefined,{token:inv.token,displayName:'Member',deviceLabel:'Synthetic tablet'});}
 async function band(s,a){const b=await s.request('/bands','POST',a.session,{name:'Band'});assert.equal(b.status,200,JSON.stringify(b.body));return b.body.bandId;}
 async function policy(s,session,action,band){const r=await(await s.mf.getWorker()).fetch('https://local.test/__policy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session,action,band})});return r.status;}
@@ -900,6 +982,31 @@ test('workerd backoffice: temporary credentials expire, limit attempts and reset
   assert.equal((await s.request('/recovery/temporary','POST',undefined,request)).status,429);
   assert.equal((await s.g.db.execute("SELECT count(*) AS n FROM platform_audit WHERE action='password.reset'")).rows[0].n,1);
  }finally{await s.close();}
+});
+
+test('workerd: platform resets an existing password without restoring administrative authority',async()=>{
+  const s=await setup();
+  try{
+    const former=await s.owner(),userId=await createMember(s,former);
+    const member=(await accept(s,await inviteMember(s,former,userId))).body;
+    const offer=await s.request('/admin/transfer','POST',former.session,{userId});
+    assert.equal((await s.request('/admin/transfer/accept','POST',member.session,{token:offer.body.token,password:'synthetic successor password'})).status,200);
+    const noPassword=await createMember(s,(await s.request('/admin/login','POST',undefined,{
+      userId,workspaceId:former.workspaceId,password:'synthetic successor password',deviceLabel:'Admin',
+    })).body);
+    assert.equal((await s.request('/platform/reset','POST',s.platform,{workspaceId:former.workspaceId,userId:noPassword})).status,404);
+    const reset=await s.request('/platform/reset','POST',s.platform,{workspaceId:former.workspaceId,userId:former.userId});
+    assert.equal(reset.status,200);
+    assert.equal((await s.request('/profile','GET',former.session)).status,401);
+    const account={workspaceId:former.workspaceId,userId:former.userId};
+    assert.equal((await s.request('/admin/login','POST',undefined,{...account,password:reset.body.temporaryPassword,deviceLabel:'Former'})).status,401);
+    const nextPassword='synthetic ordinary account password';
+    assert.equal((await s.request('/recovery/temporary','POST',undefined,{...account,temporaryPassword:reset.body.temporaryPassword,password:nextPassword})).status,200);
+    const login=await s.request('/admin/login','POST',undefined,{...account,password:nextPassword,deviceLabel:'Former'});
+    assert.equal(login.status,200);
+    assert.equal((await s.request('/profile','GET',login.body.session)).body.role,'viewer');
+    assert.equal((await s.request('/admin/reinforce','POST',login.body.session,{password:nextPassword})).status,403);
+  }finally{await s.close();}
 });
 
 test('workerd backoffice: reset retry never silently rotates an issued temporary credential',async()=>{

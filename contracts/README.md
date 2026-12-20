@@ -28,6 +28,10 @@ S7.1-A requiere `userId` en `POST /invitations`: solo se emiten invitaciones ind
 
 S7.1-B vincula cada enlace nuevo a su sesión emisora mediante `0009_device_link_source.sql`. Consumirlo crea una sesión propia, sin heredar el refuerzo y conservando la restricción de perfil original si aplica. Las rutas de dispositivos perdidos requieren autoridad de plataforma independiente y revocan únicamente sesiones del miembro, dispositivo e iglesia seleccionados.
 
+S7.1-D usa `0010_administrator_succession.sql`: las iglesias existentes quedan en modo legado y las nuevas tienen administrador único. Los códigos de relevo proceden del titular reforzado o, excepcionalmente, de plataforma; solo el destinatario con sesión propia puede consumirlos y configurar su contraseña. `0011_profile_session_origin.sql` conserva la restricción del selector legado al promover directores y distingue las sesiones vinculadas desde una invitación individual.
+
+S7.1-H usa una autoridad y sesión de soporte separadas del portal técnico. `0012_platform_member_operations.sql` proporciona alta idempotente; la edición exige versión y la baja conserva los registros y revoca el acceso en esa iglesia. El reset solo sustituye credenciales existentes y no cambia roles. El inicio de sesión por UUID de cuenta e iglesia acepta a un titular de credenciales activo aunque ya no sea administrador.
+
 ## Acciones F4.2/F4.3
 
 `proposal.decide` exige decisión approve/reject/return y autoApprove explícito. `song.trash/restore/purge` exigen versión y permisos reforzados; purga no reutiliza UUID ni elimina referencias históricas. `setlist.write/publish` acotan entradas a 50, publicaciones excluyen propuestas y fijan música/orden/repeticiones/tonos/fecha/evento. `event.write` acota participantes a 30 miembros de banda. `performance.confirm` usa UUID por interpretación, no por canción/evento; `performance.void` conserva registro original y requiere autor o director/admin. Publicación/confirmación se envían como operación única; conjunto de entradas/participantes del lote máximo 100. Todas pasan por la misma transacción/registro/feed.
