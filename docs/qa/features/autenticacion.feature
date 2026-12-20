@@ -202,6 +202,16 @@ Característica: Autenticación
     Entonces conserva su identidad y membresía sin crear duplicados
     Y se rechazan perfiles administrativos, de otra iglesia o invitaciones caducadas
 
+  @QA-AUT-030 @P0 @integración_de_sistemas @parcial
+  Escenario: Distinguir y revocar un dispositivo sin cerrar la otra sesión
+    # Entorno: workerd/libSQL locales; vinculación legada, integración del nuevo flujo y aceptación física pendientes
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: members link devices without duplicate identities or PIN, revocation is immediate
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop: crear integrante y seleccionar perfil existente
+    Dada una identidad con dos dispositivos y sesiones independientes
+    Cuando cada dispositivo consulta la lista y se revoca uno de ellos
+    Entonces cada consulta distingue su dispositivo actual sin devolver credenciales
+    Y la revocación no cierra la sesión del otro dispositivo
+
   @QA-AUT-025 @P1 @integración @automatizada
   Escenario: Desktop permite crear integrante y seleccionar un perfil existente
     # Entorno: Chromium y transporte sintético

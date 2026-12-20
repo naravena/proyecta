@@ -727,22 +727,24 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     });
     const devicesList = document.createElement("div");
     button(account, "Ver dispositivos revocables", async () => {
+      const id = requireProfile();
       const result = await send({
         action: "account",
-        id: requireProfile(),
+        id,
         operation: { kind: "sessions" },
       });
+      if (profile.value !== id) return;
       devicesList.replaceChildren();
       for (const device of result.devices) {
         const row = document.createElement("div");
         devicesList.append(row);
-        text(row, `${device.label}${device.revoked_at ? " · revocado" : ""}`);
+        text(row, `${device.label}${device.current ? " · Este dispositivo" : ""}${device.revoked_at ? " · revocado" : ""}`);
         if (!device.revoked_at)
           button(row, "Revocar dispositivo", async () => {
-            if (confirm("¿Revocar todas las sesiones de este dispositivo?")) {
+            if (confirm(`¿Revocar todas las sesiones de «${device.label}»?`)) {
               await send({
                 action: "account",
-                id: requireProfile(),
+                id,
                 operation: { kind: "revoke", device: device.id },
               });
               await refresh();

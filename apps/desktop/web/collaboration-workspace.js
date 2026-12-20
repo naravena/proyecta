@@ -1099,7 +1099,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       </div>
       <div class="win-card">
         <div class="win-card-head"><h3>Dispositivos vinculados</h3><button type="button" class="small-btn" id="sh-load-devices">Ver dispositivos</button></div>
-        <div id="sh-devices-list">${devicesCache ? "" : '<p class="subheading">Consulta y revoca dispositivos autorizados de tu cuenta.</p>'}</div>
+        <div id="sh-devices-list">${devicesCache?.profileId === prof.id ? "" : '<p class="subheading">Consulta y revoca dispositivos autorizados de tu cuenta.</p>'}</div>
       </div>
     </div>`;
 
@@ -1115,25 +1115,27 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
 
     const drawDevices = () => {
       const host = contentEl.querySelector("#sh-devices-list");
-      if (!devicesCache?.length) { host.innerHTML = '<p class="subheading">No hay dispositivos.</p>'; return; }
-      host.innerHTML = devicesCache.map((d, idx) => `<div class="win-list-row">
-        <div><strong>${esc(d.label)}</strong><small>${d.revoked_at ? "Revocado" : "Activo"}</small></div>
+      const devices = devicesCache.devices;
+      if (!devices.length) { host.innerHTML = '<p class="subheading">No hay dispositivos.</p>'; return; }
+      host.innerHTML = devices.map((d, idx) => `<div class="win-list-row">
+        <div><strong>${esc(d.label)}</strong><small>${d.current ? "Este dispositivo · " : ""}${d.revoked_at ? "Revocado" : "No revocado"}</small></div>
         ${!d.revoked_at ? `<button type="button" class="small-btn danger" data-sh-revoke-dev="${idx}">Revocar</button>` : ""}
       </div>`).join("");
       host.querySelectorAll("[data-sh-revoke-dev]").forEach((btn) => {
-        const d = devicesCache[Number(btn.dataset.shRevokeDev)];
+        const d = devices[Number(btn.dataset.shRevokeDev)];
         btn.onclick = runSafe(async () => {
           if (!confirm("¿Revocar todas las sesiones de este dispositivo?")) return;
           await send({ action: "account", id: prof.id, operation: { kind: "revoke", device: d.id } });
-          devicesCache = (await send({ action: "account", id: prof.id, operation: { kind: "sessions" } })).devices;
+          const result = await send({ action: "account", id: prof.id, operation: { kind: "sessions" } });
+          devicesCache = { profileId: prof.id, devices: result.devices || [] };
           await refresh();
         });
       });
     };
-    if (devicesCache) drawDevices();
+    if (devicesCache?.profileId === prof.id) drawDevices();
     contentEl.querySelector("#sh-load-devices").onclick = runSafe(async () => {
       const res = await send({ action: "account", id: prof.id, operation: { kind: "sessions" } });
-      devicesCache = res.devices || [];
+      devicesCache = { profileId: prof.id, devices: res.devices || [] };
       drawDevices();
     });
   }

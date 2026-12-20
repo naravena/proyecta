@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (186):** automatizada: 174, parcial: 4, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (187):** automatizada: 174, parcial: 5, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 78 requisitos, 184 escenarios vinculados, 2 sin requisito y 37 requisitos sin escenario.
+**SDD:** 12 especificaciones, 78 requisitos, 185 escenarios vinculados, 2 sin requisito y 36 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -37,6 +37,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-AUT-022 | [Android abre perfiles nuevos sin clave manual](features/autenticacion.feature) | P1 | integración | [`Android: perfiles nuevos se abren sin clave manual`](../../apps/desktop/tests/collaboration.mjs) | automatizada | Chromium y transporte móvil simulado; la seguridad del sandbox físico no se verifica aquí | [REQ-ID-005](../specs/id.md) |
 | QA-AUT-023 | [El token de bootstrap no concede administración global](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd backoffice: bootstrap credential cannot be reused as platform administrator`](../../apps/api/tests/runtime.test.mjs) | automatizada | workerd y libSQL locales, credenciales sintéticas | [REQ-ID-001](../specs/id.md) |
 | QA-AUT-024 | [Crear y seleccionar perfiles sin dispositivo y sin elevar privilegios](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: perfiles creados sin dispositivo se seleccionan por invitación de iglesia sin elevar privilegios`](../../apps/api/tests/runtime.test.mjs)<br>[`selected_profile_commands_require_uuid_and_idempotency`](../../crates/songbook-store/src/collaboration.rs) | automatizada | workerd y libSQL locales, identidades sintéticas | [REQ-ID-002](../specs/id.md) |
+| QA-AUT-030 | [Distinguir y revocar un dispositivo sin cerrar la otra sesión](features/autenticacion.feature) | P0 | integración de sistemas | [`workerd: members link devices without duplicate identities or PIN, revocation is immediate`](../../apps/api/tests/runtime.test.mjs)<br>[`Desktop: crear integrante y seleccionar perfil existente`](../../apps/desktop/tests/collaboration.mjs) | parcial | workerd/libSQL locales; vinculación legada, integración del nuevo flujo y aceptación física pendientes | [REQ-ID-012](../specs/id.md) |
 | QA-AUT-025 | [Desktop permite crear integrante y seleccionar un perfil existente](features/autenticacion.feature) | P1 | integración | [`Desktop: crear integrante y seleccionar perfil existente`](../../apps/desktop/tests/collaboration.mjs) | automatizada | Chromium y transporte sintético | [REQ-ID-002](../specs/id.md) |
 | QA-AUT-026 | [Sesión revocada detiene la sincronización, informa al usuario y permite reautenticar](features/autenticacion.feature) | P0 | integración | [`revoked_session_stops_sync_and_requires_relogin_preserving_local_data`](../../crates/songbook-store/src/collaboration.rs)<br>[`Desktop integrado: sesión revocada informa al usuario y permite volver a iniciar sesión`](../../apps/desktop/tests/collaboration.mjs) | automatizada | Rust local (collaboration.rs) y Chromium integrado; API workerd verificada en QA-AUT-003 y QA-PER-004 | [REQ-ID-002](../specs/id.md) |
 | QA-AUT-027 | [Instalación nueva en Windows oculta el desbloqueo manual y mantiene biblioteca y proyección offline](features/autenticacion.feature) | P0 | integración | [`Desktop integrado: instalación nueva oculta clave local incluso tras bloquear`](../../apps/desktop/tests/collaboration.mjs) | automatizada | Chromium y transporte Windows simulado; WebView2 offline en QA-AUT-009 y QA-PRO-007 | [REQ-ID-005](../specs/id.md) |
@@ -237,7 +238,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-ID-009](../specs/id.md) | Sin escenario |
 | [REQ-ID-010](../specs/id.md) | Sin escenario |
 | [REQ-ID-011](../specs/id.md) | Sin escenario |
-| [REQ-ID-012](../specs/id.md) | Sin escenario |
+| [REQ-ID-012](../specs/id.md) | [QA-AUT-030](features/autenticacion.feature) |
 | [REQ-LAN-001](../specs/lan.md) | [QA-ESC-001](features/escenario.feature), [QA-ESC-002](features/escenario.feature), [QA-ESC-003](features/escenario.feature), [QA-ESC-004](features/escenario.feature), [QA-ESC-005](features/escenario.feature), [QA-ESC-007](features/escenario.feature) |
 | [REQ-LAN-002](../specs/lan.md) | [QA-ESC-006](features/escenario.feature), [QA-IMP-005](features/importacion.feature), [QA-OFF-011](features/offline.feature), [QA-OFF-012](features/offline.feature) |
 | [REQ-LAN-003](../specs/lan.md) | [QA-IMP-003](features/importacion.feature) |
@@ -283,7 +284,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-ADMIN-003, REQ-ADMIN-004, REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-007, REQ-ID-008, REQ-ID-009, REQ-ID-010, REQ-ID-011, REQ-ID-012, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-007, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-ADMIN-003, REQ-ADMIN-004, REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-007, REQ-ID-008, REQ-ID-009, REQ-ID-010, REQ-ID-011, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-007, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

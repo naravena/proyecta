@@ -56,7 +56,10 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
         const profile=await row(tx,'SELECT u.display_name,w.name AS workspace_name FROM users u JOIN workspaces w ON w.id=? WHERE u.id=?',a.workspace,a.user);
         return {userId:a.user,workspaceId:a.workspace,workspaceName:profile?.workspace_name,displayName:profile?.display_name,role:a.role,owner:a.owner};
       }
-      if(path==='/sessions')return {devices:(await tx.execute(statement('SELECT id,label,revoked_at FROM devices WHERE user_id=? ORDER BY id',a.user))).rows};
+      if(path==='/sessions'){
+        const {rows}=await tx.execute(statement('SELECT id,label,revoked_at FROM devices WHERE user_id=? ORDER BY id',a.user));
+        return {devices:rows.map(device=>({...device,current:device.id===a.device}))};
+      }
       admin(a,false);return {events:(await tx.execute(statement('SELECT sequence,actor_user_id,action,subject_id,created_at FROM audit_events WHERE workspace_id=? ORDER BY sequence DESC LIMIT 200',a.workspace))).rows};
     });
   }

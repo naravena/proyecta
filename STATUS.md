@@ -7,7 +7,7 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | Bloque | Estado | Evidencia o siguiente acción |
 | --- | --- | --- |
 | A · Incorporación individual | bloqueado | API y consumidores implementados; transición/entrega sin ratificar y App Links/APK física pendientes. QA-INT-006 parcial. |
-| B · Multidispositivo | bloqueado | Falta decidir confirmación y recuperación sin reducir las garantías de las sesiones restringidas. |
+| B · Multidispositivo | bloqueado | Lista con dispositivo actual y revocación individual verificadas sobre el vínculo legado. Falta decidir confirmación y recuperación sin reducir las garantías de las sesiones restringidas. |
 | C · Autorización y aislamiento | pendiente | Verificar operación, iglesia, grupo, identidad y autor con sesiones simultáneas. |
 | D · Administradores y roles | bloqueado | Falta definir relevo y ámbito de dirección; mantener la coexistencia de modelos. |
 | E · Operaciones sensibles | pendiente | Confirmación según REQ-ID-007, separada del refuerzo de identidad. |
@@ -18,6 +18,8 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | J · Regresión y aceptación | pendiente | Separar regresión automatizada, integración local y aceptación física. |
 
 ## Registro
+
+- S7.1-B, corte independiente: `GET /sessions` identifica el dispositivo de la credencial consultada; Desktop y Ensayo lo distinguen sin usar el nombre como ID. La lista Desktop queda separada por perfil. QA-AUT-030: RED por falta del indicador; GREEN con dos sesiones distintas, identidad común y revocación de una sin cerrar la otra (API local); UI Desktop simulada y regresión de clientes 14/14. No cambia cómo se autoriza el vínculo ni la recuperación.
 
 - S7.1-A, consumidores: emisión y revocación del vínculo mostrado desde el integrante elegible; inspección individual sin identidad antes de aceptar, formulario sin selector y nombre oficial tras aceptar. Desktop integrado y UI compartida de Ensayo, con adaptadores Rust/PWA. Conservada la emisión/aceptación general a la espera de decisión. RED: inspección individual no reconocida (400); GREEN: API 30/30, PWA/API 2/2 (Chromium móvil), clientes 14/14 (IPC simulado y puente Rust en regresión), songbook-store 41/41 y turso-sync local-tests 8/8 en ejecuciones separadas, herramientas/contrato 21/21, TypeScript y check-qa correctos. No equivale a aceptación de APK ni WebView2 físico.
 

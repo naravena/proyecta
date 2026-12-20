@@ -307,7 +307,7 @@
     "/sessions": {
       "get": {
         "operationId": "get_sessions",
-        "summary": "List own devices without token hashes",
+        "summary": "List own devices without token hashes; current identifies the request's device",
         "x-phase": 3,
         "responses": {
           "200": {

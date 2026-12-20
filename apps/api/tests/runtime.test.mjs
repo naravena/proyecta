@@ -360,6 +360,14 @@ test('workerd: members link devices without duplicate identities or PIN, revocat
     assert.equal((await s.request('/profile','PATCH',member.session,{displayName:'x',pin:'123456'})).status,400);
     const link=await s.request('/devices/link','POST',member.session);assert.equal(link.status,200);
     const linked=await accept(s,link.body);assert.equal(linked.status,200);assert.equal(linked.body.userId,member.userId);
+    assert.notEqual(linked.body.deviceId,member.deviceId);
+    assert.notEqual(linked.body.session,member.session);
+    for (const active of [member,linked.body]){
+      const {status,body}=await s.request('/sessions','GET',active.session);
+      assert.equal(status,200);
+      assert.deepEqual(body.devices.filter(device=>device.current).map(device=>device.id),[active.deviceId]);
+      assert.deepEqual(Object.keys(body.devices[0]).sort(),['current','id','label','revoked_at']);
+    }
     assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM users')).rows[0].n,2);
     assert.equal((await s.request('/sessions/'+linked.body.deviceId,'DELETE',member.session)).status,200);
     assert.equal((await s.request('/profile','GET',linked.body.session)).status,401);

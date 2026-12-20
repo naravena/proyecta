@@ -57,6 +57,8 @@ let browser;
             if(request.action==='account' && request.operation.kind==='members')return {members:memberList,bandMembers:[]};
             if(request.action==='account' && request.operation.kind==='inviteMember')
               return {token:'b'.repeat(64),invitationId:'c'.repeat(64),expiresAt:Date.now()+60_000};
+            if(request.action==='account' && request.operation.kind==='sessions')
+              return {devices:[{id:owner,label:'Portátil',current:true},{id:member,label:'Tableta',current:false}]};
             if(request.action==='account' && request.operation.kind==='updateMember'){
               memberList=memberList.map(m=>m.userId===request.operation.user?{...m,displayName:request.operation.displayName ?? m.displayName,role:request.operation.role ?? m.role,version:m.version+1}:m);
               return {ok:true};
@@ -114,6 +116,10 @@ let browser;
           await page.getByRole('button',{name:'Eliminar integrante'}).click();
           assert(actions.some(a=>a.operation?.kind==='deleteMember' && a.operation.user===member));
           await page.getByText('Sin integrantes cargados.').waitFor();
+          await page.getByRole('button',{name:'Invitaciones y dispositivos'}).click();
+          await page.getByRole('button',{name:'Ver dispositivos'}).click();
+          await page.locator('.win-list-row').filter({hasText:'Portátil'}).getByText('Este dispositivo',{exact:false}).waitFor();
+          assert.equal(await page.locator('.win-list-row').filter({hasText:'Tableta'}).getByText('Este dispositivo',{exact:false}).count(),0);
         } finally {await page.close();}
       },
     },
