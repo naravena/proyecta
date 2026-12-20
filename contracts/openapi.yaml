@@ -111,7 +111,7 @@
       "post": {
         "operationId": "post_invitation_profiles",
         "x-phase": 3,
-        "summary": "List selectable non-privileged profiles using a valid church invitation",
+        "summary": "List selectable non-privileged profiles using a legacy general invitation",
         "security": [],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["token"], "properties": {"token": {"type": "string", "pattern": "^[a-f0-9]{64}$", "writeOnly": true}}}}}},
         "responses": {"200": {"description": "Selectable profiles scoped to the invitation"}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
@@ -130,7 +130,8 @@
     "/invitations/accept": {
       "post": {
         "operationId": "post_invitations_accept",
-        "summary": "Consume invitation and create identity/device/session",
+        "summary": "Consume an invitation and issue a device session",
+        "description": "Individual onboarding uses the designated existing identity without changing its name or permissions. It rejects profileId and linkExisting=true. Used, expired, revoked or no longer eligible individual invitations return 401.",
         "x-phase": 3,
         "responses": {
           "200": {
@@ -1630,7 +1631,13 @@
       "Invitation": {
         "type": "object",
         "additionalProperties": false,
+        "not": {"required": ["bandId", "userId"]},
         "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Issue a 24-hour individual onboarding invitation as church admin for an eligible existing profile without a device. Omitting userId preserves the general flow."
+          },
           "bandId": {
             "type": "string",
             "format": "uuid"
@@ -1650,6 +1657,7 @@
           },
           "displayName": {
             "type": "string",
+            "description": "Required for general invitations and existing device links; optional and does not rename the profile for individual onboarding.",
             "minLength": 1,
             "maxLength": 100
           },
@@ -1663,7 +1671,6 @@
         },
         "required": [
           "token",
-          "displayName",
           "deviceLabel"
         ]
       },

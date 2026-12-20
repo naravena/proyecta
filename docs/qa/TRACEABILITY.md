@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (183):** automatizada: 172, parcial: 3, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (185):** automatizada: 174, parcial: 3, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 76 requisitos, 181 escenarios vinculados, 2 sin requisito y 36 requisitos sin escenario.
+**SDD:** 12 especificaciones, 78 requisitos, 183 escenarios vinculados, 2 sin requisito y 37 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -84,6 +84,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-IMP-007 | [Reimportar sin resucitar borrados ni pisar ediciones](features/importacion.feature) | P1 | integración | [`reimport preserves later edits and deleted songs`](../../tools/turso/test/initial-import.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-DATA-003](../specs/data.md) |
 | QA-IMP-008 | [Abortar una importación ambigua o interrumpida](features/importacion.feature) | P1 | integración | [`ambiguous groups and a mid-import failure leave no partial song load`](../../tools/turso/test/initial-import.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-DATA-003](../specs/data.md) |
 | QA-IMP-009 | [Exportar e importar canciones sin pérdida ni duplicados](features/importacion.feature) | P1 | integración | [`Importación y exportación: JSON (cancelar/error/éxito), duplicados, JSON roto, sourceMetadata y ChordPro`](../../apps/ensayo/tests/smoke.mjs) | automatizada | UI Ensayo en Chromium; IPC Tauri simulado, bridge Rust/SQLite real; no dispositivo Android | [REQ-DATA-003](../specs/data.md) |
+| QA-INT-004 | [Una invitación individual incorpora exclusivamente al perfil existente](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: individual onboarding binds an existing profile without enumeration`](../../apps/api/tests/runtime.test.mjs) | automatizada | workerd y libSQL locales, Hrana simulado | [REQ-ID-006](../specs/id.md) |
+| QA-INT-005 | [Consumo transaccional de invitaciones individuales vigentes](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: individual onboarding rejects expired, revoked and concurrent reuse`](../../apps/api/tests/runtime.test.mjs) | automatizada | workerd y libSQL locales, Hrana simulado | [REQ-ID-006](../specs/id.md) |
 | QA-INT-001 | [Invitación de uso único, caducidad y revocación](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: invitation races, expiration, revocation and transactional rollback preserve recoverability`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-ID-002](../specs/id.md) |
 | QA-INT-002 | [Vincular y revocar un dispositivo de la misma identidad](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: members link devices without duplicate identities or PIN, revocation is immediate`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-ID-002](../specs/id.md) |
 | QA-INT-003 | [Administrador añade, modifica nombre o rol y borra integrantes sin afectar al propietario ni a otras iglesias](features/integrantes.feature) | P0 | integración de sistemas | [`workerd: church admin adds, renames, updates roles and deletes members while protecting owner and other churches`](../../apps/api/tests/runtime.test.mjs)<br>[`selected_profile_commands_require_uuid_and_idempotency`](../../crates/songbook-store/src/collaboration.rs)<br>[`Desktop: crear integrante y seleccionar perfil existente`](../../apps/desktop/tests/collaboration.mjs)<br>[`Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móvil y eliminación`](../../apps/ensayo/tests/local-api.test.mjs) | automatizada | API workerd/libSQL, cliente Rust (songbook-store) y UI integrada Desktop | [REQ-ID-004](../specs/id.md) |
@@ -228,12 +230,13 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-ID-003](../specs/id.md) | [QA-AUT-002](features/autenticacion.feature), [QA-AUT-003](features/autenticacion.feature), [QA-AUT-004](features/autenticacion.feature), [QA-AUT-005](features/autenticacion.feature), [QA-AUT-006](features/autenticacion.feature), [QA-AUT-007](features/autenticacion.feature), [QA-AUT-010](features/autenticacion.feature), [QA-AUT-011](features/autenticacion.feature), [QA-AUT-012](features/autenticacion.feature), [QA-AUT-013](features/autenticacion.feature), [QA-AUT-014](features/autenticacion.feature) |
 | [REQ-ID-004](../specs/id.md) | [QA-PER-001](features/permisos.feature), [QA-PER-003](features/permisos.feature), [QA-PER-004](features/permisos.feature), [QA-INT-003](features/integrantes.feature) |
 | [REQ-ID-005](../specs/id.md) | [QA-AUT-001](features/autenticacion.feature), [QA-AUT-008](features/autenticacion.feature), [QA-AUT-009](features/autenticacion.feature), [QA-AUT-015](features/autenticacion.feature), [QA-AUT-016](features/autenticacion.feature), [QA-AUT-017](features/autenticacion.feature), [QA-AUT-018](features/autenticacion.feature), [QA-AUT-019](features/autenticacion.feature), [QA-AUT-020](features/autenticacion.feature), [QA-AUT-021](features/autenticacion.feature), [QA-AUT-022](features/autenticacion.feature), [QA-AUT-027](features/autenticacion.feature) |
-| [REQ-ID-006](../specs/id.md) | Sin escenario |
+| [REQ-ID-006](../specs/id.md) | [QA-INT-004](features/integrantes.feature), [QA-INT-005](features/integrantes.feature) |
 | [REQ-ID-007](../specs/id.md) | Sin escenario |
 | [REQ-ID-008](../specs/id.md) | Sin escenario |
 | [REQ-ID-009](../specs/id.md) | Sin escenario |
 | [REQ-ID-010](../specs/id.md) | Sin escenario |
 | [REQ-ID-011](../specs/id.md) | Sin escenario |
+| [REQ-ID-012](../specs/id.md) | Sin escenario |
 | [REQ-LAN-001](../specs/lan.md) | [QA-ESC-001](features/escenario.feature), [QA-ESC-002](features/escenario.feature), [QA-ESC-003](features/escenario.feature), [QA-ESC-004](features/escenario.feature), [QA-ESC-005](features/escenario.feature), [QA-ESC-007](features/escenario.feature) |
 | [REQ-LAN-002](../specs/lan.md) | [QA-ESC-006](features/escenario.feature), [QA-IMP-005](features/importacion.feature), [QA-OFF-011](features/offline.feature), [QA-OFF-012](features/offline.feature) |
 | [REQ-LAN-003](../specs/lan.md) | [QA-IMP-003](features/importacion.feature) |
@@ -274,11 +277,12 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-SYNC-006](../specs/sync.md) | Sin escenario |
 | [REQ-SYNC-007](../specs/sync.md) | Sin escenario |
 | [REQ-SYNC-008](../specs/sync.md) | Sin escenario |
+| [REQ-SYNC-009](../specs/sync.md) | Sin escenario |
 | [REQ-UI-001](../specs/ui.md) | [QA-PST-022](features/persistencia.feature), [QA-PRO-017](features/proyeccion.feature), [QA-OFF-009](features/offline.feature) |
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-ADMIN-003, REQ-ADMIN-004, REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-006, REQ-ID-007, REQ-ID-008, REQ-ID-009, REQ-ID-010, REQ-ID-011, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-007, REQ-SYNC-008, REQ-UI-003.
+**Sin escenario:** REQ-ADMIN-003, REQ-ADMIN-004, REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-007, REQ-ID-008, REQ-ID-009, REQ-ID-010, REQ-ID-011, REQ-ID-012, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-007, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

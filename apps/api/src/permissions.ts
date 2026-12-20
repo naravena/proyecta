@@ -1,6 +1,17 @@
 import type {Identity,DB} from './database';
-import {admin,owner,bandMember} from './database';
+import {admin,owner,bandMember,row} from './database';
 import {ensure} from './security';
+
+export const SELECTABLE_PROFILE_FILTER = `m.workspace_id=? AND m.deleted_at IS NULL AND m.role IN ('viewer','editor')
+  AND NOT EXISTS (SELECT 1 FROM workspace_owners o WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id)
+  AND NOT EXISTS (SELECT 1 FROM workspace_members p WHERE p.user_id=m.user_id AND p.role='admin' AND p.deleted_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM band_members d WHERE d.user_id=m.user_id AND d.role='director' AND d.deleted_at IS NULL)
+  AND (? IS NULL OR EXISTS (SELECT 1 FROM band_members b WHERE b.workspace_id=m.workspace_id AND b.user_id=m.user_id AND b.band_id=? AND b.deleted_at IS NULL))`;
+
+export async function canEnrollProfile(db:DB,workspace:string,user:string){
+  return row(db,`SELECT 1 FROM workspace_members m WHERE m.user_id=? AND ${SELECTABLE_PROFILE_FILTER}
+    AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.user_id=m.user_id)`,user,workspace,null,null);
+}
 
 // Reusable policy boundary, not a collaborative sync or publishing implementation.
 export type MusicAction='propose'|'approve'|'setlist.write'|'setlist.publish'|'key.write'|'purge';

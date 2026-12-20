@@ -1,6 +1,7 @@
 import type {Client,Transaction} from '@libsql/client/web';
 import {type Env,write,row,statement,authenticate,admin,audit,session,rate} from './database';
 import {ensure,now,uuid,token,digest,equal,body,id,name,credential,password,hashPassword,verifyPassword} from './security';
+import {SELECTABLE_PROFILE_FILTER,canEnrollProfile} from './permissions';
 
 async function provisionWorkspace(tx:Transaction,workspace:string,workspaceName:string,user:string,device:string,secret:string,auditAction:string,newOwner?:{display:string;encoded:string}){
   if(newOwner){
@@ -14,12 +15,6 @@ async function provisionWorkspace(tx:Transaction,workspace:string,workspaceName:
   await session(tx,workspace,user,device,digest(secret));
   await audit(tx,{user,workspace,device,hash:digest(secret),role:'admin',owner:true,reinforced:0},auditAction,workspace);
 }
-
-const SELECTABLE_PROFILE_FILTER = `m.workspace_id=? AND m.deleted_at IS NULL AND m.role IN ('viewer','editor')
-  AND NOT EXISTS (SELECT 1 FROM workspace_owners o WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id)
-  AND NOT EXISTS (SELECT 1 FROM workspace_members p WHERE p.user_id=m.user_id AND p.role='admin' AND p.deleted_at IS NULL)
-  AND NOT EXISTS (SELECT 1 FROM band_members d WHERE d.user_id=m.user_id AND d.role='director' AND d.deleted_at IS NULL)
-  AND (? IS NULL OR EXISTS (SELECT 1 FROM band_members b WHERE b.workspace_id=m.workspace_id AND b.user_id=m.user_id AND b.band_id=? AND b.deleted_at IS NULL))`;
 
 export async function accounts(req:Request,env:Env,db:Client,path:string,hash:string):Promise<unknown|undefined>{
   if(path==='/bootstrap' && req.method==='POST'){
@@ -66,9 +61,10 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     });
   }
   if(path==='/invitations/accept' && req.method==='POST'){
-    const b=await body(req,['token','displayName','deviceLabel'],['linkExisting','profileId']);
+    const b=await body(req,['token','deviceLabel'],['displayName','linkExisting','profileId']);
     const linkExisting=b.linkExisting===true;if(b.linkExisting!==undefined) ensure(typeof b.linkExisting==='boolean');
-    const invited=digest(credential(b.token)),display=name(b.displayName),label=name(b.deviceLabel);
+    const invited=digest(credential(b.token)),label=name(b.deviceLabel);
+    const display=b.displayName===undefined?undefined:name(b.displayName);
     let user=uuid(),device=uuid();const secret=token();let workspace='',workspaceName='';
     await write(db,async tx=>{
       const inv=await row(tx,`SELECT i.*,w.name AS workspace_name FROM invitations i JOIN workspaces w ON w.id=i.workspace_id
@@ -77,6 +73,20 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       // The inviter's current authority is checked again, not a stale invitation role.
       const creator=await row(tx,'SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',workspace,inv.created_by);
       ensure(creator,401,'UNAUTHENTICATED');
+      if(inv.initial_enrollment===1){
+        ensure(!linkExisting && b.profileId===undefined,403,'FORBIDDEN');
+        user=String(inv.target_user_id);
+        ensure(creator.role==='admin' && await canEnrollProfile(tx,workspace,user),401,'UNAUTHENTICATED');
+        await tx.execute(statement('UPDATE invitations SET consumed_at=? WHERE token_hash=?',now(),invited));
+        await tx.execute(statement('INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',device,user,label));
+        const sessionHash=digest(secret);
+        await session(tx,workspace,user,device,sessionHash);
+        // Keep the existing restrictions on sessions obtained without independent account proof.
+        await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash) VALUES (?)',sessionHash));
+        await audit(tx,{user,workspace,device,hash:sessionHash,role:'viewer',owner:false,reinforced:0},'invitation.consume',user);
+        return;
+      }
+      ensure(display!==undefined);
       if(linkExisting){
         ensure(inv.target_user_id===null && hash,401,'UNAUTHENTICATED');
         const actor=await authenticate(tx,hash);

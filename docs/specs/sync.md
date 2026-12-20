@@ -16,6 +16,7 @@ Estado: bloque 3 de S6; cambios ratificados y detalles de conflicto pendientes.
 | REQ-SYNC-006 | confirmado | La sincronización conserva variantes musicales de distintos miembros de una canción sin que una reemplace a otra ni a la letra o estructura compartidas. Copiar una variante es voluntario y modifica solo la variante propia. | — |
 | REQ-SYNC-007 | confirmado | Al hacerse efectiva la revocación del acceso a la iglesia, no se permiten nuevas descargas, actualizaciones ni envíos a sus recursos. La aplicación conserva las canciones y recursos que ya se copiaron al espacio local del dispositivo. | — |
 | REQ-SYNC-008 | confirmado | Retirar Turso directo como vía de conexión en el cambio a la nueva experiencia; la conexión compartida usa HTTPS. No se requiere un periodo de convivencia. | — |
+| REQ-SYNC-009 | confirmado | Las sesiones multidispositivo de REQ-ID-012 comparten la identidad y no duplican recursos personales. Recursos compartidos, preferencias locales, estado temporal del lector y estado de proyección no son intercambiables: vincular un dispositivo no transfiere el control del directo ni altera el servicio activo. | — |
 
 ## Evidencia y límites
 

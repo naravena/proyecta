@@ -1,6 +1,24 @@
 # language: es
 Característica: Integrantes
 
+  @QA-INT-004 @P0 @integración_de_sistemas @automatizada
+  Escenario: Una invitación individual incorpora exclusivamente al perfil existente
+    # Entorno: workerd y libSQL locales, Hrana simulado
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: individual onboarding binds an existing profile without enumeration
+    Dado un integrante sin dispositivo y un administrador de su iglesia
+    Cuando se emite la invitación individual y se intenta enumerar o seleccionar otro perfil
+    Entonces solo se puede incorporar el destinatario, sin modificar sus datos ni permisos
+    Y no se puede volver a incorporar ese perfil mediante otra invitación inicial
+
+  @QA-INT-005 @P0 @integración_de_sistemas @automatizada
+  Escenario: Consumo transaccional de invitaciones individuales vigentes
+    # Entorno: workerd y libSQL locales, Hrana simulado
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: individual onboarding rejects expired, revoked and concurrent reuse
+    Dadas invitaciones individuales caducadas, revocadas y vigentes
+    Cuando se usan las no vigentes y se intenta consumir dos veces en paralelo la vigente
+    Entonces solo un intento crea un dispositivo y una sesión
+    Y reenviar el enlace después del consumo no crea otro dispositivo
+
   @QA-INT-001 @P0 @integración_de_sistemas @automatizada
   Escenario: Invitación de uso único, caducidad y revocación
     # Entorno: API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado

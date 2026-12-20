@@ -41,6 +41,23 @@ test('upgrade preserves previous identities, revisions, roles, feed and idempote
   assert.deepEqual((await db.execute('PRAGMA foreign_key_check')).rows,[]);
 });
 
+test('individual onboarding migration preserves general invitations and existing device links',async t=>{
+  const db=await database(t,true);
+  const migration='0008_individual_onboarding.sql';
+  await applyMigrations(db,migrations.filter(entry=>entry.name<migration));
+  await seed(db);
+  await db.batch([
+    "INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at) VALUES (printf('%064d',1),'w','owner',999)",
+    "INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id) VALUES (printf('%064d',2),'w','member',999,'member')",
+  ],'write');
+  const query='SELECT token_hash,workspace_id,created_by,expires_at,target_user_id,consumed_at,revoked_at FROM invitations ORDER BY token_hash';
+  const before=(await db.execute(query)).rows;
+  assert.deepEqual(await applyMigrations(db,migrations.filter(entry=>entry.name<=migration)),[migration]);
+  assert.deepEqual((await db.execute(query)).rows,before);
+  assert.deepEqual((await db.execute('SELECT DISTINCT initial_enrollment FROM invitations')).rows.map(row=>row.initial_enrollment),[0]);
+  await assert.rejects(db.execute("UPDATE invitations SET initial_enrollment=1 WHERE target_user_id IS NULL"));
+});
+
 test('closed synthetic backup restores and upgrades without changing the source',async t=>{
   const dir=await mkdtemp(join(process.env.PROYECTA_TEST_TMP || tmpdir(),'proyecta-f7-'));
   t.after(async()=>{if(!process.env.PROYECTA_TEST_TMP) await rm(dir,{recursive:true,force:true});});

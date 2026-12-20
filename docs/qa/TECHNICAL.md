@@ -41,3 +41,4 @@ Comprobaciones automatizadas de infraestructura, contratos y adaptadores que no 
 | QA-TEC-035 | Interpretar vínculos de aceptación y huecos SDD | `crates/ci-tools/src/check_qa.rs :: sdd_parses_multiple_scenarios_and_explicit_gap` | componente · Rust local |
 | QA-TEC-036 | Rechazar requisitos duplicados, inválidos o de otro dominio | `crates/ci-tools/src/check_qa.rs :: sdd_rejects_duplicate_wrong_domain_and_malformed_rows` | componente · Rust local |
 | QA-TEC-037 | Rechazar escenarios inexistentes y excepciones inconsistentes | `crates/ci-tools/src/check_qa.rs :: sdd_rejects_unknown_scenarios_and_contradictory_exemptions` | componente · Rust local |
+| QA-TEC-038 | La migración preserva invitaciones generales y vínculos de dispositivo emitidos | `tools/turso/test/ecosystem.test.mjs :: individual onboarding migration preserves general invitations and existing device links` | integración · libSQL local, datos sintéticos |

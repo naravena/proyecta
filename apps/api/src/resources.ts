@@ -1,6 +1,7 @@
 import type {Client} from '@libsql/client/web';
 import {write,row,statement,authenticate,admin,bandMember,audit} from './database';
 import {ensure,now,uuid,token,digest,body,id,name} from './security';
+import {canEnrollProfile} from './permissions';
 
 export async function resources(req:Request,db:Client,path:string,hash:string):Promise<unknown|undefined>{
   const method=req.method;
@@ -58,10 +59,21 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
     });
   }
   if(path==='/invitations' && method==='POST'){
-    const b=await body(req,[],['bandId']);const band=b.bandId===undefined?undefined:id(b.bandId);
+    const b=await body(req,[],['bandId','userId']);
+    const band=b.bandId===undefined?undefined:id(b.bandId);
+    const user=b.userId===undefined?undefined:id(b.userId);
+    ensure(!user || !band);
     const secret=token(),expires=now()+86400000;
     await write(db,async tx=>{
       const a=await authenticate(tx,hash);
+      if(user){
+        admin(a,false);
+        ensure(await canEnrollProfile(tx,a.workspace,user),403,'FORBIDDEN');
+        await tx.execute(statement(`INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id,initial_enrollment)
+          VALUES (?,?,?,?,?,1)`,digest(secret),a.workspace,a.user,expires,user));
+        await audit(tx,a,'invitation.create',user);
+        return;
+      }
       if(a.role==='admin')admin(a,false);else {ensure(band,403,'FORBIDDEN');await bandMember(tx,a,band);}
       if(band)ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',a.workspace,band),403,'FORBIDDEN');
       await tx.execute(statement('INSERT INTO invitations(token_hash,workspace_id,band_id,created_by,expires_at) VALUES (?,?,?,?,?)',digest(secret),a.workspace,band??null,a.user,expires));

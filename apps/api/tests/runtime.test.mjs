@@ -97,6 +97,68 @@ async function accept(s,inv){return s.request('/invitations/accept','POST',undef
 async function band(s,a){const b=await s.request('/bands','POST',a.session,{name:'Band'});assert.equal(b.status,200,JSON.stringify(b.body));return b.body.bandId;}
 async function policy(s,session,action,band){const r=await(await s.mf.getWorker()).fetch('https://local.test/__policy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session,action,band})});return r.status;}
 
+async function createMember(s,owner){
+  const member=await s.request('/members','POST',owner.session,{displayName:'Synthetic member'},{'Idempotency-Key':crypto.randomUUID()});
+  assert.equal(member.status,200);
+  return member.body.userId;
+}
+
+async function inviteMember(s,owner,userId){
+  const invitation=await s.request('/invitations','POST',owner.session,{userId});
+  assert.equal(invitation.status,200,JSON.stringify(invitation.body));
+  return invitation.body;
+}
+
+test('workerd: individual onboarding binds an existing profile without enumeration',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),userId=await createMember(s,owner),otherId=await createMember(s,owner);
+    const foreign=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Other church',displayName:'Other admin',password});
+    assert.equal(foreign.status,200);
+    const foreignId=await createMember(s,foreign.body);
+    assert.equal((await s.request('/invitations','POST',owner.session,{userId:foreignId})).status,403);
+    assert.equal((await s.request('/invitations','POST',owner.session,{userId:owner.userId})).status,403);
+    const {token}=await inviteMember(s,owner,userId);
+    const accept=fields=>s.request('/invitations/accept','POST',undefined,{token,deviceLabel:'Tablet',...fields});
+    assert.equal((await s.request('/invitations/profiles','POST',undefined,{token})).status,401);
+    assert.equal((await accept({profileId:otherId})).status,403);
+    assert.equal((await accept({linkExisting:true})).status,403);
+    const accepted=await accept({displayName:'Not a rename'});
+    assert.equal(accepted.status,200);
+    assert.equal(accepted.body.userId,userId);
+    const profile=await s.request('/profile','GET',accepted.body.session);
+    assert.equal(profile.body.displayName,'Synthetic member');
+    assert.equal(profile.body.role,'viewer');
+    assert.equal((await s.request('/devices/link','POST',accepted.body.session,{})).status,403);
+    assert.equal((await s.request('/invitations','POST',owner.session,{userId})).status,403);
+  }finally{await s.close();}
+});
+
+test('workerd: individual onboarding rejects expired, revoked and concurrent reuse',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),userId=await createMember(s,owner);
+    const expired=await inviteMember(s,owner,userId),revoked=await inviteMember(s,owner,userId);
+    const valid=await inviteMember(s,owner,userId),secondValid=await inviteMember(s,owner,userId);
+    const accept=({token},deviceLabel='Tablet')=>s.request('/invitations/accept','POST',undefined,{token,deviceLabel});
+    await s.g.db.execute({sql:'UPDATE invitations SET expires_at=0 WHERE token_hash=?',args:[expired.invitationId]});
+    assert.equal((await s.request('/invitations/'+revoked.invitationId,'DELETE',owner.session)).status,200);
+    assert.equal((await accept(expired)).status,401);
+    assert.equal((await accept(revoked)).status,401);
+    s.g.failAudit(true);
+    assert.equal((await accept(valid)).status,500);
+    s.g.failAudit(false);
+    const results=await Promise.all([accept(valid),accept(valid,'Phone')]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,401]);
+    assert.equal((await accept(valid,'Forwarded link')).status,401);
+    assert.equal((await accept(secondValid)).status,401);
+    for(const table of ['devices','sessions']){
+      const {rows}=await s.g.db.execute({sql:`SELECT count(*) AS total FROM ${table} WHERE user_id=?`,args:[userId]});
+      assert.equal(Number(rows[0].total),1);
+    }
+  }finally{await s.close();}
+});
+
 test('workerd: perfiles creados sin dispositivo se seleccionan por invitación de iglesia sin elevar privilegios',async()=>{
   const s=await setup();
   try{

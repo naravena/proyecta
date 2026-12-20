@@ -24,6 +24,8 @@ Reutilizar [migrador](../tools/turso/migrations.mjs): batch write único con reg
 
 F3 añade `/admin/login` (sesión sin refuerzo) y `/devices/link` (cinco minutos/un uso, mismo UUID; admin reforzado). Recuperación/cambio de contraseña revoca todas las sesiones. `0003_passkey_metadata.sql` añade metadata del autenticador y destino de vinculación. Límites y evidencia: [API_SECURITY](../docs/API_SECURITY.md).
 
+S7.1-A añade `userId` a `POST /invitations` para incorporar un perfil existente sin dispositivo. La migración `0008_individual_onboarding.sql` distingue este caso de los enlaces existentes. El código individual no devuelve perfiles en `/invitations/profiles` y solo emite una sesión inicial para ese perfil. El servidor conserva las restricciones de `selected_profile_sessions`. El flujo general existente no cambia en este corte; la entrega y su retirada siguen pendientes de decisión.
+
 ## Acciones F4.2/F4.3
 
 `proposal.decide` exige decisión approve/reject/return y autoApprove explícito. `song.trash/restore/purge` exigen versión y permisos reforzados; purga no reutiliza UUID ni elimina referencias históricas. `setlist.write/publish` acotan entradas a 50, publicaciones excluyen propuestas y fijan música/orden/repeticiones/tonos/fecha/evento. `event.write` acota participantes a 30 miembros de banda. `performance.confirm` usa UUID por interpretación, no por canción/evento; `performance.void` conserva registro original y requiere autor o director/admin. Publicación/confirmación se envían como operación única; conjunto de entradas/participantes del lote máximo 100. Todas pasan por la misma transacción/registro/feed.
