@@ -95,3 +95,17 @@ Característica: Cancionero
     Dado un cancionero compartido con propuestas y canciones
     Cuando se prueban autoaprobación explícita, carrera de revisiones, devolución, papelera, restauración y purga
     Entonces se audita la autoaprobación, no se acepta una revisión obsoleta y no se purga historial protegido
+
+  @QA-CAN-012 @P0 @integración_de_sistemas @pendiente
+  Escenario: Las variantes de dos autores no modifican la letra ni el arreglo fijado
+    # Entorno: dos integrantes y servicio activo con canción sintética, API y clientes locales
+    Dada una canción compartida con una revisión fijada en el servicio activo
+    Cuando dos integrantes guardan arreglos distintos para la misma canción
+    Entonces cada integrante conserva su arreglo y no cambian la letra, el original, el escenario fijado ni la salida pública
+
+  @QA-CAN-013 @P0 @integración_de_sistemas @pendiente
+  Escenario: Las preferencias de dos cantantes no se convierten en interpretaciones
+    # Entorno: API y clientes locales con dos cantantes sintéticos
+    Dada una canción con tono original y una aparición con tono fijado
+    Cuando cada cantante guarda una preferencia distinta para la canción
+    Entonces se conservan ambos tonos, el original y la aparición no cambian, y no se añade una interpretación al historial

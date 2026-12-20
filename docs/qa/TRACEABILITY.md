@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (195):** automatizada: 174, parcial: 13, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (197):** automatizada: 174, parcial: 13, manual: 5, pendiente: 4, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 79 requisitos, 193 escenarios vinculados, 2 sin requisito y 29 requisitos sin escenario.
+**SDD:** 12 especificaciones, 79 requisitos, 195 escenarios vinculados, 2 sin requisito y 27 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -63,6 +63,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-CAN-009 | [Lector conserva la última transposición y el formato legado](features/cancionero.feature) | P1 | integración | [`Lector: transposición fuera de orden, formato legado //, sin inferencia de tono, fuente y notas`](../../apps/ensayo/tests/smoke.mjs) | automatizada | UI Ensayo en Chromium; IPC Tauri simulado, bridge Rust/SQLite real; no dispositivo Android | [REQ-SONG-001](../specs/song.md) |
 | QA-CAN-010 | [Límites musicales del adaptador WASM](features/cancionero.feature) | P1 | contrato | [`Contrato musical: acordes y límites de transposición y repertorio`](../../apps/ensayo/tests/wasm.mjs) | automatizada | PWA; WASM real y puente Rust local según el caso | [REQ-SONG-001](../specs/song.md) |
 | QA-CAN-011 | [Propuestas, revisiones y papelera con historial protegido](features/cancionero.feature) | P1 | integración de sistemas | [`workerd songbook: explicit audited self-approval, stale proposals, decisions, trash/restore and restricted purge`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-SONG-003](../specs/song.md) |
+| QA-CAN-012 | [Las variantes de dos autores no modifican la letra ni el arreglo fijado](features/cancionero.feature) | P0 | integración de sistemas | — | pendiente | dos integrantes y servicio activo con canción sintética, API y clientes locales | [REQ-SONG-008](../specs/song.md) |
+| QA-CAN-013 | [Las preferencias de dos cantantes no se convierten en interpretaciones](features/cancionero.feature) | P0 | integración de sistemas | — | pendiente | API y clientes locales con dos cantantes sintéticos | [REQ-SONG-006](../specs/song.md) |
 | QA-ESC-001 | [Servicio guardado conserva las notas privadas](features/escenario.feature) | P0 | componente | [`saved_service_round_trips_with_private_notes`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LAN-001](../specs/lan.md) |
 | QA-ESC-002 | [El mando LAN no recibe notas ni avisos privados](features/escenario.feature) | P0 | componente | [`remote_state_does_not_contain_stage_notes_or_stage_only_alerts`](../../apps/desktop/src-tauri/src/lan.rs) | automatizada | Rust del adaptador Windows | [REQ-LAN-001](../specs/lan.md) |
 | QA-ESC-003 | [El estado de escenario excluye avisos solo de proyección](features/escenario.feature) | P0 | componente | [`stage_state_keeps_private_notes_but_drops_projector_only_alerts`](../../apps/desktop/src-tauri/src/lan.rs) | automatizada | Rust del adaptador Windows | [REQ-LAN-001](../specs/lan.md) |
@@ -275,9 +277,9 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-SONG-003](../specs/song.md) | [QA-CAN-004](features/cancionero.feature), [QA-CAN-005](features/cancionero.feature), [QA-CAN-006](features/cancionero.feature), [QA-CAN-011](features/cancionero.feature) |
 | [REQ-SONG-004](../specs/song.md) | Sin escenario |
 | [REQ-SONG-005](../specs/song.md) | Sin escenario |
-| [REQ-SONG-006](../specs/song.md) | Sin escenario |
+| [REQ-SONG-006](../specs/song.md) | [QA-CAN-013](features/cancionero.feature) |
 | [REQ-SONG-007](../specs/song.md) | Sin escenario |
-| [REQ-SONG-008](../specs/song.md) | Sin escenario |
+| [REQ-SONG-008](../specs/song.md) | [QA-CAN-012](features/cancionero.feature) |
 | [REQ-SONG-009](../specs/song.md) | Sin escenario |
 | [REQ-SONG-010](../specs/song.md) | Sin escenario |
 | [REQ-SYNC-001](../specs/sync.md) | [QA-OFF-001](features/offline.feature), [QA-OFF-002](features/offline.feature), [QA-OFF-003](features/offline.feature), [QA-OFF-004](features/offline.feature), [QA-OFF-005](features/offline.feature), [QA-SIN-002](features/sincronizacion.feature), [QA-SIN-003](features/sincronizacion.feature), [QA-SIN-006](features/sincronizacion.feature), [QA-SIN-007](features/sincronizacion.feature), [QA-SIN-008](features/sincronizacion.feature), [QA-SIN-009](features/sincronizacion.feature), [QA-SIN-011](features/sincronizacion.feature), [QA-SIN-012](features/sincronizacion.feature), [QA-SIN-022](features/sincronizacion.feature), [QA-SIN-029](features/sincronizacion.feature) |
@@ -293,7 +295,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-007, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

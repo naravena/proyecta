@@ -22,6 +22,12 @@ Estado: bloque 3 de S6; cambios ratificados y detalles de conflicto pendientes.
 
 [ADR offline](../adr/ADR-005.md), [contrato](../../contracts/README.md), [cliente nativo](../../crates/songbook-store/src/api.rs) y [adaptador PWA](../../apps/ensayo/web/adapters/collaboration.js).
 
+## Inventario inicial de retirada del transporte directo
+
+- [Persistencia heredada](../../crates/songbook-store/src/cloud.rs): `cloud_binding` identifica conexión y dispositivo, `cloud_config` contiene credencial y estado, y `cloud_songs` guarda revisión base, cambios pendientes, identificador de operación y conflicto. En la recuperación hay que considerar altas, ediciones y borrados pendientes, además de la biblioteca visible; exportar solo las canciones visibles no basta.
+- [Adaptador Android](../../apps/ensayo/src-tauri/src/lib.rs) tiene los comandos de conexión, sincronización y conflicto directo; [Ensayo web](../../apps/ensayo/web/connections.js) presenta ese flujo. El crate [turso-sync](../../crates/turso-sync/) también contiene cliente HTTPS y reconciliación usados por el almacén: retirar el transporte directo no equivale a eliminar el crate completo. Turso sigue siendo persistencia de la API.
+- Verificar con una base sintética actualizada que se conservan biblioteca, bases, operaciones pendientes y conflictos, también tras interrumpir y reintentar la actualización. Mantener la credencial privada fuera de recuperación/exportación, sin borrar datos reales, enviar colas heredadas a HTTPS ni buscar contenido remoto no disponible localmente. La forma de presentar la recuperación al usuario sigue pendiente de ratificación.
+
 ## Ratificación S6 — bloque 3
 
 - **REQ-SYNC-006:** el sistema actual sincroniza una revisión musical oficial, no variantes independientes por miembro. La convivencia evita conflictos entre miembros distintos, no dos escrituras sobre la misma variante. Se conserva la regla ratificada de no perder cambios ni resolver conflictos incompatibles por última escritura. No se aprobó cambiar el momento de publicación de letra y estructura.
