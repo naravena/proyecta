@@ -1,6 +1,7 @@
 import type {Client} from '@libsql/client/web';
 import {authenticate,bandMember,row,statement,write,type DB,type Identity,type Env} from '../database';
 import {ensure,bucket,equal,now,id} from '../security';
+import {listArrangements,readSingerKey} from './catalog';
 
 const PAGE=100, MAX_BYTES=256*1024;
 type Cursor={v:1;workspace:string;user:string;band:string;access:string;mode:'snapshot'|'changes';watermark:string;table:number;after:string;expires:number};
@@ -54,6 +55,26 @@ async function visible(db:DB,a:Identity,band:string,type:string,entity:string){
   return false; // New entity types fail closed until an explicit scope rule exists.
 }
 export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:string){
+  const singerPath=path.match(/^\/sync\/catalog\/([^/]+)\/singers\/([^/]+)\/key$/);
+  if(singerPath && req.method==='GET'){
+    const songId=id(singerPath[1]),singer=id(singerPath[2]);
+    ensure(!new URL(req.url).search);
+    return write(db,async tx=>readSingerKey(tx,await authenticate(tx,hash),songId,singer));
+  }
+  const variantPath=path.match(/^\/sync\/catalog\/([^/]+)\/variants$/);
+  if(variantPath && req.method==='GET'){
+    const songId=id(variantPath[1]);
+    const params=new URL(req.url).searchParams;
+    ensure([...params.keys()].every(k=>k==='after') && params.getAll('after').length<=1);
+    const after=params.has('after')?id(params.get('after')):'';
+    const pageSize=20;
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);
+      const variants=await listArrangements(tx,a,songId,after,pageSize+1);
+      const next=variants.length>pageSize?variants[pageSize-1].authorUserId:null;
+      return {variants:variants.slice(0,pageSize),next};
+    });
+  }
   const catalog=path.match(/^\/sync\/catalog\/([^/]+)$/);
   if(catalog && req.method==='GET'){
     const songId=id(catalog[1]);

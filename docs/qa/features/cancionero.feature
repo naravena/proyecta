@@ -125,3 +125,19 @@ Característica: Cancionero
     Dada una canción guardada por el administrador de una iglesia
     Cuando se consulta desde esa iglesia, otra iglesia y sin sesión
     Entonces solo la primera recibe la canción y su autor de catálogo
+
+  @QA-CAN-016 @P0 @integración_de_sistemas @automatizada
+  Escenario: Variantes privadas con control concurrente, copia y adopción
+    # Entorno: workerd/libSQL locales; dos dispositivos y grupos sintéticos
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd private variants preserve authors, concurrent revisions, copy provenance and group scope
+    Dada una canción con arreglos de dos autores y dos sesiones de uno de ellos
+    Cuando se reintenta una escritura, compiten dos ediciones, se copia una revisión y el administrador la adopta con permiso
+    Entonces solo gana una edición concurrente, no hay fuga por el feed, la copia queda independiente y la adopción no altera la letra ni las variantes
+
+  @QA-CAN-017 @P0 @integración_de_sistemas @automatizada
+  Escenario: Tonos de cantante independientes y atribuidos en la API
+    # Entorno: workerd/libSQL locales; no lector ni repertorio activo
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd singer preferences are independent, attributed and not performances
+    Dados dos cantantes del mismo grupo
+    Cuando guardan sus tonos y el administrador cambia uno explícitamente
+    Entonces se preserva el otro, se atribuye el cambio delegado y no cambian la canción ni el historial

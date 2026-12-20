@@ -2,6 +2,7 @@ import type {Transaction} from '@libsql/client/web';
 import {row,statement,audit,type Identity} from '../database';
 import {ensure,now,id} from '../security';
 import {canonical,object,validateSong,feed,type Operation} from './operations';
+import {saveSongStructure} from './catalog';
 
 export async function authorizeCatalogEditor(tx:Transaction,a:Identity){
   if(a.role==='admin')return;
@@ -35,7 +36,7 @@ export async function songbook(tx:Transaction,a:Identity,op:Operation){
     await audit(tx,a,op.action,op.entityId);return {entityId:op.entityId,version};
   }
   if(op.action==='song.sync'){
-    const d=object(op.document,['song','baseRevision']);
+    const d=object(op.document,['song','baseRevision'],['sections']);
     let song=validateSong(d.song);const songId=id(song.id);ensure(songId===op.entityId);
     ensure(!await row(tx,"SELECT 1 FROM sync_changes WHERE workspace_id=? AND entity_type='song' AND entity_id=? AND json_extract(document_json,'$.purged')=1 LIMIT 1",a.workspace,songId),409,'HISTORY_PROTECTED');
     const current=await row(tx,'SELECT * FROM songs WHERE workspace_id=? AND id=?',a.workspace,songId);
@@ -51,6 +52,9 @@ export async function songbook(tx:Transaction,a:Identity,op:Operation){
       await tx.execute(statement('INSERT INTO catalog_song_creators(workspace_id,song_id,user_id) VALUES (?,?,?)',a.workspace,songId,a.user));
     }
     await tx.execute(statement('INSERT INTO song_revisions(workspace_id,song_id,revision,song_json,created_by) VALUES (?,?,?,?,?)',a.workspace,songId,revision,JSON.stringify(song),a.user));
+    if(d.sections!==undefined || await row(tx,'SELECT 1 FROM song_structures WHERE workspace_id=? AND song_id=? LIMIT 1',a.workspace,songId)){
+      await saveSongStructure(tx,a,songId,song,d.sections);
+    }
     await feed(tx,a,op,'song',songId,version,{id:songId,version,revision,deleted:false,song});
     await audit(tx,a,'song.sync',songId);return {entityId:songId,version,revision};
   }
@@ -70,6 +74,9 @@ export async function songbook(tx:Transaction,a:Identity,op:Operation){
         await tx.execute(statement('INSERT INTO catalog_song_creators(workspace_id,song_id,user_id) VALUES (?,?,?)',a.workspace,songId,String(proposal.author_user_id)));
       }
       await tx.execute(statement('INSERT INTO song_revisions(workspace_id,song_id,revision,song_json,created_by) VALUES (?,?,?,?,?)',a.workspace,songId,revision,JSON.stringify(song),a.user));
+      if(await row(tx,'SELECT 1 FROM song_structures WHERE workspace_id=? AND song_id=? LIMIT 1',a.workspace,songId)){
+        await saveSongStructure(tx,a,songId,song,undefined);
+      }
       await feed(tx,a,op,'song',songId,version,{id:songId,version,revision,deleted:false,song});
       await audit(tx,a,d.autoApprove?'proposal.autoapprove':'proposal.approve',op.entityId);
     }else {ensure(!d.autoApprove);await audit(tx,a,'proposal.'+String(d.decision),op.entityId);}
@@ -90,6 +97,7 @@ export async function songbook(tx:Transaction,a:Identity,op:Operation){
     ensure(!await row(tx,"SELECT 1 FROM setlist_drafts d,json_each(d.document_json,'$.entries') e WHERE d.workspace_id=? AND json_extract(e.value,'$.songId')=? LIMIT 1",a.workspace,op.entityId),409,'HISTORY_PROTECTED');
     for(const table of ['setlist_items','setlist_revision_items','performances'])ensure(!await row(tx,`SELECT 1 FROM ${table} WHERE workspace_id=? AND song_id=? LIMIT 1`,a.workspace,op.entityId),409,'HISTORY_PROTECTED');
     ensure(!await row(tx,'SELECT 1 FROM song_proposals WHERE workspace_id=? AND song_id=? AND base_revision IS NOT NULL LIMIT 1',a.workspace,op.entityId),409,'HISTORY_PROTECTED');
+    ensure(!await row(tx,'SELECT 1 FROM song_structures WHERE workspace_id=? AND song_id=? LIMIT 1',a.workspace,op.entityId),409,'HISTORY_PROTECTED');
     await tx.execute(statement('INSERT INTO song_purge_guard(workspace_id,song_id,operation_id) VALUES (?,?,?)',a.workspace,op.entityId,op.id));
     await tx.execute(statement('DELETE FROM song_revisions WHERE workspace_id=? AND song_id=?',a.workspace,op.entityId));
     await tx.execute(statement('DELETE FROM songs WHERE workspace_id=? AND id=?',a.workspace,op.entityId));

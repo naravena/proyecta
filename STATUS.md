@@ -6,10 +6,10 @@
 | --- | --- | --- |
 | A · Dominio y contratos | en curso | Migración aditiva `0013`, anclajes Rust y GET de catálogo versionado con OpenAPI. RED→GREEN: migración, núcleo (22/22), contrato/SQLite (22/22), lectura workerd (1/1) y TypeScript. Faltan escrituras de estructura y composición y adaptación de clientes. |
 | B · Autoridad editorial | en curso | API: autorización explícita de proyección, alta sin música oficial, edición de letra, retirada confirmada por autoría; pruebas workerd de permisos, carrera y revocación. Falta integrar gestión y acciones en clientes y retirar la aprobación ordinaria de propuestas previas. |
-| C · Variantes | pendiente | Visibilidad y resolución de incompatibilidades ratificadas. |
-| D · Copia y adopción | pendiente | Adopción explícita de acordes, ubicación y tonalidad ratificada. |
-| E · Tonalidades | pendiente | Escritura delegada ratificada; tono por cantante y canción, ajustable por aparición de una semana a otra, sin cambiar preferencias ni historial automáticamente. |
-| F · Sincronización | pendiente | Conflicto y publicación offline ratificados; reutilizar sesiones, idempotencia y cuarentena S7.1. |
+| C · Variantes | en curso | API con revisiones ancladas, autoría, permisos vigentes y lectura privada; falta edición offline y revisión de acordes en clientes. |
+| D · Copia y adopción | en curso | API con copia explícita de revisión y procedencia, adopción del tono y acordes con permiso y letra intacta. Falta integrar revisión previa y acciones de clientes. |
+| E · Tonalidades | en curso | API de preferencia privada y atribuida, separada del original y del historial. Falta selector y comprobación con repertorios y participantes. |
+| F · Sincronización | en curso | workerd/libSQL verifica ACK perdido/reintento y conflicto 200/409 sin sobrescritura para dos sesiones del mismo autor. Falta integrar caché, borradores y resolución de variantes en clientes. |
 | G · Retirada de Turso directo | en curso | [Inventario inicial](docs/specs/sync.md#inventario-inicial-de-retirada-del-transporte-directo) y recuperación local visible ratificada; falta implementación y verificación con datos sintéticos. |
 | H · Interfaz | pendiente | Depende de operaciones y permisos del contrato. |
 | I · Compatibilidad | en curso | Actualización central sintética comprobada: fallo revierte tablas y registro, reintento conserva revisiones legadas y no inventa autoría. Falta actualización de clientes y recuperación de Turso directo. |

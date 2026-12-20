@@ -16,6 +16,245 @@
     }
   ],
   "paths": {
+    "/sync/catalog/{songId}/variants": {
+      "get": {
+        "operationId": "get_sync_catalog_variants",
+        "summary": "List current arrangements visible to the authenticated member",
+        "x-phase": 4,
+        "parameters": [
+          {
+            "name": "songId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private response scoped to the current membership.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "variants",
+                    "next"
+                  ],
+                  "properties": {
+                    "variants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "authorUserId",
+                          "authorName",
+                          "revision",
+                          "structureRevision",
+                          "music"
+                        ],
+                        "properties": {
+                          "authorUserId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "authorName": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "structureRevision": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "music": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "key",
+                              "chords"
+                            ],
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "maxLength": 24
+                              },
+                              "chords": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "lineId",
+                                    "placements"
+                                  ],
+                                  "properties": {
+                                    "lineId": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "placements": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "required": [
+                                          "offset",
+                                          "symbol"
+                                        ],
+                                        "properties": {
+                                          "offset": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          },
+                                          "symbol": {
+                                            "type": "string",
+                                            "maxLength": 64
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "next": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/sync/catalog/{songId}/singers/{singerId}/key": {
+      "get": {
+        "operationId": "get_sync_singer_key",
+        "summary": "Read a singer preference by church member ID",
+        "x-phase": 4,
+        "parameters": [
+          {
+            "name": "songId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "singerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private response scoped to the current membership.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "songId",
+                    "singerId",
+                    "targetKey",
+                    "version",
+                    "changedBy"
+                  ],
+                  "properties": {
+                    "songId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "singerId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "targetKey": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "changedBy": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/sync/catalog/{songId}": {
       "get": {
         "operationId": "get_sync_catalog_song",
@@ -2153,7 +2392,12 @@
               "event.write",
               "performance.confirm",
               "performance.void",
-              "catalog.projector"
+              "catalog.projector",
+              "catalog.variant.write",
+              "catalog.variant.copy",
+              "catalog.variant.grant",
+              "catalog.variant.adopt",
+              "catalog.singer-key.write"
             ]
           },
           "document": {
@@ -2174,8 +2418,7 @@
                 "properties": {
                   "action": {
                     "enum": [
-                      "song.propose",
-                      "song.sync"
+                      "song.propose"
                     ]
                   },
                   "document": {
@@ -2685,6 +2928,354 @@
                     "properties": {
                       "confirmed": {
                         "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "song.sync"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "song",
+                      "baseRevision"
+                    ],
+                    "properties": {
+                      "song": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "title",
+                          "author",
+                          "slides",
+                          "chords"
+                        ],
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "author": {
+                            "type": "string"
+                          },
+                          "chords": {
+                            "type": "string"
+                          },
+                          "artist": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "timeSignature": {
+                            "type": "string"
+                          },
+                          "notes": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "slides": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 200,
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "id",
+                                "body"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "body": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "chordsBody": {
+                                  "type": "string"
+                                },
+                                "imagePath": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              }
+                            }
+                          },
+                          "bpm": {
+                            "type": "number",
+                            "exclusiveMinimum": true,
+                            "nullable": true,
+                            "minimum": 0
+                          },
+                          "sourceId": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "sourceFormat": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "sourceMetadata": {}
+                        }
+                      },
+                      "baseRevision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "nullable": true
+                      },
+                      "sections": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "label",
+                            "lines"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "lines": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "id",
+                                  "text"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "document"
+                ]
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "catalog.variant.write"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "structureRevision",
+                      "music"
+                    ],
+                    "properties": {
+                      "structureRevision": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "music": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "key",
+                          "chords"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 24
+                          },
+                          "chords": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "lineId",
+                                "placements"
+                              ],
+                              "properties": {
+                                "lineId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "placements": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "offset",
+                                      "symbol"
+                                    ],
+                                    "properties": {
+                                      "offset": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "symbol": {
+                                        "type": "string",
+                                        "maxLength": 64
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "catalog.variant.copy"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "authorUserId",
+                      "revision",
+                      "replace"
+                    ],
+                    "properties": {
+                      "authorUserId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "replace": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "catalog.variant.grant"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "adminUserId",
+                      "granted"
+                    ],
+                    "properties": {
+                      "adminUserId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "granted": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "catalog.variant.adopt"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "authorUserId",
+                      "revision",
+                      "confirmed"
+                    ],
+                    "properties": {
+                      "authorUserId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "confirmed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "catalog.singer-key.write"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "singerId",
+                      "targetKey"
+                    ],
+                    "properties": {
+                      "singerId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "targetKey": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 24
                       }
                     }
                   }

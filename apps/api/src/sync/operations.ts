@@ -5,6 +5,7 @@ import {authorizeMusic} from '../permissions';
 import {body,ensure,id,digest} from '../security';
 import {authorizeCatalogEditor,songbook} from './songbook';
 import {collaboration} from './collaboration';
+import {applyArrangement,applySingerKey,authorizeSingerKey} from './catalog';
 
 export type Operation={id:string;action:string;entityId:string;baseVersion:number;document:Record<string,unknown>};
 export function object(value:unknown,keys:string[],optional:string[]=[]):Record<string,unknown>{
@@ -38,7 +39,10 @@ export async function feed(tx:Transaction,a:Identity,op:Operation,type:string,en
 // Entity handlers are explicit. No arbitrary table, generic official upsert or client actor.
 export async function authorizeOperation(tx:Transaction,a:Identity,op:Operation){
   if(op.action==='song.propose'){await authorizeMusic(tx,a,'propose');return;}
+  if(op.action==='catalog.singer-key.write'){await authorizeSingerKey(tx,a,op);return;}
+  if(['catalog.variant.write','catalog.variant.copy','catalog.variant.grant'].includes(op.action))return;
   if(op.action==='catalog.projector'){admin(a);return;}
+  if(op.action==='catalog.variant.adopt'){admin(a,false);return;}
   if(op.action==='song.sync' || op.action==='song.trash'){await authorizeCatalogEditor(tx,a);return;}
   if(['proposal.decide','song.restore'].includes(op.action)){await authorizeMusic(tx,a,'approve');return;}
   if(op.action==='song.purge'){await authorizeMusic(tx,a,'purge');return;}
@@ -48,7 +52,8 @@ export async function authorizeOperation(tx:Transaction,a:Identity,op:Operation)
   ensure(false);
 }
 export async function applyOperation(tx:Transaction,a:Identity,op:Operation):Promise<unknown>{
-  const handled=await songbook(tx,a,op) ?? await collaboration(tx,a,op);if(handled!==undefined)return handled;
+  if(op.action==='catalog.singer-key.write')return applySingerKey(tx,a,op);
+  const handled=await songbook(tx,a,op) ?? await applyArrangement(tx,a,op) ?? await collaboration(tx,a,op);if(handled!==undefined)return handled;
   const d=object(op.document,['song','baseRevision']);const song=validateSong(d.song),songId=id(song.id);
   ensure(!await row(tx,"SELECT 1 FROM sync_changes WHERE workspace_id=? AND entity_type='song' AND entity_id=? AND json_extract(document_json,'$.purged')=1 LIMIT 1",a.workspace,songId),409,'HISTORY_PROTECTED');
   const current=await row(tx,'SELECT * FROM songs WHERE workspace_id=? AND id=?',a.workspace,songId);

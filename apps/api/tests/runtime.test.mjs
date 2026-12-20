@@ -52,6 +52,87 @@ test('workerd catalog exposes compatibility revisions only to members of the son
   }finally{await s.close();}
 });
 
+test('workerd private variants preserve authors, concurrent revisions, copy provenance and group scope',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),group=await band(s,owner);
+    const member=async inGroup=>{
+      const userId=await createMember(s,owner);
+      if(inGroup)assert.equal((await s.request('/bands/'+group+'/members','POST',owner.session,{userId})).status,200);
+      const result=await accept(s,await inviteMember(s,owner,userId));assert.equal(result.status,200);
+      return result.body;
+    };
+    const a=await member(true),b=await member(true),outsider=await member(false);
+    const link=await s.request('/devices/link','POST',a.session);
+    const second=await accept(s,link.body);assert.equal(second.status,200);
+    const song=proposal().document.song,lineId=crypto.randomUUID();
+    const sections=[{id:song.slides[0].id,label:'',lines:[{id:lineId,text:song.slides[0].body}]}];
+    assert.equal((await operations(s,owner,[action('song.sync',song.id,0,{song,baseRevision:null,sections})])).status,200);
+    const write=(base,key)=>action('catalog.variant.write',song.id,base,{structureRevision:1,music:{key,chords:[{lineId,placements:[{offset:0,symbol:'Cmaj9/E'}]}]}});
+    const initial=write(0,'C'),saved=await operations(s,a,[initial]);assert.equal(saved.status,200);
+    assert.deepEqual((await operations(s,second.body,[initial])).body,saved.body);
+    assert.equal((await operations(s,b,[write(0,'D')])).status,200);
+    const path='/sync/catalog/'+song.id+'/variants';
+    const variants=async actor=>(await s.request(path,'GET',actor.session)).body.variants;
+    assert.deepEqual((await variants(a)).map(v=>v.music.key).sort(),['C','D']);
+    assert.deepEqual(await variants(outsider),[]);
+    await s.g.db.execute({sql:'DELETE FROM band_members WHERE workspace_id=? AND band_id=? AND user_id=?',args:[owner.workspaceId,group,owner.userId]});
+    assert.deepEqual(await variants(owner),[]);
+    const grant=action('catalog.variant.grant',song.id,0,{adminUserId:owner.userId,granted:true});
+    assert.equal((await operations(s,a,[grant])).status,200);
+    assert.deepEqual((await variants(owner)).map(v=>v.authorUserId),[a.userId]);
+    const race=await Promise.all([operations(s,a,[write(1,'E')]),operations(s,second.body,[write(1,'F')])]);
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+    const copy=action('catalog.variant.copy',song.id,1,{authorUserId:a.userId,revision:1,replace:true});
+    assert.equal((await operations(s,b,[copy])).status,200);
+    assert.equal((await operations(s,a,[write(2,'G')])).status,200);
+    assert.deepEqual((await variants(b)).map(v=>v.music.key).sort(),['C','G']);
+    assert.equal((await operations(s,outsider,[action('catalog.variant.copy',song.id,0,{authorUserId:a.userId,revision:1,replace:false})])).status,404);
+    assert.equal((await s.request('/sync/snapshot','GET',a.session)).body.documents.some(d=>d.entityType.includes('variant')),false);
+    assert.equal((await s.request('/sync/catalog/'+song.id,'GET',a.session)).body.song.slides[0].chordsBody,'');
+    const provenance=await s.g.db.execute({sql:'SELECT source_author_id,source_revision FROM song_arrangements WHERE author_user_id=? AND revision=2',args:[b.userId]});
+    assert.deepEqual([provenance.rows[0].source_author_id,provenance.rows[0].source_revision],[a.userId,1]);
+    const adopt=action('catalog.variant.adopt',song.id,1,{authorUserId:a.userId,revision:1,confirmed:true});
+    assert.equal((await operations(s,b,[adopt])).status,403);
+    assert.equal((await operations(s,owner,[adopt])).status,200);
+    const adopted=(await s.request('/sync/catalog/'+song.id,'GET',a.session)).body;
+    assert.equal(adopted.song.slides[0].body,'Text');
+    assert.equal(adopted.song.slides[0].chordsBody,'[Cmaj9/E]Text');
+    assert.equal(adopted.song.key,'C');
+    assert.equal(adopted.originalMusic.structureRevision,1);
+    assert.deepEqual((await variants(b)).map(v=>v.music.key).sort(),['C','G']);
+  }finally{await s.close();}
+});
+
+test('workerd singer preferences are independent, attributed and not performances',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),group=await band(s,owner),song=proposal().document.song;
+    const aId=await createMember(s,owner),bId=await createMember(s,owner);
+    for(const userId of [aId,bId]){
+      assert.equal((await s.request('/bands/'+group+'/members','POST',owner.session,{userId})).status,200);
+    }
+    const a=(await accept(s,await inviteMember(s,owner,aId))).body;
+    const b=(await accept(s,await inviteMember(s,owner,bId))).body;
+    assert.equal((await operations(s,owner,[action('song.sync',song.id,0,{song,baseRevision:null})])).status,200);
+    const write=(singerId,baseVersion,targetKey)=>action('catalog.singer-key.write',song.id,baseVersion,{singerId,targetKey});
+    const left=write(aId,0,'C');
+    assert.equal((await operations(s,a,[left])).status,200);
+    assert.equal((await operations(s,b,[write(bId,0,'D')])).status,200);
+    assert.equal((await operations(s,a,[write(bId,1,'F')])).status,403);
+    const delegated=write(bId,1,'F');
+    const ack=await operations(s,owner,[delegated]);assert.equal(ack.status,200);
+    assert.deepEqual((await operations(s,owner,[delegated])).body,ack.body);
+    const path=id=>'/sync/catalog/'+song.id+'/singers/'+id+'/key';
+    assert.equal((await s.request(path(aId),'GET',a.session)).body.targetKey,'C');
+    assert.deepEqual((await s.request(path(bId),'GET',b.session)).body,{songId:song.id,singerId:bId,targetKey:'F',version:2,changedBy:owner.userId});
+    assert.equal((await operations(s,b,[write(bId,1,'A')])).status,409);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,0);
+    const original=(await s.request('/sync/catalog/'+song.id,'GET',a.session)).body;
+    assert.deepEqual(original.song,song);
+  }finally{await s.close();}
+});
+
 test('workerd: owner bootstraps before the initial songbook reaches the snapshot',async()=>{
   const s=await setup();
   try{
