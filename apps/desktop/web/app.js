@@ -454,12 +454,12 @@ function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
     : "";
 
   const blocks = {
-    preview: panelBlock("preview", '<section class="v0-card preview-card"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA PREVIA</span><strong>' + (previewEntry ? esc(previewEntry.title) : "Sin selección") + '</strong></div><span class="v0-state">NO ESTÁ EN DIRECTO</span></div>' + previewSelector + stageViewportMarkup(previewEntry, previewSlide, previewTarget, { emptyText: "Selecciona una diapositiva", previewMedia: true }) + '<div class="v0-card-foot"><span>' + esc(previewFooterText) + '</span>' + (previewSlide ? '<button class="small-btn" data-action="go-live">Proyectar</button>' : "") + '</div>' + (previewEntry ? '<div class="v0-card-tools"><button class="small-btn" data-action="' + (previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background") + '" data-id="' + previewEntry.id + '" data-index="' + state.preview.slideIndex + '">' + (previewSlide?.imagePath ? "Quitar fondo" : "Fondo") + '</button><button class="small-btn" data-action="stage-cue">Indicación privada</button></div>' : "") + '</section>'),
+    preview: panelBlock("preview", '<section class="v0-card preview-card"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA PREVIA</span><strong>' + (previewEntry ? esc(previewEntry.title) : "Sin selección") + '</strong></div><span class="v0-state">NO ESTÁ EN DIRECTO</span></div>' + previewSelector + stageViewportMarkup(previewEntry, previewSlide, previewTarget, { emptyText: "Selecciona una diapositiva", previewMedia: true }) + missingMediaActionsMarkup(previewEntry) + '<div class="v0-card-foot"><span>' + esc(previewFooterText) + '</span>' + (previewSlide ? '<button class="small-btn" data-action="go-live">Proyectar</button>' : "") + '</div>' + (previewEntry ? '<div class="v0-card-tools"><button class="small-btn" data-action="' + (previewSlide?.imagePath ? "clear-slide-background" : "set-slide-background") + '" data-id="' + previewEntry.id + '" data-index="' + state.preview.slideIndex + '">' + (previewSlide?.imagePath ? "Quitar fondo" : "Fondo") + '</button><button class="small-btn" data-action="stage-cue">Indicación privada</button></div>' : "") + '</section>'),
     alerts: panelBlock("alerts", '<section class="v0-card alerts-card"><div class="v0-card-head"><div><span class="v0-eyebrow">AVISOS</span><strong>' + (state.alert ? "Aviso activo" : "Sin avisos") + '</strong></div><button class="small-btn" data-action="send-alert">+ Nuevo</button></div>' + (state.alert ? '<div class="v0-alert-line"><span>' + esc(state.alert.text) + '</span><button class="small-btn alert-dismiss" data-action="clear-alert" aria-label="Quitar aviso activo">Quitar</button></div><small>Destino: ' + esc(state.alert.destination) + '</small>' : '<small>Los avisos aparecerán aquí y en el destino elegido.</small>') + '</section>')
   };
   const order = (layoutEditing ? panelOrderDraft : panelOrder).filter((id) => (layoutEditing ? panelVisibilityDraft : panelVisibility)[id]);
   return '<aside class="right-rail v0-live-rail" aria-label="Estado y vistas de proyección">' +
-    '<section class="v0-card live-card"><div class="v0-card-head"><div><span class="v0-eyebrow"><i class="v0-live-dot ' + status.state + '"></i> ' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Proyección en espera") + '</strong></div><button class="small-btn" data-action="toggle-projector" aria-label="' + (projectorOpen ? "Cerrar" : "Abrir") + ' proyección">' + (projectorOpen ? "Cerrar" : "Abrir") + '</button></div>' + stageViewportMarkup(liveEntry, liveSlide, liveTarget, { isBlack: state.blankMode === "black", emptyText: "La salida está en espera" }) + (['audio', 'video'].includes(liveEntry?.kind) && !liveEntry.mediaMissing ? mediaControlsMarkup : '') + '<div class="v0-card-foot"><span>' + (liveEntry ? esc(liveEntry.title) : "Sin diapositiva en directo") + '</span><button class="text-button" data-action="open-stage">Vista de escenario</button></div></section>' +
+    '<section class="v0-card live-card"><div class="v0-card-head"><div><span class="v0-eyebrow"><i class="v0-live-dot ' + status.state + '"></i> ' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Proyección en espera") + '</strong></div><button class="small-btn" data-action="toggle-projector" aria-label="' + (projectorOpen ? "Cerrar" : "Abrir") + ' proyección">' + (projectorOpen ? "Cerrar" : "Abrir") + '</button></div>' + stageViewportMarkup(liveEntry, liveSlide, liveTarget, { isBlack: state.blankMode === "black", emptyText: "La salida está en espera" }) + (['audio', 'video'].includes(liveEntry?.kind) && !liveEntry.mediaMissing ? mediaControlsMarkup : '') + missingMediaActionsMarkup(liveEntry) + '<div class="v0-card-foot"><span>' + (liveEntry ? esc(liveEntry.title) : "Sin diapositiva en directo") + '</span><button class="text-button" data-action="open-stage">Vista de escenario</button></div></section>' +
     order.map((id) => blocks[id]).join("") +
     '<section class="v0-card stage-peek"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA DE ESCENARIO</span><strong>' + (liveEntry ? "AHORA · " + esc(liveEntry.title) : "Esperando proyección") + '</strong></div><button class="text-button" data-action="open-stage">Abrir</button></div><div class="v0-stage-next"><span>SIGUIENTE</span><strong>' + (next ? esc(next.title) : "Fin del servicio") + '</strong><small>' + (next ? esc(next.body) : "") + '</small></div></section>' +
     '<div class="v0-panel-tools">' + panelEditTools() + '</div></aside>';
@@ -520,13 +520,27 @@ async function navigateVerse(delta) {
   } finally { navigationPending = false; }
 }
 
+function missingMediaActionsMarkup(entry) {
+  if (view !== "operator" || !entry || !["audio", "video"].includes(entry.kind) || !entry.mediaMissing) return "";
+  return `<div class="v0-card-tools missing-media-actions" role="status">
+    <span>Medio no disponible</span>
+    <button type="button" class="small-btn" data-action="retry-media" data-id="${entry.id}">Reintentar</button>
+    <button type="button" class="small-btn" data-action="relocate-media" data-id="${entry.id}">Volver a localizar</button>
+    <button type="button" class="small-btn" data-action="omit-media" data-id="${entry.id}">Omitir</button>
+  </div>`;
+}
+
 function mediaMarkup(entry, className, preview = false) {
   const format = entry?.kind;
   if (format !== "audio" && format !== "video") return "";
   const source = entry.mediaMissing ? "" : safeImageUrl(entry.mediaPath);
-  if (!source) return '<span role="status">No se encuentra el archivo de audio o vídeo.</span>';
+  if (!source) {
+    return view === "operator"
+      ? '<span role="status">No se encuentra el archivo de audio o vídeo.</span>'
+      : "";
+  }
   return `<${format} class="${className}" data-local-media="${esc(entry.id)}" src="${esc(source)}" aria-label="${esc(entry.title)}" preload="metadata" playsinline muted ${preview ? "controls" : ""}></${format}>
-    <span class="media-error" role="status" hidden></span>`;
+    ${view === "operator" ? '<span class="media-error" role="status" hidden></span>' : ""}`;
 }
 
 let lastOperatorStateJson = "";
@@ -612,6 +626,7 @@ function render(previousState) {
   const media = previousMedia?.src === nextMedia.src
     && previousMedia.dataset.localMedia === nextMedia.dataset.localMedia ? previousMedia : nextMedia;
   if (media === previousMedia) nextMedia.replaceWith(media);
+  if (view !== "operator" || !error) return;
   const showError = () => {
     error.hidden = false;
     error.textContent = "No se pudo reproducir el archivo. Comprueba que esté disponible y que Windows admita su formato.";
@@ -818,6 +833,7 @@ function renderService() {
       <span class="service-title">${esc(entry.title)}</span>
       ${live ? '<span class="state-badge is-live">Directo</span>' : ""}
       ${selected ? '<span class="state-badge is-preview">Preview</span>' : ""}
+      ${entry.mediaMissing ? '<span class="state-badge is-missing">Ausente</span>' : ""}
       <span class="service-kind">${kindLabel}</span>
       <button class="small-btn" data-action="move-entry" data-id="${entry.id}" data-delta="-1" title="Subir">↑</button><button class="small-btn" data-action="move-entry" data-id="${entry.id}" data-delta="1" title="Bajar">↓</button>${entry.backgroundImage ? `<button class="small-btn" data-action="clear-entry-background" data-id="${entry.id}" title="Quitar fondo">Quitar fondo</button>` : `<button class="small-btn" data-action="set-entry-background" data-id="${entry.id}" title="Asignar fondo">Fondo</button>`}<button class="small-btn" data-action="edit-notes" data-id="${entry.id}" title="Notas privadas">✎</button><button class="small-btn" data-action="remove-entry" data-id="${entry.id}" title="Quitar">×</button>
     </article>`;
@@ -1291,6 +1307,18 @@ document.addEventListener("click", async (event) => {
       }
       case "add-image": await call("add_image_to_service"); workspace = "service"; render(); break;
       case "add-media": await call("add_media_to_service"); workspace = "service"; render(); break;
+      case "retry-media": {
+        const next = await call("retry_media", { id });
+        const item = next?.service?.find((entry) => entry.id === id);
+        notify(item && !item.mediaMissing ? "Medio disponible de nuevo" : "El archivo multimedia sigue sin estar disponible");
+        break;
+      }
+      case "relocate-media": {
+        const next = await call("relocate_media", { id, path: null });
+        notify(next ? "Medio localizado para el servicio actual (usa Guardar si quieres actualizar un archivo .lumen)" : "Localización cancelada; se conserva el servicio actual");
+        break;
+      }
+      case "omit-media": await call("omit_media", { id }); notify("Medio omitido sin perder el servicio"); break;
       case "set-entry-background": await call("set_service_background", { id }); break;
       case "clear-entry-background": await call("clear_service_background", { id }); break;
       case "set-slide-background": await call("set_slide_background", { id, slideIndex: Number(button.dataset.index) }); break;

@@ -120,18 +120,12 @@ fn choose_image_asset(assets_dir: &Path) -> Result<Option<ImageAsset>, String> {
     }))
 }
 
-fn choose_media_asset(assets_dir: &Path) -> Result<Option<MediaAsset>, String> {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter(
-            "Audio y vídeo",
-            &["mp3", "wav", "ogg", "m4a", "flac", "mp4", "webm"],
-        )
-        .pick_file()
-    else {
-        return Ok(None);
-    };
+fn copy_media_asset_from_path(assets_dir: &Path, path: &Path) -> Result<MediaAsset, String> {
     const MAX_MEDIA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-    let metadata = fs::metadata(&path).map_err(|error| error.to_string())?;
+    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+    if !metadata.is_file() {
+        return Err("La ruta no corresponde a un archivo disponible".into());
+    }
     if metadata.len() > MAX_MEDIA_BYTES {
         return Err("El archivo de audio o vídeo supera el límite de 2 GB".into());
     }
@@ -147,18 +141,43 @@ fn choose_media_asset(assets_dir: &Path) -> Result<Option<MediaAsset>, String> {
     };
     fs::create_dir_all(assets_dir).map_err(|error| error.to_string())?;
     let destination = assets_dir.join(format!("{}.{}", Uuid::new_v4(), extension));
-    fs::copy(&path, &destination)
+    fs::copy(path, &destination)
         .map_err(|error| format!("No se pudo copiar el archivo: {error}"))?;
     let name = path
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("medio")
         .to_owned();
-    Ok(Some(MediaAsset {
+    Ok(MediaAsset {
         name,
         path: destination.to_string_lossy().into_owned(),
         kind,
-    }))
+    })
+}
+
+fn choose_media_asset(assets_dir: &Path) -> Result<Option<MediaAsset>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter(
+            "Audio y vídeo",
+            &["mp3", "wav", "ogg", "m4a", "flac", "mp4", "webm"],
+        )
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    copy_media_asset_from_path(assets_dir, &path).map(Some)
+}
+
+fn refresh_entry_media_availability(entry: &mut lumenstage_core::ServiceEntry) {
+    if matches!(
+        entry.kind,
+        lumenstage_core::ItemKind::Audio | lumenstage_core::ItemKind::Video
+    ) {
+        entry.media_missing = entry
+            .media_path
+            .as_ref()
+            .is_none_or(|path| !Path::new(path).is_file());
+    }
 }
 
 fn data_url_for_asset(value: &str) -> Result<String, String> {
@@ -369,10 +388,22 @@ fn output_snapshot(snapshot: &AppSnapshot, public: bool) -> AppSnapshot {
             entry.artist.clear();
             entry.bpm = None;
             entry.time_signature.clear();
+            if entry.media_missing {
+                entry.media_path = None;
+            }
             entry.media_missing = false;
             for slide in &mut entry.slides {
                 slide.chords_body.clear();
             }
+        }
+    } else {
+        for entry in output
+            .service
+            .iter_mut()
+            .chain(output.bible_live.iter_mut())
+        {
+            entry.media_path = None;
+            entry.media_missing = false;
         }
     }
     output
@@ -1158,11 +1189,16 @@ fn select_preview(
     id: EntityId,
     slide_index: usize,
 ) -> Result<AppSnapshot, String> {
-    store
-        .snapshot
-        .lock()
-        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
-        .select_preview(id, slide_index)?;
+    {
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        if let Some(entry) = snapshot.service.iter_mut().find(|entry| entry.id == id) {
+            refresh_entry_media_availability(entry);
+        }
+        snapshot.select_preview(id, slide_index)?;
+    }
     commit(&app, &store)
 }
 
@@ -1173,11 +1209,16 @@ async fn project_slide(
     id: EntityId,
     slide_index: usize,
 ) -> Result<AppSnapshot, String> {
-    store
-        .snapshot
-        .lock()
-        .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?
-        .project_slide(id, slide_index)?;
+    {
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        if let Some(entry) = snapshot.service.iter_mut().find(|entry| entry.id == id) {
+            refresh_entry_media_availability(entry);
+        }
+        snapshot.project_slide(id, slide_index)?;
+    }
     let snapshot = commit(&app, &store)?;
     displays::open_public_for_projection(&app).await?;
     Ok(snapshot)
@@ -1187,6 +1228,15 @@ async fn project_slide(
 async fn go_live(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapshot, String> {
     {
         let mut snapshot = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
+        if let Some(preview_id) = snapshot.preview.as_ref().map(|cursor| cursor.entry_id) {
+            if let Some(entry) = snapshot
+                .service
+                .iter_mut()
+                .find(|entry| entry.id == preview_id)
+            {
+                refresh_entry_media_availability(entry);
+            }
+        }
         let blank = snapshot.blank_mode;
         snapshot.go_live()?;
         snapshot.blank_mode = blank;
@@ -1194,6 +1244,165 @@ async fn go_live(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnapsh
     let snapshot = commit(&app, &store)?;
     displays::open_public_for_projection(&app).await?;
     Ok(snapshot)
+}
+
+fn retry_media_in_snapshot(snapshot: &mut AppSnapshot, id: EntityId) -> Result<bool, String> {
+    let entry = snapshot
+        .service
+        .iter_mut()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| "No se encontró el elemento multimedia".to_owned())?;
+    refresh_entry_media_availability(entry);
+    let available = !entry.media_missing;
+    snapshot.version = snapshot.version.saturating_add(1);
+    Ok(available)
+}
+
+fn relocate_media_in_snapshot(
+    snapshot: &mut AppSnapshot,
+    id: EntityId,
+    asset: MediaAsset,
+) -> Result<(), String> {
+    let entry = snapshot
+        .service
+        .iter_mut()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| "No se encontró el elemento multimedia".to_owned())?;
+    entry.kind = asset.kind;
+    entry.media_path = Some(asset.path);
+    entry.media_missing = false;
+    snapshot.version = snapshot.version.saturating_add(1);
+    Ok(())
+}
+
+fn next_available_cursor(snapshot: &AppSnapshot, omitted_id: EntityId) -> Option<lumenstage_core::Cursor> {
+    let index = snapshot
+        .service
+        .iter()
+        .position(|entry| entry.id == omitted_id)?;
+    let candidates = snapshot
+        .service
+        .iter()
+        .skip(index + 1)
+        .chain(snapshot.service.iter().take(index));
+    candidates
+        .into_iter()
+        .find(|entry| !entry.media_missing && !entry.slides.is_empty())
+        .map(|entry| lumenstage_core::Cursor {
+            entry_id: entry.id,
+            slide_index: 0,
+        })
+}
+
+fn omit_media_in_snapshot(snapshot: &mut AppSnapshot, id: EntityId) -> Result<(), String> {
+    let entry = snapshot
+        .service
+        .iter_mut()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| "No se encontró el elemento multimedia".to_owned())?;
+    entry.media_missing = true;
+    let next = next_available_cursor(snapshot, id);
+    if snapshot
+        .preview
+        .as_ref()
+        .is_some_and(|cursor| cursor.entry_id == id)
+    {
+        if let Some(cursor) = next.clone() {
+            snapshot.preview = Some(cursor);
+        }
+    }
+    if snapshot
+        .live
+        .as_ref()
+        .is_some_and(|cursor| cursor.entry_id == id)
+    {
+        if let Some(cursor) = next {
+            snapshot.live = Some(cursor);
+        }
+    }
+    snapshot.version = snapshot.version.saturating_add(1);
+    Ok(())
+}
+
+#[tauri::command]
+fn retry_media(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    id: EntityId,
+) -> Result<AppSnapshot, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
+    let available = {
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        retry_media_in_snapshot(&mut snapshot, id)?
+    };
+    if available {
+        if let Ok(mut transport) = store.media.lock() {
+            transport.clear_failed(id);
+        }
+    }
+    commit(&app, &store)
+}
+
+#[tauri::command]
+fn relocate_media(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    id: EntityId,
+    path: Option<String>,
+) -> Result<Option<AppSnapshot>, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
+    let asset = match path {
+        Some(custom) => copy_media_asset_from_path(&store.assets_dir, Path::new(&custom))?,
+        None => {
+            let Some(chosen) = choose_media_asset(&store.assets_dir)? else {
+                return Ok(None);
+            };
+            chosen
+        }
+    };
+    {
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        relocate_media_in_snapshot(&mut snapshot, id, asset)?;
+    }
+    if let Ok(mut transport) = store.media.lock() {
+        transport.clear_failed(id);
+    }
+    commit(&app, &store).map(Some)
+}
+
+#[tauri::command]
+fn omit_media(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    store: State<'_, AppStore>,
+    id: EntityId,
+) -> Result<AppSnapshot, String> {
+    if window.label() != "main" {
+        return Err("Operación exclusiva del operador".into());
+    }
+    {
+        let mut snapshot = store
+            .snapshot
+            .lock()
+            .map_err(|_| "El estado de la app quedó bloqueado".to_owned())?;
+        omit_media_in_snapshot(&mut snapshot, id)?;
+    }
+    if let Ok(mut transport) = store.media.lock() {
+        transport.clear_entry(id);
+    }
+    commit(&app, &store)
 }
 
 #[tauri::command]
@@ -1654,6 +1863,9 @@ pub fn run() {
                 media::media_status,
                 media::control_media,
                 media::report_media,
+                retry_media,
+                relocate_media,
+                omit_media,
                 get_installed_fonts,
                 split_lyrics,
                 save_song,
@@ -1844,5 +2056,77 @@ mod tests {
             data_dir_override(Some("C:\\temp\\proyecta-e2e".into())),
             Some(PathBuf::from("C:\\temp\\proyecta-e2e"))
         );
+    }
+
+    #[test]
+    fn missing_media_state_recovers_via_retry_relocate_omit_without_leaking_to_public() {
+        let root = std::env::temp_dir().join(format!("proyecta-missing-media-{}", Uuid::new_v4()));
+        let assets = root.join("assets");
+        fs::create_dir_all(&assets).unwrap();
+        let moved_file = root.join("moved-clip.mp4");
+        let relocated_file = root.join("relocated-clip.mp4");
+        fs::write(&relocated_file, b"mp4-synthetic-replacement").unwrap();
+
+        let mut snapshot = AppSnapshot::default();
+        let song_id = snapshot
+            .add_custom_text("Canto inicial".into(), "Letra visible".into())
+            .unwrap();
+        let missing_id = snapshot
+            .add_media_to_service(
+                "clip-movido.mp4".into(),
+                moved_file.to_string_lossy().into_owned(),
+                ItemKind::Video,
+            )
+            .unwrap();
+        let prepared_id = snapshot
+            .add_custom_text("Canto final".into(), "Segunda letra".into())
+            .unwrap();
+
+        snapshot.project_slide(song_id, 0).unwrap();
+        snapshot.set_blank_mode(true);
+        snapshot.select_preview(missing_id, 0).unwrap();
+
+        // File is missing / inaccessible: retry detects it without losing service, live, preview or black.
+        assert!(!retry_media_in_snapshot(&mut snapshot, missing_id).unwrap());
+        assert!(snapshot.service[1].media_missing);
+        assert_eq!(snapshot.service.len(), 3);
+        assert_eq!(snapshot.live.as_ref().unwrap().entry_id, song_id);
+        assert_eq!(snapshot.blank_mode, lumenstage_core::BlankMode::Black);
+
+        // Public and stage outputs never leak mediaMissing or missing media_path.
+        let public = output_snapshot(&snapshot, true);
+        let public_json = serde_json::to_string(&public).unwrap();
+        assert!(!public_json.contains("moved-clip.mp4"));
+        assert!(!public_json.contains("\"mediaMissing\":true"));
+
+        // Relocate with invalid/inaccessible path fails cleanly without losing state.
+        assert!(copy_media_asset_from_path(&assets, &root.join("no-existe.mp4")).is_err());
+        assert_eq!(snapshot.service.len(), 3);
+        assert_eq!(snapshot.blank_mode, lumenstage_core::BlankMode::Black);
+
+        // Relocate with valid file copies it into assets_dir and clears media_missing.
+        let asset = copy_media_asset_from_path(&assets, &relocated_file).unwrap();
+        relocate_media_in_snapshot(&mut snapshot, missing_id, asset).unwrap();
+        assert!(!snapshot.service[1].media_missing);
+        assert_eq!(snapshot.live.as_ref().unwrap().entry_id, song_id);
+        assert_eq!(snapshot.blank_mode, lumenstage_core::BlankMode::Black);
+
+        // Restore moved file on disk, mark missing, and verify retry succeeds.
+        fs::write(&moved_file, b"restored-clip").unwrap();
+        snapshot.service[1].media_path = Some(moved_file.to_string_lossy().into_owned());
+        snapshot.service[1].media_missing = true;
+        assert!(retry_media_in_snapshot(&mut snapshot, missing_id).unwrap());
+        assert!(!snapshot.service[1].media_missing);
+
+        // Omit advances preview past missing entry while keeping service, live, and blackout intact.
+        snapshot.select_preview(missing_id, 0).unwrap();
+        omit_media_in_snapshot(&mut snapshot, missing_id).unwrap();
+        assert!(snapshot.service[1].media_missing);
+        assert_eq!(snapshot.service.len(), 3);
+        assert_eq!(snapshot.preview.as_ref().unwrap().entry_id, prepared_id);
+        assert_eq!(snapshot.live.as_ref().unwrap().entry_id, song_id);
+        assert_eq!(snapshot.blank_mode, lumenstage_core::BlankMode::Black);
+
+        fs::remove_dir_all(&root).unwrap();
     }
 }

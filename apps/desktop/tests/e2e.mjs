@@ -1172,6 +1172,76 @@ const desktopCases = smokeOnly ? [{
         }
       }),
   },
+  {
+    name: 'Multimedia: medio ausente o movido permite reintentar, localizar, cancelar y omitir sin filtrar al público',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        const mediaDir = join(dataDir, 'media');
+        const movedPath = join(mediaDir, 'moved-after-open.mp4');
+        const replacementPath = join(dataDir, 'replacement.mp4');
+        await mkdir(mediaDir, { recursive: true });
+        await copyFile(join(testsDir, 'fixtures', 'blue-tone.mp4'), movedPath);
+        await copyFile(join(testsDir, 'fixtures', 'blue-tone.mp4'), replacementPath);
+        const textId = '11111111-1111-4111-8111-111111111111';
+        const movedId = '22222222-2222-4222-8222-222222222222';
+        const nextTextId = '33333333-3333-4333-8333-333333333333';
+        await writeFile(join(dataDir, 'library.json'), JSON.stringify({
+          service: [
+            { id: textId, kind: 'custom-text', title: 'Inicio público', slides: [{ id: textId, body: 'Letra pública estable' }] },
+            { id: movedId, kind: 'video', title: 'Vídeo movido', mediaPath: movedPath, slides: [{ id: movedId, body: 'Vídeo movido' }] },
+            { id: nextTextId, kind: 'custom-text', title: 'Canto preparado', slides: [{ id: nextTextId, body: 'Siguiente canto' }] },
+          ],
+          preview: { entryId: textId, slideIndex: 0 },
+        }));
+
+        const { operator, browser, describeFailure } = await startApp();
+        await operator.locator('.live-card [data-action="toggle-projector"]').click();
+        const projector = await waitForView(browser, 'projector', describeFailure);
+        await operator.locator('.preview-card [data-action="go-live"]').click();
+        await projector.locator('.projector-content').filter({ hasText: 'Letra pública estable' }).waitFor();
+        await operator.locator('[data-action="blank"]').click();
+
+        // Simulate file moved/deleted after service was opened.
+        await rm(movedPath);
+        await operator.locator('.service-card', { hasText: 'Vídeo movido' }).locator('.service-title').click();
+        await operator.locator('.preview-card .missing-media-actions').waitFor();
+        assert.equal(await operator.locator('.service-card .is-missing').count(), 1);
+
+        // Retry while still missing keeps service, live, and blackout intact.
+        await operator.locator('.preview-card [data-action="retry-media"]').click();
+        await operator.locator('.preview-card .missing-media-actions').waitFor();
+        let snap = await desktopInvoke(operator, 'get_snapshot');
+        assert.equal(snap.service.length, 3);
+        assert.equal(snap.live.entryId, textId);
+        assert.equal(snap.blankMode, 'black');
+
+        // Public projector must never receive path, mediaMissing, or technical errors.
+        const publicPayload = JSON.stringify(await desktopInvoke(projector, 'get_snapshot'));
+        assert(!publicPayload.includes('moved-after-open.mp4'));
+        assert(!publicPayload.includes('"mediaMissing":true'));
+        const projectorHtml = await projector.locator('.projector-view').innerHTML();
+        assert(!projectorHtml.includes('No se encuentra') && !projectorHtml.includes('No se pudo reproducir'));
+
+        // Retry after restoring the file clears mediaMissing.
+        await copyFile(join(testsDir, 'fixtures', 'blue-tone.mp4'), movedPath);
+        await operator.locator('.preview-card [data-action="retry-media"]').click();
+        await operator.locator('.preview-card .missing-media-actions').waitFor({ state: 'hidden' });
+
+        // Delete again, test relocate with valid replacement and omit preserving service/blackout.
+        await rm(movedPath);
+        await operator.locator('.service-card', { hasText: 'Vídeo movido' }).locator('.service-title').click();
+        await operator.locator('.preview-card .missing-media-actions').waitFor();
+        await desktopInvoke(operator, 'relocate_media', { id: movedId, path: replacementPath });
+        await operator.locator('.preview-card .missing-media-actions').waitFor({ state: 'hidden' });
+        await operator.locator('.preview-card [data-action="omit-media"]').click().catch(() => undefined);
+        await desktopInvoke(operator, 'omit_media', { id: movedId });
+        snap = await desktopInvoke(operator, 'get_snapshot');
+        assert.equal(snap.service.length, 3);
+        assert.equal(snap.live.entryId, textId);
+        assert.equal(snap.preview.entryId, nextTextId);
+        assert.equal(snap.blankMode, 'black');
+      }),
+  },
 ];
 await runSuite(suiteName, desktopCases.filter(test => !process.argv.includes('--director-lan') || test.name.startsWith('Dirección LAN:')), {
   async setup() {

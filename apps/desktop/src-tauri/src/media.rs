@@ -95,6 +95,26 @@ impl Transport {
         }
     }
 
+    pub(super) fn clear_failed(&mut self, entry: EntityId) {
+        if self.entry == Some(entry) {
+            self.failed = false;
+            self.anchor = None;
+            self.playing = false;
+            self.revision = self.revision.saturating_add(1);
+        }
+    }
+
+    pub(super) fn clear_entry(&mut self, entry: EntityId) {
+        if self.entry == Some(entry) {
+            *self = Self {
+                revision: self.revision.saturating_add(1),
+                volume: self.volume,
+                fit: self.fit,
+                ..Self::default()
+            };
+        }
+    }
+
     fn report(&mut self, revision: u64, event: PlayerEvent) -> bool {
         if revision != self.revision {
             return false;
@@ -213,10 +233,14 @@ pub(super) fn media_status(
 #[tauri::command]
 pub(super) fn control_media(
     app: AppHandle,
+    window: WebviewWindow,
     store: State<'_, AppStore>,
     entry: EntityId,
     action: Action,
 ) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Control multimedia exclusivo del operador".into());
+    }
     let changed = with_transport(&store, |transport, _| {
         if transport.entry != Some(entry) {
             return false;
@@ -278,5 +302,61 @@ mod tests {
         transport.apply(Action::Stop);
         assert_eq!(transport.elapsed(), 0.0);
         assert_eq!(transport.duration, Some(5.0));
+    }
+
+    #[test]
+    fn missing_media_recovery_and_late_events_preserve_transport_state() {
+        let missing_id = EntityId::new_v4();
+        let next_id = EntityId::new_v4();
+        let mut snapshot = AppSnapshot::default();
+        snapshot.service = vec![
+            lumenstage_core::ServiceEntry {
+                id: missing_id,
+                kind: ItemKind::Video,
+                title: "Video ausente".into(),
+                media_path: Some("C:\\inaccesible\\video.mp4".into()),
+                media_missing: true,
+                ..Default::default()
+            },
+            lumenstage_core::ServiceEntry {
+                id: next_id,
+                kind: ItemKind::Video,
+                title: "Video bueno".into(),
+                media_path: Some("C:\\ok\\video.mp4".into()),
+                media_missing: false,
+                ..Default::default()
+            },
+        ];
+        snapshot.live = Some(lumenstage_core::Cursor {
+            entry_id: missing_id,
+            slide_index: 0,
+        });
+
+        let mut transport = Transport::default();
+        transport.select(&snapshot);
+        assert!(transport.entry.is_none());
+
+        // Switch to good entry and simulate failure then recovery.
+        snapshot.live = Some(lumenstage_core::Cursor {
+            entry_id: next_id,
+            slide_index: 0,
+        });
+        transport.select(&snapshot);
+        let first_rev = transport.revision;
+        assert_eq!(transport.entry, Some(next_id));
+        assert!(transport.report(first_rev, PlayerEvent::Failed));
+        assert!(transport.failed);
+
+        transport.clear_failed(next_id);
+        assert!(!transport.failed);
+        assert!(!transport.playing);
+        // Late Failed/Ended event from the previous revision is ignored.
+        assert!(!transport.report(first_rev, PlayerEvent::Failed));
+        assert!(!transport.report(first_rev, PlayerEvent::Ended));
+        assert!(!transport.failed);
+
+        // Relocating/omitting previous entry does not corrupt a newly selected entry.
+        transport.clear_entry(missing_id);
+        assert_eq!(transport.entry, Some(next_id));
     }
 }

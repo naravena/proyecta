@@ -187,3 +187,13 @@ Característica: Proyección
     Dadas dos órdenes de navegación sobre la misma revisión y un operador con controles de seguridad
     Cuando ambas compiten y el operador activa negro o parada de emergencia
     Entonces Desktop acepta la primera orden válida y rechaza la segunda sin reintento, muestra el último actor aceptado y mantiene el negro; tras una parada solo el operador puede reanudar el mando remoto
+
+  @QA-PRO-023 @P0 @sistema @automatizada
+  Escenario: Gestionar un medio ausente o movido sin perder servicio ni filtrar avisos al público
+    # Entorno: Windows interactivo o CI con integridad Medium; WebView2, transporte Rust y MP4 sintético
+    # Prueba: apps/desktop/src-tauri/src/lib.rs :: missing_media_state_recovers_via_retry_relocate_omit_without_leaking_to_public
+    # Prueba: apps/desktop/src-tauri/src/media.rs :: missing_media_recovery_and_late_events_preserve_transport_state
+    # Prueba: apps/desktop/tests/e2e.mjs :: Multimedia: medio ausente o movido permite reintentar, localizar, cancelar y omitir sin filtrar al público
+    Dado un servicio activo con un elemento multimedia cuyo archivo fue movido o no es accesible y pantalla negra activa
+    Cuando el operador reintenta, cancela o vuelve a localizar el medio y finalmente lo omite
+    Entonces solo el operador ve el aviso y las opciones de recuperación, se conservan el servicio, la posición y el negro, los eventos tardíos se ignoran y el público no recibe rutas ni avisos técnicos

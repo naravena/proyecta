@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (210):** automatizada: 182, parcial: 20, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (211):** automatizada: 183, parcial: 20, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 83 requisitos, 208 escenarios vinculados, 2 sin requisito y 14 requisitos sin escenario.
+**SDD:** 12 especificaciones, 83 requisitos, 209 escenarios vinculados, 2 sin requisito y 13 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -172,6 +172,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-PRO-020 | [El director repite o salta sin confirmación y sin confundir consulta con navegación](features/proyeccion.feature) | P0 | integración de sistemas | [`Dirección LAN: salto en directo, carrera de revisión, negro y reconexión`](../../apps/desktop/tests/e2e.mjs)<br>[`navigation_arbitrates_by_revision_and_respects_blackout_and_reconnection`](../../crates/core-engine/src/direction.rs) | parcial | Desktop, Ensayo y cliente musical por LAN aislada con una canción repetida<br>Prueba: WebView2 real y petición LAN en loopback; núcleo Rust comprueba independencia de preview. Falta Ensayo instalado y escenario físico. | [REQ-LIVE-001](../specs/live.md), [REQ-LIVE-007](../specs/live.md) |
 | QA-PRO-021 | [Los cambios musicales y el orden futuro conservan la diapositiva pública activa](features/proyeccion.feature) | P0 | integración de sistemas | [`Dirección LAN: salto en directo, carrera de revisión, negro y reconexión`](../../apps/desktop/tests/e2e.mjs)<br>[`music_and_future_order_leave_the_current_lyric_and_position_intact`](../../crates/core-engine/src/direction.rs) | parcial | Desktop, escenario y Ensayo en una sesión LAN con datos sintéticos<br>Prueba: WebView2/loopback comprueba privacidad y acordes; núcleo Rust verifica el orden futuro, la letra y la posición. Falta un dispositivo musical físico. | [REQ-LIVE-005](../specs/live.md), [REQ-LIVE-006](../specs/live.md), [REQ-LIVE-008](../specs/live.md) |
 | QA-PRO-022 | [Órdenes simultáneas y controles de seguridad del operador](features/proyeccion.feature) | P0 | integración de sistemas | [`Dirección LAN: salto en directo, carrera de revisión, negro y reconexión`](../../apps/desktop/tests/e2e.mjs) | parcial | Desktop y Ensayo con barrera de sincronización<br>Prueba: WebView2 y cliente HTTP local con misma revisión; pendiente validación con dispositivos físicos. | [REQ-LAN-007](../specs/lan.md), [REQ-LIVE-007](../specs/live.md), [REQ-LIVE-008](../specs/live.md) |
+| QA-PRO-023 | [Gestionar un medio ausente o movido sin perder servicio ni filtrar avisos al público](features/proyeccion.feature) | P0 | sistema | [`missing_media_state_recovers_via_retry_relocate_omit_without_leaking_to_public`](../../apps/desktop/src-tauri/src/lib.rs)<br>[`missing_media_recovery_and_late_events_preserve_transport_state`](../../apps/desktop/src-tauri/src/media.rs)<br>[`Multimedia: medio ausente o movido permite reintentar, localizar, cancelar y omitir sin filtrar al público`](../../apps/desktop/tests/e2e.mjs) | automatizada | Windows interactivo o CI con integridad Medium; WebView2, transporte Rust y MP4 sintético | [REQ-MEDIA-005](../specs/media.md) |
 | QA-REP-001 | [Contar interpretaciones por entrada y no por diapositiva](features/repertorios.feature) | P1 | componente | [`history_counts_song_entries_not_individual_slides`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-HIST-001](../specs/hist.md) |
 | QA-REP-002 | [Convertir una publicación fijada sin cambiar el directo](features/repertorios.feature) | P1 | componente | [`conversion_pins_music_repeats_and_key_without_touching_live`](../../crates/core-engine/src/publication.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LIVE-001](../specs/live.md), [REQ-REP-002](../specs/rep.md) |
 | QA-REP-003 | [Rechazar publicaciones inconsistentes](features/repertorios.feature) | P1 | componente | [`rejects_proposals_inconsistent_identity_order_revision_and_mode`](../../crates/core-engine/src/publication.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-REP-002](../specs/rep.md) |
@@ -282,7 +283,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-MEDIA-002](../specs/media.md) | [QA-BIB-001](features/biblia.feature), [QA-BIB-002](features/biblia.feature), [QA-BIB-007](features/biblia.feature), [QA-BIB-008](features/biblia.feature) |
 | [REQ-MEDIA-003](../specs/media.md) | [QA-PRO-009](features/proyeccion.feature), [QA-PRO-013](features/proyeccion.feature), [QA-PRO-016](features/proyeccion.feature) |
 | [REQ-MEDIA-004](../specs/media.md) | [QA-BIB-002](features/biblia.feature), [QA-BIB-003](features/biblia.feature), [QA-BIB-007](features/biblia.feature), [QA-BIB-008](features/biblia.feature) |
-| [REQ-MEDIA-005](../specs/media.md) | Sin escenario |
+| [REQ-MEDIA-005](../specs/media.md) | [QA-PRO-023](features/proyeccion.feature) |
 | [REQ-REP-001](../specs/rep.md) | [QA-REP-004](features/repertorios.feature), [QA-REP-006](features/repertorios.feature), [QA-REP-008](features/repertorios.feature), [QA-PST-021](features/persistencia.feature) |
 | [REQ-REP-002](../specs/rep.md) | [QA-REP-002](features/repertorios.feature), [QA-REP-003](features/repertorios.feature), [QA-REP-005](features/repertorios.feature), [QA-REP-009](features/repertorios.feature) |
 | [REQ-REP-003](../specs/rep.md) | [QA-GRU-001](features/grupos.feature), [QA-GRU-002](features/grupos.feature), [QA-REP-009](features/repertorios.feature), [QA-REP-010](features/repertorios.feature) |
@@ -312,7 +313,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LIVE-004, REQ-MEDIA-005, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LIVE-004, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 
