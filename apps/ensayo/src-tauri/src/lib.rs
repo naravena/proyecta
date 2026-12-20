@@ -13,11 +13,11 @@ use lumenstage_core::{
     rehearsal::{EditableSong, ImportSummary, RehearsalLibrary, Setlist, MAX_IMPORT_BYTES},
     EntityId, Song,
 };
-use proyecta_songbook_store::{cloud::CloudStatus, SongbookStore};
-use proyecta_turso_sync::{Cloud, WriteResult};
+use proyecta_songbook_store::{cloud::LegacyRecoveryEntry, SongbookStore};
+
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{sync::Mutex, time::Duration};
+use std::sync::Mutex;
 use tauri::{Manager, State};
 
 struct MobileStore(Mutex<SongbookStore>, AtomicBool);
@@ -34,27 +34,6 @@ fn start_sync(store: &MobileStore) -> Result<SyncGuard<'_>, String> {
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .map_err(|_| "Ya hay una sincronización en curso")?;
     Ok(SyncGuard(&store.1))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CloudReport {
-    library: RehearsalLibrary,
-    status: CloudStatus,
-    sent: usize,
-    received: usize,
-}
-fn cloud_report(store: &MobileStore, sent: usize, received: usize) -> Result<CloudReport, String> {
-    let db = store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?;
-    Ok(CloudReport {
-        library: db.load()?,
-        status: db.cloud_status()?,
-        sent,
-        received,
-    })
 }
 
 #[derive(Serialize)]
@@ -92,7 +71,7 @@ fn save_mobile_song(
     store: State<'_, MobileStore>,
     shared: State<'_, SharedStore>,
     draft: EditableSong,
-    base_cloud_version: Option<i64>,
+
     original: Option<Song>,
     expected_scope: Option<String>,
 ) -> Result<RehearsalLibrary, String> {
@@ -116,16 +95,13 @@ fn save_mobile_song(
             return merged_library(&store, &shared);
         }
     }
-    let id = draft.id;
+
     {
         let mut db = store
             .0
             .lock()
             .map_err(|_| "No se pudo abrir la biblioteca")?;
-        db.update_cloud_checked(
-            |library| library.save_editable_song(draft),
-            id.zip(base_cloud_version),
-        )?;
+        db.update(|library| library.save_editable_song(draft))?;
     }
     merged_library(&store, &shared)
 }
@@ -237,145 +213,12 @@ fn mobile_rehearsal_view(
 }
 
 #[tauri::command]
-fn get_cloud_status(store: State<'_, MobileStore>) -> Result<CloudStatus, String> {
+fn get_legacy_recovery(store: State<'_, MobileStore>) -> Result<Vec<LegacyRecoveryEntry>, String> {
     store
         .0
         .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .cloud_status()
-}
-
-#[tauri::command]
-async fn connect_cloud(
-    store: State<'_, MobileStore>,
-    shared: State<'_, SharedStore>,
-    url: String,
-    token: String,
-    write_enabled: bool,
-) -> Result<CloudReport, String> {
-    let _guard = start_sync(&store)?;
-    if write_enabled
-        && shared
-            .0
-            .lock()
-            .map_err(|_| "Almacén bloqueado")?
-            .has_active()
-    {
-        return Err(
-            "Bloquea primero el perfil HTTPS; los transportes no escriben simultáneamente".into(),
-        );
-    }
-    let config = store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .candidate_cloud(url, token, write_enabled)?;
-    tokio::time::timeout(Duration::from_secs(30), async {
-        let cloud = Cloud::connect(config).await?;
-        let remote = cloud.songs().await?;
-        store
-            .0
-            .lock()
-            .map_err(|_| "No se pudo abrir la biblioteca")?
-            .accept_cloud(&cloud.config, &remote)?;
-        cloud_report(&store, 0, remote.len())
-    })
-    .await
-    .map_err(|_| {
-        "Turso no respondió a tiempo. Se conservan las canciones del dispositivo.".to_owned()
-    })?
-}
-
-#[tauri::command]
-async fn sync_cloud(
-    store: State<'_, MobileStore>,
-    shared: State<'_, SharedStore>,
-    push: bool,
-) -> Result<CloudReport, String> {
-    let _guard = start_sync(&store)?;
-    if push
-        && shared
-            .0
-            .lock()
-            .map_err(|_| "Almacén bloqueado")?
-            .has_active()
-    {
-        return Err(
-            "El transporte heredado no puede enviar mientras hay un perfil HTTPS activo".into(),
-        );
-    }
-    let config = store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .cloud_config()?
-        .ok_or("Configura primero la conexión con Turso")?;
-    tokio::time::timeout(Duration::from_secs(45), async {
-        let cloud = Cloud::connect(config).await?;
-        let mut sent = 0;
-        if push && cloud.config.write_enabled {
-            let pending = store
-                .0
-                .lock()
-                .map_err(|_| "No se pudo abrir la biblioteca")?
-                .pending_songs()?;
-            for op in pending.into_iter().take(20) {
-                match cloud.push_song(&op).await? {
-                    WriteResult::Applied(record) => {
-                        store
-                            .0
-                            .lock()
-                            .map_err(|_| "No se pudo abrir la biblioteca")?
-                            .acknowledge_cloud(&op, &record)?;
-                        sent += 1;
-                    }
-                    WriteResult::Conflict(record) => store
-                        .0
-                        .lock()
-                        .map_err(|_| "No se pudo abrir la biblioteca")?
-                        .mark_cloud_conflict(op.song_id, record.as_ref())?,
-                }
-            }
-        }
-        let remote = cloud.songs().await?;
-        store
-            .0
-            .lock()
-            .map_err(|_| "No se pudo abrir la biblioteca")?
-            .merge_cloud(&remote)?;
-        cloud_report(&store, sent, remote.len())
-    })
-    .await
-    .map_err(|_| {
-        "La sincronización tardó demasiado. Los cambios pendientes se conservan para reintentar."
-            .to_owned()
-    })?
-}
-
-#[tauri::command]
-fn disconnect_cloud(store: State<'_, MobileStore>) -> Result<CloudReport, String> {
-    let _guard = start_sync(&store)?;
-    store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .disconnect_cloud()?;
-    cloud_report(&store, 0, 0)
-}
-
-#[tauri::command]
-fn resolve_cloud_conflict(
-    store: State<'_, MobileStore>,
-    id: EntityId,
-    keep_local: bool,
-) -> Result<CloudReport, String> {
-    let _guard = start_sync(&store)?;
-    store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .resolve_cloud(id, keep_local)?;
-    cloud_report(&store, 0, 0)
+        .map_err(|_| "Biblioteca bloqueada")?
+        .legacy_recovery()
 }
 
 async fn fetch_songbook(url: reqwest::Url) -> Result<String, String> {
@@ -558,18 +401,9 @@ async fn shared_action(
     }
     let request = match request {
         proyecta_songbook_store::collaboration::Command::OpenDeviceProfiles => {
-            let allow_restore = !store
-                .0
-                .lock()
-                .map_err(|_| "Biblioteca bloqueada")?
-                .cloud_status()?
-                .write_enabled;
             let mut collab = shared.0.lock().map_err(|_| "Almacén bloqueado")?;
-            let status = collab.open_device_profiles()?;
-            if allow_restore {
-                return collab.restore_device_profile(true);
-            }
-            return Ok(status);
+            collab.open_device_profiles()?;
+            return collab.restore_device_profile(true);
         }
         proyecta_songbook_store::collaboration::Command::MigrateDeviceProfiles { phrase } => {
             return shared
@@ -594,26 +428,6 @@ async fn shared_action(
             .map_err(|_| "Almacén bloqueado")?
             .sync_local_songbook(&songs, scope.as_deref());
     }
-    // Same gate as legacy network requests: activation cannot race an old push.
-    let activation = matches!(
-        &request,
-        proyecta_songbook_store::collaboration::Command::Activate { .. }
-    );
-    let _guard = if activation {
-        Some(start_sync(&store)?)
-    } else {
-        None
-    };
-    if activation
-        && store
-            .0
-            .lock()
-            .map_err(|_| "Biblioteca bloqueada")?
-            .cloud_status()?
-            .write_enabled
-    {
-        return Err("Desactiva explícitamente los envíos Turso heredados antes de abrir un perfil HTTPS. Sus datos y credenciales se conservan".into());
-    }
     proyecta_songbook_store::collaboration::dispatch(&shared.0, request).await
 }
 
@@ -628,7 +442,8 @@ pub fn run() {
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
-            let store = SongbookStore::open(&directory.join("songbook.sqlite3")).map_err(std::io::Error::other)?;
+            let mut store = SongbookStore::open(&directory.join("songbook.sqlite3")).map_err(std::io::Error::other)?;
+            store.retire_direct_transport().map_err(std::io::Error::other)?;
             app.manage(MobileStore(Mutex::new(store),AtomicBool::new(false)));
             app.manage(SharedStore(Mutex::new(proyecta_songbook_store::collaboration::Collaboration::new(directory))));
             app.manage(LanSessionStore::default());
@@ -641,7 +456,7 @@ pub fn run() {
             import_mobile_songs, export_mobile_library, save_mobile_setlist, delete_mobile_setlist,
             mobile_rehearsal_view, download_mobile_songbook, inspect_lan_link, connect_lan_session,
             get_lan_session, disconnect_lan_session, download_from_lan_session, get_lan_remote_state,
-            send_lan_control, get_lan_viewer_state, get_cloud_status, connect_cloud, sync_cloud, disconnect_cloud, resolve_cloud_conflict])
+            send_lan_control, get_lan_viewer_state, get_legacy_recovery])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar Proyecta Ensayo; conserva los datos de la aplicación para recuperarlos");
 }

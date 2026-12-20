@@ -278,11 +278,8 @@ async function withIsolatedApp(caseName, body, options = {}) {
           await page.getByLabel('Letra con acordes', { exact: true }).fill('[F]Canción para probar');
           await page.getByLabel('Acordes generales (opcional)', { exact: true }).fill('F C Dm');
           await page.getByLabel('Notas para ensayar', { exact: true }).fill('Conservar estas notas');
-          await page.evaluate(() => {
-            /** @type {any} */ (window).failStatusAfterSave = true;
-          });
           await catalog.saveSong();
-          await page.locator('#toast').filter({ hasText: /guardado local está confirmado/ }).waitFor();
+          await page.locator('#toast').filter({ hasText: 'Guardado en este dispositivo' }).waitFor();
 
           const afterCreate = await bridge.invoke('get_mobile_library');
           const created = afterCreate.songs.find((/** @type {any} */ song) => song.title === 'Prueba fase dos');
@@ -300,10 +297,6 @@ async function withIsolatedApp(caseName, body, options = {}) {
           await catalog.openSongActions('Prueba fase dos');
           await catalog.openEditSong();
           await page.getByLabel('Notas para ensayar', { exact: true }).fill('Notas editadas');
-          await page.evaluate(async () => {
-            const { state } = await import('/state.js');
-            state.cloudStatus.versions[state.editingSongId] = 99;
-          });
           await catalog.saveSong();
           await page.getByRole('button', { name: 'Acciones de Prueba fase dos', exact: true }).waitFor();
           assert.equal(
@@ -316,7 +309,7 @@ async function withIsolatedApp(caseName, body, options = {}) {
           );
           assert.equal(
             await page.evaluate(() => /** @type {any} */ (window).lastSongSave.baseCloudVersion),
-            0,
+            undefined,
           );
 
           // Diálogo responsivo en editor con texto al 200% y viewport reducido + Escape.
@@ -877,141 +870,23 @@ async function withIsolatedApp(caseName, body, options = {}) {
     },
 
     {
-      name: 'Nube Turso y LAN: validación URL, conflictos (edición/borrado), doble clic, solo consulta y pull tardío',
+      name: 'Recuperación local de Turso y descarga LAN sin transporte heredado',
       fn: (name) =>
         withIsolatedApp(name, async ({ page, bridge, shell, catalog, connections }) => {
           await catalog.addSampleSong();
-          await shell.goToConnect();
-          await page.getByRole('heading', { name: 'Cancionero compartido · Turso' }).waitFor();
-          assert.equal(
-            await page.locator('#cloud-url').inputValue(),
-            'libsql://proyecta-dev-naravena.aws-eu-west-1.turso.io',
-          );
-          assert.equal(await page.locator('#cloud-token').getAttribute('type'), 'password');
-          await page.locator('#cloud-url').fill('https://example.com');
-          await page.locator('#cloud-form').evaluate((form) => {
-            /** @type {HTMLFormElement} */ (form).noValidate = true;
-          });
-          await connections.saveAndDownload();
-          await page.locator('#form-error').filter({ hasText: 'turso.io' }).waitFor();
-          assert.equal((await bridge.invoke('get_cloud_status')).configured, false);
-
-          // Conflicto de edición sembrado en SQLite real.
           const seeded = await bridge.invoke('test_seed_cloud_conflict', {});
-          const conflictId = seeded.status.conflicts[0].id;
-          const localConflict = seeded.library.songs.find((/** @type {any} */ song) => song.id === conflictId);
           await page.reload();
           await shell.goToConnect();
-          await page.getByText('Configuración Turso guardada', { exact: true }).waitFor();
-          assert.equal(await page.locator('#cloud-token').getAttribute('value'), null);
-          assert.equal(await page.locator('#cloud-token').inputValue(), '');
-          assert.match(
-            (await page.locator('#connection-state').textContent()) || '',
-            /no demuestra conectividad/,
-          );
-
-          await connections.reviewConflict();
-          await connections.deferConflict();
+          await page.getByRole('heading', { name: 'Recuperación local de Turso' }).waitFor();
+          assert.equal(await page.locator('#cloud-form').count(), 0);
           assert.deepEqual(await bridge.invoke('get_mobile_library'), seeded.library);
-
-          await connections.reviewConflict();
-          await connections.chooseGroupVersion();
-          await page.getByText(/Descartarás tus cambios locales/).waitFor();
-          await shell.cancelModal();
-          assert.equal((await bridge.invoke('get_cloud_status')).conflicts.length, 1);
-
-          await connections.reviewConflict();
-          await connections.chooseKeepLocal();
-          await connections.confirmKeepLocal();
-          await page.locator('#connection-state').filter({ hasText: '0 conflictos' }).waitFor();
-          assert.equal(
-            (await bridge.invoke('get_mobile_library')).songs.find(
-              (/** @type {any} */ song) => song.id === conflictId,
-            ).notes,
-            localConflict.notes,
-          );
-          assert.equal((await bridge.invoke('get_cloud_status')).pending, 1);
-
-          const beforeCloudError = await bridge.invoke('get_mobile_library');
-          await page.evaluate(() => {
-            /** @type {any} */ (window).failCloud = true;
-          });
-          await connections.syncChanges();
-          await page.locator('.connection-error').filter({ hasText: 'Revisa la red' }).waitFor();
-          assert.deepEqual(await bridge.invoke('get_mobile_library'), beforeCloudError);
-          assert.equal((await bridge.invoke('get_cloud_status')).pending, 1);
-
-          await page.evaluate(() => {
-            /** @type {any} */ (window).failCloud = false;
-            /** @type {any} */ (window).cloudDelay = 200;
-          });
-          const syncCount = await page.evaluate(
-            () => /** @type {any} */ (window).commandCounts.sync_cloud || 0,
-          );
-          await page.locator('[data-action="cloud-sync"]').evaluate((button) => {
-            /** @type {HTMLButtonElement} */ (button).click();
-            /** @type {HTMLButtonElement} */ (button).click();
-          });
-          await page.waitForFunction(
-            () =>
-              /** @type {HTMLButtonElement | null} */ (document.querySelector('[data-action="cloud-sync"]'))
-                ?.disabled === false,
-          );
-          assert.equal(
-            await page.evaluate(() => /** @type {any} */ (window).commandCounts.sync_cloud),
-            syncCount + 1,
-          );
-          assert.equal((await bridge.invoke('get_cloud_status')).pending, 0);
-
-          await page.evaluate(() => {
-            /** @type {any} */ (window).cloudDelay = 0;
-          });
-          await page.locator('[name="writeEnabled"]').uncheck();
-          await connections.saveAndDownload();
-          await page.waitForFunction(() =>
-            document.querySelector('#connection-state')?.textContent?.includes('Solo consulta'),
-          );
-          assert.equal((await bridge.invoke('get_cloud_status')).writeEnabled, false);
-          await connections.refreshFromTurso();
-          assert.equal(
-            await page.evaluate(() => /** @type {any} */ (window).lastSyncPush),
-            false,
-          );
-          await connections.disconnect();
-          await page.getByText('Turso sin configurar', { exact: true }).waitFor();
-          assert.deepEqual(await bridge.invoke('get_mobile_library'), beforeCloudError);
-          assert.equal((await bridge.invoke('get_cloud_status')).configured, false);
-
-          // Conflicto con borrado remoto.
-          const deletionSeed = await bridge.invoke('test_seed_cloud_conflict', { remoteDeleted: true });
-          const deletedConflict = deletionSeed.status.conflicts[0].id;
-          await page.reload();
-          await shell.goToConnect();
-          await connections.reviewConflict();
-          await connections.chooseGroupVersion();
-          await page.getByText(/se eliminará esta canción local y sus apariciones/).waitFor();
-          await connections.confirmDiscardAndUseGroup();
-          await page.locator('#connection-state').filter({ hasText: '0 conflictos' }).waitFor();
-          assert.deepEqual(
-            (await bridge.invoke('get_mobile_library')).songs,
-            deletionSeed.library.songs.filter((/** @type {any} */ song) => song.id !== deletedConflict),
-          );
-          assert.deepEqual(
-            (await bridge.invoke('get_mobile_library')).setlists,
-            deletionSeed.library.setlists.map((/** @type {any} */ setlist) => ({
-              ...setlist,
-              entries: setlist.entries.filter(
-                (/** @type {any} */ entry) => entry.songId !== deletedConflict,
-              ),
-            })),
-          );
-
-          // Descarga LAN segura (fallo + éxito sin dejar enlace en DOM) + pull tardío.
-          await page.locator('[name="writeEnabled"]').uncheck();
-          await connections.saveAndDownload();
-          await page.waitForFunction(() =>
-            document.querySelector('#connection-state')?.textContent?.includes('Solo consulta'),
-          );
+          await page.getByText('· Conflicto', { exact: false }).click();
+          await page.getByText('Copia remota guardada', { exact: true }).click();
+          await page.getByText('Edición compartida de prueba', { exact: true }).waitFor();
+          await page.getByRole('button', {name:'Añadir una copia local'}).click();
+          await page.locator('#toast').filter({hasText:'Copia añadida a la biblioteca local'}).waitFor();
+          assert.equal((await bridge.invoke('get_mobile_library')).songs.length, seeded.library.songs.length+1);
+          assert.equal(await page.evaluate(() => (/** @type {any} */ (window).commandCounts.sync_cloud || 0)),0);
           const beforeWifi = await bridge.invoke('get_mobile_library');
           const lanLink = await page.evaluate(
             () => `http://192.168.1.3:8080/?role=stage&key=${crypto.randomUUID().replaceAll('-', '')}`,
@@ -1037,36 +912,6 @@ async function withIsolatedApp(caseName, body, options = {}) {
           assert.equal(await page.locator('#lan-url').inputValue(), '');
           assert.equal((await page.content()).includes(lanLink), false);
 
-          // Un pull tardío en segundo plano no debe sobrescribir una edición guardada después.
-          await page.evaluate(async () => {
-            /** @type {any} */ (window).cloudDelay = 400;
-            const { syncCloud } = await import('/connections.js');
-            void syncCloud(false, true, () => {});
-          });
-          await shell.goToSongs();
-          await catalog.openSongActions('Descarga local de prueba');
-          await catalog.openEditSong();
-          await page.getByLabel('Notas para ensayar', { exact: true }).fill('Edición posterior al pull');
-          await catalog.saveSong();
-          await page.getByRole('button', { name: 'Acciones de Descarga local de prueba', exact: true }).waitFor();
-          await page.waitForFunction(
-            () => /** @type {any} */ (window).__testSync.cloudSyncCompleted === true,
-          );
-          assert.equal(
-            await page.evaluate(async () => {
-              const { state } = await import('/state.js');
-              return state.library.songs.find((/** @type {any} */ song) => song.title === 'Descarga local de prueba')?.notes;
-            }),
-            'Edición posterior al pull',
-          );
-          await catalog.openSong(/^Descarga local de prueba/);
-          await page.locator('.song-notes').filter({ hasText: 'Edición posterior al pull' }).waitFor();
-          assert.equal(
-            (await bridge.invoke('get_mobile_library')).songs.find(
-              (/** @type {any} */ song) => song.title === 'Descarga local de prueba',
-            ).notes,
-            'Edición posterior al pull',
-          );
         }),
     },
 

@@ -1,7 +1,6 @@
 import { music } from './music.js';
 import { read, update } from './storage.js';
 const empty = () => ({revision:0, library:{songs:[],setlists:[]}});
-const status = () => ({configured:false,url:'',workspaceId:'',writeEnabled:false,pending:0,conflicts:[],versions:{}});
 const writes = new Set(['save_mobile_song','delete_mobile_song','save_mobile_setlist','delete_mobile_setlist','import_mobile_songs']);
 const setlistWrites = new Set(['save_mobile_setlist','delete_mobile_setlist']);
 function mergeSongs(local, official) {
@@ -14,7 +13,6 @@ function mergeSongs(local, official) {
   return merged;
 }
 export async function invoke(command, args = {}) {
-  if (command === 'get_cloud_status') return status();
   if (command === 'shared_action') return (await import('./collaboration.js')).dispatch(args.request);
   const stored = await read('library') || empty();
   const collaboration=await import('./collaboration.js');

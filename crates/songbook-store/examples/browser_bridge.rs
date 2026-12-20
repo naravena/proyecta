@@ -37,6 +37,15 @@ fn snapshot(store: &SongbookStore) -> Result<Vec<CloudSong>, String> {
 fn command(store: &mut SongbookStore, request: Value) -> Result<Value, String> {
     let args = &request["args"];
     match request["command"].as_str().unwrap_or("") {
+        "get_legacy_recovery" => {
+            // Test launches can seed the old database before simulating an update.
+            if !store.cloud_status()?.conflicts.is_empty() {
+                store.retire_direct_transport()?;
+                serde_json::to_value(store.legacy_recovery()?).map_err(|e| e.to_string())
+            } else {
+                Ok(json!([]))
+            }
+        }
         "get_cloud_status" => {
             serde_json::to_value(store.cloud_status()?).map_err(|e| e.to_string())
         }

@@ -35,6 +35,74 @@ pub struct ConflictSummary {
     pub title: String,
     pub remote_deleted: bool,
 }
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyRecoveryEntry {
+    pub id: String,
+    pub server_version: i64,
+    pub operation_id: Option<String>,
+    pub pending: bool,
+    pub base: Option<String>,
+    pub local: Option<String>,
+    pub conflict: Option<String>,
+}
+
+impl SongbookStore {
+    /// Archive pending direct-transport work before local edits can replace it.
+    /// Do not delete the old tables, alter credentials, or enqueue HTTPS work.
+    pub fn retire_direct_transport(&mut self) -> Result<(), String> {
+        let tx = self.connection.transaction().map_err(error)?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS legacy_cloud_recovery (
+               id TEXT PRIMARY KEY, server_version INTEGER NOT NULL, operation_id TEXT,
+               pending INTEGER NOT NULL, base_json TEXT, local_json TEXT, conflict_json TEXT
+             );
+             CREATE TABLE IF NOT EXISTS legacy_cloud_retired (id INTEGER PRIMARY KEY CHECK(id=1));",
+        )
+        .map_err(error)?;
+        if tx
+            .execute("INSERT OR IGNORE INTO legacy_cloud_retired VALUES (1)", [])
+            .map_err(error)?
+            == 1
+        {
+            tx.execute(
+                "INSERT INTO legacy_cloud_recovery
+                 SELECT c.id,c.server_version,c.operation_id,c.dirty,c.base_json,
+                   (SELECT j.value FROM rehearsal_state s,json_each(s.document,'$.songs') j
+                    WHERE json_extract(j.value,'$.id')=c.id),
+                   c.conflict_json FROM cloud_songs c WHERE c.dirty<>0 OR c.conflict_json IS NOT NULL",
+                [],
+            )
+            .map_err(error)?;
+        }
+        tx.commit().map_err(error)
+    }
+
+    pub fn legacy_recovery(&self) -> Result<Vec<LegacyRecoveryEntry>, String> {
+        let mut query = self
+            .connection
+            .prepare(
+                "SELECT id,server_version,operation_id,pending,base_json,local_json,conflict_json
+             FROM legacy_cloud_recovery ORDER BY id",
+            )
+            .map_err(error)?;
+        let entries = query
+            .query_map([], |r| {
+                Ok(LegacyRecoveryEntry {
+                    id: r.get(0)?,
+                    server_version: r.get(1)?,
+                    operation_id: r.get(2)?,
+                    pending: r.get(3)?,
+                    base: r.get(4)?,
+                    local: r.get(5)?,
+                    conflict: r.get(6)?,
+                })
+            })
+            .map_err(error)?;
+        entries.collect::<Result<Vec<_>, _>>().map_err(error)
+    }
+}
 #[derive(Clone)]
 struct Meta {
     version: i64,
@@ -155,7 +223,12 @@ pub(super) fn track_edits(
     after: &RehearsalLibrary,
 ) -> Result<(), String> {
     let configured: i64 = conn
-        .query_row("SELECT count(*) FROM cloud_binding", [], |r| r.get(0))
+        .query_row(
+            "SELECT count(*) FROM cloud_binding
+             WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name='legacy_cloud_retired')",
+            [],
+            |r| r.get(0),
+        )
         .map_err(error)?;
     if configured == 0 {
         return Ok(());
@@ -545,6 +618,82 @@ mod tests {
             deleted: false,
             song: Some(song),
         }
+    }
+
+    #[test]
+    fn retired_transport_preserves_legacy_changes_and_credentials_without_requeueing() {
+        let mut db = store();
+        let config = config();
+        let mut base = remote();
+        let mut deleted = remote();
+        deleted.song.as_mut().unwrap().title = "Otro título".into();
+        db.accept_cloud(&config, &[base.clone(), deleted.clone()])
+            .unwrap();
+        db.update(|library| {
+            library
+                .songs
+                .iter_mut()
+                .find(|song| song.id == base.id)
+                .unwrap()
+                .notes = "Borrador original".into();
+            library.delete_song(deleted.id)
+        })
+        .unwrap();
+        base.version = 2;
+        base.song.as_mut().unwrap().notes = "Diferencia remota".into();
+        db.merge_cloud(&[base.clone(), deleted.clone()]).unwrap();
+        let valid = db.load().unwrap();
+        db.connection
+            .execute("UPDATE rehearsal_state SET document='not json'", [])
+            .unwrap();
+        assert!(db.retire_direct_transport().is_err());
+        assert_eq!(
+            db.connection
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE name='legacy_cloud_retired'",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap(),
+            0
+        );
+        save_library(&db.connection, &valid).unwrap();
+        db.retire_direct_transport().unwrap();
+        let frozen = db.legacy_recovery().unwrap();
+        let local = frozen
+            .iter()
+            .find(|entry| entry.id == base.id.to_string())
+            .unwrap();
+        assert!(local.local.as_ref().unwrap().contains("Borrador original"));
+        assert!(local
+            .conflict
+            .as_ref()
+            .unwrap()
+            .contains("Diferencia remota"));
+        let removal = frozen
+            .iter()
+            .find(|entry| entry.id == deleted.id.to_string())
+            .unwrap();
+        assert!(
+            removal.local.is_none()
+                && removal.base.is_some()
+                && removal.pending
+                && removal.operation_id.is_some()
+        );
+        db.update(|library| {
+            library.songs[0].notes = "Cambio después de actualizar".into();
+            Ok(())
+        })
+        .unwrap();
+        db.retire_direct_transport().unwrap();
+        let serialized = serde_json::to_string(&db.legacy_recovery().unwrap()).unwrap();
+        assert_eq!(serialized, serde_json::to_string(&frozen).unwrap());
+        assert!(!serialized.contains(&config.token));
+        assert_eq!(db.cloud_config().unwrap().unwrap().token, config.token);
+        assert_eq!(
+            db.load().unwrap().songs[0].notes,
+            "Cambio después de actualizar"
+        );
     }
     #[test]
     fn reconciles_original_ids_and_setlist_references_without_uploading_duplicates() {

@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (202):** automatizada: 179, parcial: 13, manual: 5, pendiente: 4, bloqueada: 1.
+**Escenarios funcionales (203):** automatizada: 180, parcial: 13, manual: 5, pendiente: 4, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 79 requisitos, 200 escenarios vinculados, 2 sin requisito y 22 requisitos sin escenario.
+**SDD:** 12 especificaciones, 79 requisitos, 201 escenarios vinculados, 2 sin requisito y 21 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -186,7 +186,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-SIN-008 | [Los cambios incompatibles requieren resolución manual](features/sincronizacion.feature) | P0 | componente | [`conflicting_edits_deletes_and_coupled_music_require_manual_resolution`](../../crates/turso-sync/src/reconciliation.rs) | automatizada | Rust local; transporte y reconciliación para clientes nativos | [REQ-SYNC-001](../specs/sync.md) |
 | QA-SIN-009 | [Replay y lado sin cambios conservan borrados y contenido](features/sincronizacion.feature) | P0 | componente | [`replay_and_unchanged_side_preserve_deletions_and_exact_content`](../../crates/turso-sync/src/reconciliation.rs) | automatizada | Rust local; transporte y reconciliación para clientes nativos | [REQ-SYNC-001](../specs/sync.md) |
 | QA-SIN-010 | [Una operación solo se aplica una vez y el feed conserva borrados](features/sincronizacion.feature) | P0 | integración | [`operation IDs cannot be applied twice; the change feed is ordered and preserves tombstones`](../../tools/turso/test/schema.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-SYNC-002](../specs/sync.md) |
-| QA-SIN-011 | [Validación de conexiones y conflictos sin red real](features/sincronizacion.feature) | P0 | integración | [`Nube Turso y LAN: validación URL, conflictos (edición/borrado), doble clic, solo consulta y pull tardío`](../../apps/ensayo/tests/smoke.mjs) | automatizada | UI Ensayo en Chromium; IPC Tauri simulado, bridge Rust/SQLite real; no dispositivo Android | [REQ-SYNC-001](../specs/sync.md) |
+| QA-SIN-011 | [Recuperar cambios del transporte retirado y conservar descarga LAN](features/sincronizacion.feature) | P0 | integración | [`Recuperación local de Turso y descarga LAN sin transporte heredado`](../../apps/ensayo/tests/smoke.mjs) | automatizada | UI Ensayo en Chromium; IPC Tauri simulado, bridge Rust/SQLite real; no dispositivo Android | [REQ-SYNC-001](../specs/sync.md), [REQ-SYNC-008](../specs/sync.md) |
+| QA-SIN-030 | [Archivar cambios heredados de Turso de forma atómica](features/sincronizacion.feature) | P0 | integración | [`retired_transport_preserves_legacy_changes_and_credentials_without_requeueing`](../../crates/songbook-store/src/cloud.rs) | automatizada | Rust y SQLite local sintético, sin transporte remoto | [REQ-SYNC-008](../specs/sync.md) |
 | QA-SIN-012 | [Cola PWA y aislamiento ante ACK perdido en &lt;motor&gt;](features/sincronizacion.feature) | P0 | sistema | [`chromium: Sincronización API, aislamiento multi-iglesia, ACK perdido, 403/401 y exclusión de caché SW`](../../apps/ensayo/tests/web.mjs)<br>[`webkit: Sincronización API, aislamiento multi-iglesia, ACK perdido, 403/401 y exclusión de caché SW`](../../apps/ensayo/tests/web.mjs) | automatizada | PWA en Chromium y WebKit; WASM/IndexedDB/SW reales, HTTP simulado cuando aplica; no dispositivo físico | [REQ-SYNC-001](../specs/sync.md) |
 | QA-SIN-013 | [Reintento tras perder respuesta vinculado al actor y contenido](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd: API writes reuse operation registry; lost-response retry binds actor/hash and commits feed atomically`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-SYNC-002](../specs/sync.md) |
 | QA-SIN-014 | [Lote atómico y replay autorizado antes de responder](features/sincronizacion.feature) | P0 | integración de sistemas | [`workerd sync: transactional batches, concurrent replay, lost responses and authorization before replay`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-SYNC-002](../specs/sync.md) |
@@ -294,13 +295,13 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-SYNC-005](../specs/sync.md) | [QA-SIN-026](features/sincronizacion.feature), [QA-SIN-028](features/sincronizacion.feature), [QA-OFF-006](features/offline.feature), [QA-OFF-007](features/offline.feature), [QA-OFF-008](features/offline.feature) |
 | [REQ-SYNC-006](../specs/sync.md) | [QA-CAN-016](features/cancionero.feature) |
 | [REQ-SYNC-007](../specs/sync.md) | [QA-PER-006](features/permisos.feature), [QA-OFF-013](features/offline.feature) |
-| [REQ-SYNC-008](../specs/sync.md) | Sin escenario |
+| [REQ-SYNC-008](../specs/sync.md) | [QA-SIN-011](features/sincronizacion.feature), [QA-SIN-030](features/sincronizacion.feature) |
 | [REQ-SYNC-009](../specs/sync.md) | Sin escenario |
 | [REQ-UI-001](../specs/ui.md) | [QA-PST-022](features/persistencia.feature), [QA-PRO-017](features/proyeccion.feature), [QA-OFF-009](features/offline.feature) |
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-005, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-005, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

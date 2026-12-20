@@ -17,8 +17,8 @@
 
 - No guardar en Git proyectos Android generados, compilaciones, credenciales ni claves de firma.
 - No incluir credenciales dentro de la APK.
-- Los perfiles compartidos usan API HTTPS. Turso directo es compatibilidad Android heredada, con credencial exclusiva y fuera del flujo multi-tenant.
-- Guardar el token en el almacenamiento privado de la aplicación. Excluirlo de exportaciones, estados de conexión y registros.
+- Los perfiles compartidos usan únicamente la API HTTPS. Los datos de Turso directo de Android son recuperación local; no reactivar la conexión ni reenviar la cola archivada.
+- Mantener las credenciales heredadas en el almacenamiento original privado; excluirlas de recuperación, exportaciones, diagnósticos y registros.
 - Conservar los datos existentes al actualizar la aplicación o modificar la interfaz.
 - Las canciones se sincronizan mediante una cola de cambios sin conexión y resolución explícita de conflictos. Los repertorios locales son distintos de borradores y publicaciones de banda. El historial local y las interpretaciones confirmadas son flujos distintos.
 - No afirmar que una función está implementada hasta que su comportamiento exista y se haya comprobado.

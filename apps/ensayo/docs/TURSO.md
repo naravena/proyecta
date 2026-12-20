@@ -1,6 +1,8 @@
-# Conexión directa con Turso
+# Recuperación local de Turso directo
 
-> Compatibilidad heredada Android; no aplica a perfiles compartidos por API HTTPS ni a PWA. El alcance descrito abajo es el de Android 0.2.
+En S7.2 se retira la conexión directa en Android. En **Conectar → Recuperación local de Turso** se muestran cambios, borrados pendientes y conflictos que estaban en el dispositivo. Para rescatar una versión, añádela como copia local. La biblioteca y los repertorios existentes se conservan; compartir por HTTPS es una acción independiente. Al actualizar, no se conecta a Turso ni se borra o exporta su credencial.
+
+Lo que sigue describe Android 0.2 como referencia histórica, no como instrucciones para configurar la versión actual.
 
 ## Estado implementado en Android 0.2
 

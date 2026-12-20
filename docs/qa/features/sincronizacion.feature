@@ -82,12 +82,20 @@ Característica: Sincronización
     Entonces no se duplica la operación y el feed ordenado contiene las marcas de borrado
 
   @QA-SIN-011 @P0 @integración @automatizada
-  Escenario: Validación de conexiones y conflictos sin red real
+  Escenario: Recuperar cambios del transporte retirado y conservar descarga LAN
     # Entorno: UI Ensayo en Chromium; IPC Tauri simulado, bridge Rust/SQLite real; no dispositivo Android
-    # Prueba: apps/ensayo/tests/smoke.mjs :: Nube Turso y LAN: validación URL, conflictos (edición/borrado), doble clic, solo consulta y pull tardío
-    Dado Ensayo con IPC simulado y estados de nube y LAN de prueba
-    Cuando se prueba una URL inválida, un conflicto, doble clic y una respuesta pull tardía
-    Entonces se rechaza la URL, se conserva la resolución explícita y no se aplica el resultado tardío
+    # Prueba: apps/ensayo/tests/smoke.mjs :: Recuperación local de Turso y descarga LAN sin transporte heredado
+    Dado Ensayo con un conflicto heredado en una base sintética y un servicio LAN simulado
+    Cuando se actualiza, se revisa el conflicto, se añade una copia local y se prueba la descarga LAN
+    Entonces no hay formulario ni envío Turso directo, se conserva la biblioteca y LAN sigue funcionando
+
+  @QA-SIN-030 @P0 @integración @automatizada
+  Escenario: Archivar cambios heredados de Turso de forma atómica
+    # Entorno: Rust y SQLite local sintético, sin transporte remoto
+    # Prueba: crates/songbook-store/src/cloud.rs :: retired_transport_preserves_legacy_changes_and_credentials_without_requeueing
+    Dada una biblioteca anterior con un borrador, un conflicto y un borrado pendiente
+    Cuando falla la actualización, se reintenta y se vuelve a editar la biblioteca local
+    Entonces no queda migración parcial, se preservan ambas versiones y la credencial original sin reenviar la cola
 
   @QA-SIN-012 @P0 @sistema @automatizada
   Esquema del escenario: Cola PWA y aislamiento ante ACK perdido en <motor>
