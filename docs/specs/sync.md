@@ -1,6 +1,6 @@
 # SPEC-SYNC — Sincronización y recuperación offline
 
-Estado: línea base observada con invariantes ratificadas donde se indica.
+Estado: bloque 3 de S6; cambios ratificados y detalles de conflicto pendientes.
 
 **Alcance:** Desktop, Ensayo y API; compatibilidad directa Android separada.
 
@@ -13,9 +13,17 @@ Estado: línea base observada con invariantes ratificadas donde se indica.
 | REQ-SYNC-003 | confirmado | Descarga y recuperación se limitan al ámbito autorizado y nunca sustituyen la copia local por un snapshot incompleto. | QA-SIN-004, QA-SIN-015, QA-SIN-016, QA-SIN-024, QA-SIN-025, QA-SIN-027 |
 | REQ-SYNC-004 | observado | El envío explícito usa la revisión observada y conserva procedencia sin duplicar canciones ni reenviar copias obsoletas. | QA-SIN-017, QA-SIN-019, QA-SIN-020, QA-SIN-021, QA-SIN-023 |
 | REQ-SYNC-005 | observado | La descarga informa del progreso sin bloquear; Ensayo mantiene canciones disponibles offline y restaura el último perfil activo cuando procede. | QA-SIN-026, QA-SIN-028, QA-OFF-006, QA-OFF-007, QA-OFF-008 |
+| REQ-SYNC-006 | confirmado | La sincronización conserva variantes musicales de distintos miembros de una canción sin que una reemplace a otra ni a la letra o estructura compartidas. Copiar una variante es voluntario y modifica solo la variante propia. | — |
+| REQ-SYNC-007 | confirmado | Al hacerse efectiva la revocación del acceso a la iglesia, no se permiten nuevas descargas, actualizaciones ni envíos a sus recursos. La aplicación conserva las canciones y recursos que ya se copiaron al espacio local del dispositivo. | — |
+| REQ-SYNC-008 | confirmado | Retirar Turso directo como vía de conexión en el cambio a la nueva experiencia; la conexión compartida usa HTTPS. No se requiere un periodo de convivencia. | — |
 
 ## Evidencia y límites
 
 [ADR offline](../adr/ADR-005.md), [contrato](../../contracts/README.md), [cliente nativo](../../crates/songbook-store/src/api.rs) y [adaptador PWA](../../apps/ensayo/web/adapters/collaboration.js).
 
-Pendiente de decisión: cuándo retirar Turso directo y cómo migrar conexiones y borradores heredados. Safari instalado y la interoperabilidad física no se extrapolan de WebKit o workerd.
+## Ratificación S6 — bloque 3
+
+- **REQ-SYNC-006:** el sistema actual sincroniza una revisión musical oficial, no variantes independientes por miembro. La convivencia evita conflictos entre miembros distintos, no dos escrituras sobre la misma variante. Se conserva la regla ratificada de no perder cambios ni resolver conflictos incompatibles por última escritura. No se aprobó cambiar el momento de publicación de letra y estructura.
+- **REQ-SYNC-007:** una copia local ya adquirida no se borra al revocar el acceso. Distinguir esas copias de una caché de iglesia, de los borradores aún no copiados y de operaciones en cola; su tratamiento no quedó decidido. No se promete detectar una revocación remota sin red.
+- **REQ-SYNC-008:** la conexión directa sigue implementada. «Retirar de inmediato» significa que no habrá transición de transportes en el producto objetivo; S6 no toca credenciales, despliegues ni datos locales. Inventariar y preservar los datos existentes al implementar la retirada.
+- Safari instalado y la interoperabilidad física no se extrapolan de WebKit o workerd.

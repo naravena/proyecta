@@ -1,6 +1,6 @@
 # SPEC-ID — Identidad, iglesias y permisos
 
-Estado: línea base observada con invariantes ratificadas donde se indica.
+Estado: bloque 1 de S6 ratificado parcialmente; se distingue el objetivo aprobado del comportamiento observado.
 
 **Alcance:** Desktop, Ensayo y API; no incluye registro público.
 
@@ -13,9 +13,28 @@ Estado: línea base observada con invariantes ratificadas donde se indica.
 | REQ-ID-003 | observado | El acceso administrativo protege el alta inicial y permite recuperación autorizada sin exponer altas públicas ni sustituir claves ya emitidas al reintentar. | QA-AUT-002, QA-AUT-003, QA-AUT-004, QA-AUT-005, QA-AUT-006, QA-AUT-007, QA-AUT-010, QA-AUT-011, QA-AUT-012, QA-AUT-013, QA-AUT-014 |
 | REQ-ID-004 | observado | La gestión de integrantes respeta versiones y protege propietario, último administrador y cambios fuera de alcance. | QA-PER-001, QA-PER-003, QA-PER-004, QA-INT-003 |
 | REQ-ID-005 | observado | Los perfiles legados se conservan; el desbloqueo y la persistencia de sesión dependen del cliente. Bloquear un perfil no desactiva la biblioteca local. | QA-AUT-001, QA-AUT-008, QA-AUT-009, QA-AUT-015, QA-AUT-016, QA-AUT-017, QA-AUT-018, QA-AUT-019, QA-AUT-020, QA-AUT-021, QA-AUT-022, QA-AUT-027 |
+| REQ-ID-006 | confirmado | El administrador de la iglesia crea perfiles y envía a cada persona una invitación individual de un solo uso, ligada a su perfil. La invitación no permite elegir otra identidad ni enumera integrantes. | — |
+| REQ-ID-007 | confirmado | Cambiar roles, promover o retirar directores y dar de baja integrantes requiere una confirmación expresa adicional en una ventana que identifique la acción y su destinatario. No se vuelve a pedir la contraseña; cancelar no aplica cambios. | — |
+| REQ-ID-008 | confirmado | Cada iglesia nueva tiene un único administrador, que también ejerce como director. Puede crear o promover otros directores y retirar a cualquiera de ellos sin perder su propia capacidad de dirección. | — |
+| REQ-ID-009 | confirmado | Cada iglesia mantiene aislado su cancionero y sus permisos. En iglesias nuevas, los integrantes, administradores e identidades visibles son exclusivos de esa iglesia; la única autoridad común es el superadministrador de plataforma. Las iglesias existentes conservan su modelo de identidad y administración conforme a REQ-DATA-007. | — |
+| REQ-ID-010 | confirmado | Se elimina la opción de bloquear perfil. El acceso solo local permite usar la aplicación con el cancionero propio, sin acceso a los recursos de la iglesia. | — |
+| REQ-ID-011 | confirmado | El superadministrador de plataforma puede gestionar integrantes de todas las iglesias —alta, consulta, edición y baja— y restablecer cualquier contraseña de cuenta. Un administrador de iglesia no adquiere autoridad transversal. | — |
 
 ## Evidencia y límites
 
 [ADR de identidad](../adr/ADR-004.md), [OpenAPI](../../contracts/openapi.yaml), [cuentas](../../apps/api/src/accounts.ts), [autorización](../../apps/api/src/permissions.ts) y [recursos](../../apps/api/src/resources.ts).
 
 La bóveda manual es compatibilidad, no requisito universal. La prueba de App Links cubre generación y UI simulada; la asociación HTTPS, APK firmada y apertura por el SO requieren evidencia independiente.
+
+
+## Ratificación S6 — bloque 1
+
+Fuente: decisiones explícitas del usuario en la revisión de identidad. Las filas
+REQ-ID-002 a REQ-ID-005 siguen describiendo la línea base; sus pruebas no acreditan
+por sí solas el objetivo ratificado. Discrepancias para S7:
+
+- **REQ-ID-006:** el selector actual permite elegir un perfil con invitación general. La activación individual no exige una segunda prueba de identidad. Falta precisar el canal de entrega y cuándo considerar entregada la invitación.
+- **REQ-ID-007:** el doble «sí» evita errores de operación, pero no verifica identidad ni protege una sesión administrativa abandonada. No sustituye autorización en servidor ni cambia el refuerzo de otras operaciones.
+- **REQ-ID-008 y REQ-ID-009:** hoy coexisten múltiples administradores y membresías multi-iglesia; el nombre visible se escribe globalmente. Quedan por decidir el relevo del administrador único y el alcance de su dirección sobre grupos. Las iglesias existentes no se convierten automáticamente, según la decisión del bloque 8. No mezclar ni borrar datos.
+- **REQ-ID-010:** hoy hay bloqueo de perfil y cachés compartidas. Quedan por decidir quién asigna o retira el acceso solo local y qué hacer con cachés y borradores ya descargados cuando se pierde acceso. No se ha aprobado borrarlos ni una regla nueva sobre el directo activo.
+- **REQ-ID-011:** el alcance confirmado es CRUD de integrantes y restablecimiento de contraseñas de cuentas, no permisos ilimitados. Quedan por definir otras facultades, controles del restablecimiento y auditoría; no implica leer ni recuperar la contraseña anterior.

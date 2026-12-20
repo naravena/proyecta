@@ -1,5 +1,23 @@
 # Estado
 
+- S6 cerrada: nueve bloques revisados; decisiones vigentes en [especificaciones](docs/specs/README.md) y trabajo pendiente en el [backlog S7](docs/ROADMAP.md#s7--backlog-priorizado-tras-la-ratificación-s6). check-qa y git diff --check correctos; 76 requisitos, 36 sin escenario, 181/183 escenarios vinculados. Solo documentación; sin push ni despliegue. Siguiente: preparar el primer corte S7 de identidad y permisos contra entornos sintéticos.
+
+- S6: bloque 8 ratificado en [Persistencia](docs/specs/data.md): respaldo local, restauración selectiva y recuperación no destructiva; administrador único e identidades exclusivas solo para iglesias nuevas. Siguiente: resto de dominios.
+
+- S6: bloque 7 ratificado en [LAN](docs/specs/lan.md) y [Pantallas](docs/specs/display.md): enlaces por función, reconexión sin órdenes atrasadas, recuperación inequívoca y captura local bajo demanda. Siguiente: persistencia y recuperación.
+
+- S6: bloque 6 ratificado en [Historial](docs/specs/hist.md): registro manual, cantante y tono reales, confirmación por integrante autorizado y consulta interna sin nuevas exportaciones. Siguiente: LAN, escenario y pantallas.
+
+- S6: bloque 5 ratificado en [Proyección](docs/specs/live.md): corrección local con salida pública explícita, orden activo fijo con saltos y escenario con arreglo fijado. Siguiente: historial e interpretaciones.
+
+- S6: bloque 4 registrado en [Repertorios](docs/specs/rep.md) y [Cancionero](docs/specs/song.md): lista por servicio con contenido fijado, versiones de miembro coexistentes, adopción administrativa y permisos de creación/borrado del proyeccionista. Siguiente: proyección y privacidad.
+
+- S6: bloque 3 registrado en [Sincronización](docs/specs/sync.md) y [Cancionero](docs/specs/song.md): variantes coexistentes por miembro, rol proyeccionista, revocación sin pérdida de copias locales y retirada de Turso directo sin convivencia. Sin implementación; siguiente: repertorios y tonalidades.
+
+- S6: bloque 2 registrado en [Cancionero](docs/specs/song.md): edición oficial reservada al administrador, tonos privados por cantante/canción y consulta histórica; papelera sin purga ordinaria queda propuesta. Sin cambios de lógica. Siguiente: sincronización y conflictos.
+
+- S6: bloque 1 ratificado parcialmente en [Identidad](docs/specs/id.md): REQ-ID-006–011; seis objetivos nuevos sin escenario directo. Los cambios de implementación quedan para S7. Siguiente: ratificar cancionero, edición oficial y propuestas.
+
 > Referencia vigente de continuidad. [Estado de integración histórico](docs/STATUS.md).
 
 - Adopción SDD S0–S5: [12 fichas de dominio](docs/specs/README.md), 37 requisitos y 181/183 escenarios vinculados. Dos escenarios de soporte web tienen motivo explícito; REQ-HIST-002 no tiene escenario directo. QA-AUT-029 queda parcial: configuración generada y Chromium no acreditan App Links del SO con APK y HTTPS asociados. Ver [matriz](docs/qa/TRACEABILITY.md) para los demás huecos físicos P0.
