@@ -242,4 +242,14 @@ Característica: Persistencia
     Cuando se relocaliza un medio por SHA-256, se induce un fallo de escritura en SQLite y luego se restaura correctamente
     Entonces el fallo revierte base y recursos externos sin cambios parciales y la restauración válida no añade operaciones a outbox ni sesiones
 
+  @QA-PST-031 @P0 @integración @automatizada
+  Escenario: Recuperación de base dañada conserva original con marca temporal, distingue causas y recupera sin bucle ni reemplazo silencioso
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/backup.rs :: damaged_database_preserves_original_distinguishes_causes_and_recovers_without_silent_reset
+    # Prueba: apps/desktop/src-tauri/src/persistence.rs :: desktop_open_or_diagnose_handles_corrupt_json_and_sqlite_without_losing_data
+    Dadas bases locales con archivo corrupto, truncado, versión incompatible, bloqueo o permisos insuficientes
+    Cuando se diagnostica el arranque y se elige restaurar una copia verificada o iniciar un espacio local separado
+    Entonces no confunde una base dañada con una instalación nueva, distingue la causa, conserva intacto el original en cuarentena e informa los límites de recuperación
+
+
 

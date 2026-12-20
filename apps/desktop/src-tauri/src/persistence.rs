@@ -1,5 +1,9 @@
 //! Music commits in SQLite; the existing JSON path holds production state only.
 use lumenstage_core::{AppSnapshot, Song};
+use proyecta_songbook_store::backup::{
+    classify_storage_failure, list_available_local_backups, try_open_store_or_diagnose,
+    StorageDiagnostic, StorageFailureKind,
+};
 use proyecta_songbook_store::SongbookStore;
 use std::{
     fs,
@@ -8,9 +12,36 @@ use std::{
 };
 use uuid::Uuid;
 
+pub(super) enum PersistenceState {
+    Ready(DesktopPersistence),
+    Damaged(Box<StorageDiagnostic>),
+}
+
+impl PersistenceState {
+    pub(super) fn ready_mut(&mut self) -> Result<&mut DesktopPersistence, String> {
+        match self {
+            Self::Ready(p) => Ok(p),
+            Self::Damaged(diag) => Err(format!(
+                "Almacenamiento en recuperación ({}): {}",
+                diag.title, diag.message
+            )),
+        }
+    }
+
+    pub(super) fn ready(&self) -> Result<&DesktopPersistence, String> {
+        match self {
+            Self::Ready(p) => Ok(p),
+            Self::Damaged(diag) => Err(format!(
+                "Almacenamiento en recuperación ({}): {}",
+                diag.title, diag.message
+            )),
+        }
+    }
+}
+
 pub(super) struct DesktopPersistence {
-    music: SongbookStore,
-    data_file: PathBuf,
+    pub(super) music: SongbookStore,
+    pub(super) data_file: PathBuf,
     last_music: Vec<Song>,
     publication: Option<serde_json::Value>,
 }
@@ -22,6 +53,89 @@ impl DesktopPersistence {
     pub(super) fn clear_publication(&mut self) {
         self.publication = None;
     }
+    pub(super) fn open_or_diagnose(
+        data_file: &Path,
+    ) -> Result<(Self, AppSnapshot), Box<StorageDiagnostic>> {
+        let data_dir = data_file.parent().unwrap_or_else(|| Path::new("."));
+        let db_path = data_file.with_file_name("songbook.sqlite3");
+        let diag_for = |kind: StorageFailureKind, detail: String, path: &Path| {
+            let (title, can_recover) = match kind {
+                StorageFailureKind::IncompatibleVersion => {
+                    ("La biblioteca pertenece a una versión más reciente", true)
+                }
+                StorageFailureKind::Locked => ("El almacenamiento local está bloqueado", false),
+                StorageFailureKind::PermissionDenied => {
+                    ("Permisos insuficientes para abrir la biblioteca", false)
+                }
+                StorageFailureKind::NoSpace => ("Espacio insuficiente en el dispositivo", false),
+                _ => (
+                    "La biblioteca local o archivo de servicio está dañado",
+                    true,
+                ),
+            };
+            Box::new(StorageDiagnostic {
+                damaged: true,
+                fresh_install: false,
+                kind: Some(kind),
+                title: title.into(),
+                message: format!("{detail}. El archivo original se conserva intacto."),
+                limits_notice: "Límites de recuperación: el archivo original nunca se reemplaza automáticamente; al restaurar o iniciar un espacio separado se guardará intacto en cuarentena (`.corrupt-<marca>`). Restaurar una copia solo recupera contenido hasta su fecha y no restaura sesiones ni caché compartida.".into(),
+                original_path: path.to_string_lossy().into_owned(),
+                quarantined_to: None,
+                can_restore_or_start_fresh: can_recover,
+                available_backups: list_available_local_backups(data_dir),
+            })
+        };
+
+        let mut publication = None;
+        let mut snapshot = match fs::read(data_file) {
+            Ok(bytes) => {
+                if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                    publication = value.get("sharedPublication").cloned();
+                }
+                serde_json::from_slice::<AppSnapshot>(&bytes).map_err(|error| {
+                    diag_for(
+                        StorageFailureKind::Corrupt,
+                        format!("Estado de servicio JSON no válido ({error})"),
+                        data_file,
+                    )
+                })?
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => AppSnapshot::default(),
+            Err(error) => {
+                let kind = classify_storage_failure(&error.to_string(), Some(error.kind()));
+                return Err(diag_for(
+                    kind,
+                    format!("No se puede leer el estado de producción ({error})"),
+                    data_file,
+                ));
+            }
+        };
+
+        let mut music = try_open_store_or_diagnose(data_dir, &db_path)?;
+        music.migrate_legacy_json(data_file).map_err(|err| {
+            let kind = classify_storage_failure(&err, None);
+            diag_for(kind, err, &db_path)
+        })?;
+        snapshot.songs = music
+            .load()
+            .map_err(|err| {
+                let kind = classify_storage_failure(&err, None);
+                diag_for(kind, err, &db_path)
+            })?
+            .songs;
+
+        Ok((
+            Self {
+                music,
+                data_file: data_file.to_owned(),
+                last_music: snapshot.songs.clone(),
+                publication,
+            },
+            snapshot,
+        ))
+    }
+    #[cfg(test)]
     pub(super) fn open(data_file: &Path) -> Result<(Self, AppSnapshot), String> {
         let publication = fs::read(data_file)
             .ok()
@@ -242,7 +356,40 @@ mod tests {
         assert_eq!(second.music.load().unwrap().songs[0].title, "First");
         drop(first);
         drop(second);
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn desktop_open_or_diagnose_handles_corrupt_json_and_sqlite_without_losing_data() {
+        let root = std::env::temp_dir().join(format!("proyecta-desk-diag-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let data_file = root.join("library.json");
+        let db_file = root.join("songbook.sqlite3");
+
+        // Fresh install succeeds cleanly.
+        let (disk, _) = DesktopPersistence::open_or_diagnose(&data_file).expect("fresh open ok");
+        drop(disk);
+
+        // Corrupt library.json must be diagnosed without overwriting original bytes.
+        fs::write(&data_file, b"{corrupt json").unwrap();
+        let err = DesktopPersistence::open_or_diagnose(&data_file)
+            .err()
+            .unwrap();
+        assert_eq!(err.kind, Some(StorageFailureKind::Corrupt));
+        assert!(err.original_path.ends_with("library.json"));
+        assert_eq!(fs::read(&data_file).unwrap(), b"{corrupt json");
+
+        // Corrupt songbook.sqlite3 after fixing library.json must also diagnose cleanly.
+        fs::remove_file(&data_file).unwrap();
+        fs::write(&db_file, b"BAD-SQLITE").unwrap();
+        let db_err = DesktopPersistence::open_or_diagnose(&data_file)
+            .err()
+            .unwrap();
+        assert_eq!(db_err.kind, Some(StorageFailureKind::Corrupt));
+        assert!(db_err.original_path.ends_with("songbook.sqlite3"));
+        assert_eq!(fs::read(&db_file).unwrap(), b"BAD-SQLITE");
+
+        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -288,6 +435,6 @@ mod publication_persistence_tests {
         drop(reopened);
         drop(other);
         drop(disk);
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
 }

@@ -1,6 +1,7 @@
 #[cfg(not(mobile))]
 use tauri_plugin_barcode_scanner as _;
 
+mod backup;
 mod lan;
 
 use lan::{
@@ -13,14 +14,66 @@ use lumenstage_core::{
     rehearsal::{EditableSong, ImportSummary, RehearsalLibrary, Setlist, MAX_IMPORT_BYTES},
     EntityId, Song,
 };
-use proyecta_songbook_store::{cloud::LegacyRecoveryEntry, SongbookStore};
+use proyecta_songbook_store::{
+    backup::{try_open_store_or_diagnose, StorageDiagnostic},
+    cloud::LegacyRecoveryEntry,
+    SongbookStore,
+};
 
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
-struct MobileStore(Mutex<SongbookStore>, AtomicBool);
+pub(crate) enum MobileStorageState {
+    Ready(SongbookStore),
+    Damaged(Box<StorageDiagnostic>),
+}
+
+struct MobileStore {
+    state: Mutex<MobileStorageState>,
+    syncing: AtomicBool,
+    data_dir: PathBuf,
+    backup_cancel: Arc<AtomicBool>,
+}
+
+impl MobileStore {
+    fn with_ready<R>(
+        &self,
+        f: impl FnOnce(&SongbookStore) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let guard = self
+            .state
+            .lock()
+            .map_err(|_| "No se pudo abrir la biblioteca")?;
+        match &*guard {
+            MobileStorageState::Ready(db) => f(db),
+            MobileStorageState::Damaged(diag) => Err(format!(
+                "Almacenamiento en recuperación ({}): {}",
+                diag.title, diag.message
+            )),
+        }
+    }
+
+    fn with_ready_mut<R>(
+        &self,
+        f: impl FnOnce(&mut SongbookStore) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| "No se pudo abrir la biblioteca")?;
+        match &mut *guard {
+            MobileStorageState::Ready(db) => f(db),
+            MobileStorageState::Damaged(diag) => Err(format!(
+                "Almacenamiento en recuperación ({}): {}",
+                diag.title, diag.message
+            )),
+        }
+    }
+}
+
 struct SharedStore(Mutex<proyecta_songbook_store::collaboration::Collaboration>);
 struct SyncGuard<'a>(&'a AtomicBool);
 impl Drop for SyncGuard<'_> {
@@ -30,10 +83,10 @@ impl Drop for SyncGuard<'_> {
 }
 fn start_sync(store: &MobileStore) -> Result<SyncGuard<'_>, String> {
     store
-        .1
+        .syncing
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .map_err(|_| "Ya hay una sincronización en curso")?;
-    Ok(SyncGuard(&store.1))
+    Ok(SyncGuard(&store.syncing))
 }
 
 #[derive(Serialize)]
@@ -44,11 +97,7 @@ struct ImportedLibrary {
 }
 
 fn merged_library(store: &MobileStore, shared: &SharedStore) -> Result<RehearsalLibrary, String> {
-    let mut library = store
-        .0
-        .lock()
-        .map_err(|_| "No se pudo abrir la biblioteca")?
-        .load()?;
+    let mut library = store.with_ready(|db| db.load())?;
     let official = shared
         .0
         .lock()
@@ -97,11 +146,7 @@ fn save_mobile_song(
     }
 
     {
-        let mut db = store
-            .0
-            .lock()
-            .map_err(|_| "No se pudo abrir la biblioteca")?;
-        db.update(|library| library.save_editable_song(draft))?;
+        store.with_ready_mut(|db| db.update(|library| library.save_editable_song(draft)))?;
     }
     merged_library(&store, &shared)
 }
@@ -113,11 +158,7 @@ fn delete_mobile_song(
     id: EntityId,
 ) -> Result<RehearsalLibrary, String> {
     {
-        store
-            .0
-            .lock()
-            .map_err(|_| "No se pudo abrir la biblioteca")?
-            .update(|library| library.delete_song(id))?;
+        store.with_ready_mut(|db| db.update(|library| library.delete_song(id)))?;
     }
     merged_library(&store, &shared)
 }
@@ -131,10 +172,7 @@ fn import_mobile_songs(
 ) -> Result<ImportedLibrary, String> {
     let summary = {
         store
-            .0
-            .lock()
-            .map_err(|_| "No se pudo abrir la biblioteca")?
-            .update(|library| library.import(&content, &filename))?
+            .with_ready_mut(|db| db.update(|library| library.import(&content, &filename)))?
             .1
     };
     let library = merged_library(&store, &shared)?;
@@ -163,21 +201,19 @@ fn save_mobile_setlist(
         .map_err(|_| "Almacén bloqueado")?
         .official_songs()?;
     {
-        let mut db = store
-            .0
-            .lock()
-            .map_err(|_| "No se pudo abrir la biblioteca")?;
-        db.update(|library| {
-            let mut check = RehearsalLibrary {
-                songs: lumenstage_core::merge_official_songs(
-                    library.songs.clone(),
-                    official.clone(),
-                ),
-                setlists: library.setlists.clone(),
-            };
-            check.save_setlist(setlist)?;
-            library.setlists = check.setlists;
-            Ok(())
+        store.with_ready_mut(|db| {
+            db.update(|library| {
+                let mut check = RehearsalLibrary {
+                    songs: lumenstage_core::merge_official_songs(
+                        library.songs.clone(),
+                        official.clone(),
+                    ),
+                    setlists: library.setlists.clone(),
+                };
+                check.save_setlist(setlist)?;
+                library.setlists = check.setlists;
+                Ok(())
+            })
         })?;
     }
     merged_library(&store, &shared)
@@ -190,14 +226,12 @@ fn delete_mobile_setlist(
     id: EntityId,
 ) -> Result<RehearsalLibrary, String> {
     {
-        store
-            .0
-            .lock()
-            .map_err(|_| "No se pudo abrir la biblioteca")?
-            .update(|library| {
+        store.with_ready_mut(|db| {
+            db.update(|library| {
                 library.setlists.retain(|setlist| setlist.id != id);
                 Ok(())
-            })?;
+            })
+        })?;
     }
     merged_library(&store, &shared)
 }
@@ -214,11 +248,7 @@ fn mobile_rehearsal_view(
 
 #[tauri::command]
 fn get_legacy_recovery(store: State<'_, MobileStore>) -> Result<Vec<LegacyRecoveryEntry>, String> {
-    store
-        .0
-        .lock()
-        .map_err(|_| "Biblioteca bloqueada")?
-        .legacy_recovery()
+    store.with_ready(|db| db.legacy_recovery())
 }
 
 async fn fetch_songbook(url: reqwest::Url) -> Result<String, String> {
@@ -500,19 +530,19 @@ async fn shared_action(
     };
     if let proyecta_songbook_store::collaboration::Command::SyncLocalSongbook { scope } = &request {
         let _guard = start_sync(&store)?;
-        let songs = store
-            .0
-            .lock()
-            .map_err(|_| "Biblioteca bloqueada")?
-            .load()?
-            .songs;
+        let songs = store.with_ready(|db| db.load())?.songs;
         return shared
             .0
             .lock()
             .map_err(|_| "Almacén bloqueado")?
             .sync_local_songbook(&songs, scope.as_deref());
     }
-    proyecta_songbook_store::collaboration::dispatch(&shared.0, request).await
+    let result = proyecta_songbook_store::collaboration::dispatch(&shared.0, request).await?;
+    let _ = proyecta_songbook_store::backup::relink_detached_variants_in_store(
+        &store.data_dir,
+        &store.data_dir.join("songbook.sqlite3"),
+    );
+    Ok(result)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -526,9 +556,21 @@ pub fn run() {
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
-            let mut store = SongbookStore::open(&directory.join("songbook.sqlite3")).map_err(std::io::Error::other)?;
-            store.retire_direct_transport().map_err(std::io::Error::other)?;
-            app.manage(MobileStore(Mutex::new(store),AtomicBool::new(false)));
+            let db_path = directory.join("songbook.sqlite3");
+            let storage_state = match try_open_store_or_diagnose(&directory, &db_path) {
+                Ok(mut store) => {
+                    store.retire_direct_transport().map_err(std::io::Error::other)?;
+                    backup::maybe_run_mobile_startup_auto_backup(&directory, &db_path);
+                    MobileStorageState::Ready(store)
+                }
+                Err(diag) => MobileStorageState::Damaged(diag),
+            };
+            app.manage(MobileStore {
+                state: Mutex::new(storage_state),
+                syncing: AtomicBool::new(false),
+                data_dir: directory.clone(),
+                backup_cancel: Arc::new(AtomicBool::new(false)),
+            });
             app.manage(SharedStore(Mutex::new(proyecta_songbook_store::collaboration::Collaboration::new(directory))));
             app.manage(LanSessionStore::default());
             let window = app.config().app.windows.iter().find(|window| window.label == "main")
@@ -540,7 +582,13 @@ pub fn run() {
             import_mobile_songs, export_mobile_library, save_mobile_setlist, delete_mobile_setlist,
             mobile_rehearsal_view, download_mobile_songbook, inspect_lan_link, connect_lan_session,
             get_lan_session, disconnect_lan_session, download_from_lan_session, get_lan_remote_state,
-            send_lan_control, reconnect_lan_director, get_lan_viewer_state, get_legacy_recovery])
+            send_lan_control, reconnect_lan_director, get_lan_viewer_state, get_legacy_recovery,
+            backup::backup_storage_status, backup::backup_retry_open, backup::backup_recover_fresh,
+            backup::backup_recover_from_bytes, backup::backup_recover_from_local,
+            backup::backup_list_local, backup::backup_read_local_bytes, backup::backup_create_bytes,
+            backup::backup_cancel, backup::backup_inspect_bytes, backup::backup_preview_bytes,
+            backup::backup_restore_bytes, backup::backup_list_detached,
+            backup::backup_promote_detached, backup::backup_relink_detached])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar Proyecta Ensayo; conserva los datos de la aplicación para recuperarlos");
 }

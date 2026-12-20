@@ -692,6 +692,65 @@ fn create_backup_at_ms(
     })
 }
 
+pub fn create_backup_bytes(
+    data_dir: &Path,
+    db_path: &Path,
+    options: &BackupCreateOptions,
+    extras: &BackupExtraInputs,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(BackupProgress),
+) -> Result<(Vec<u8>, BackupManifest), String> {
+    check_cancelled(cancel)?;
+    on_progress(BackupProgress {
+        stage: "collecting".into(),
+        current: 1,
+        total: 3,
+        detail: "Recopilando biblioteca local".into(),
+    });
+    let payload = read_allowlisted_payload_from_store(data_dir, db_path, options, extras)?;
+    let media = collect_media_inputs(&extras.media_sources, options, cancel, on_progress)?;
+    check_cancelled(cancel)?;
+    on_progress(BackupProgress {
+        stage: if options.password.is_some() {
+            "encrypting".into()
+        } else {
+            "packing".into()
+        },
+        current: 2,
+        total: 3,
+        detail: "Empaquetando copia portátil".into(),
+    });
+    let now_ms = now_unix_ms();
+    let (_, created_at_iso) = format_utc_date_and_iso(now_ms);
+    let mut warnings = Vec::new();
+    if options.platform != BackupPlatform::DesktopWindows && options.include_service {
+        warnings.push("El servicio de proyección solo aplica a Desktop".into());
+    }
+    let archive_bytes = pack_backup_archive(
+        BackupMetadataArgs {
+            backup_id: Uuid::new_v4(),
+            app_version: options.app_version.clone(),
+            created_at_ms: now_ms,
+            created_at_iso,
+            source_platform: options.platform,
+            kind: options.kind,
+            platform_warnings: warnings,
+        },
+        &payload,
+        &media,
+        options.password.as_deref(),
+        Some(fresh_entropy()),
+    )?;
+    let manifest = lumenstage_core::backup::inspect_backup_archive(&archive_bytes)?;
+    on_progress(BackupProgress {
+        stage: "done".into(),
+        current: 3,
+        total: 3,
+        detail: "Copia portátil lista".into(),
+    });
+    Ok((archive_bytes, manifest))
+}
+
 pub fn create_backup_to_file(
     data_dir: &Path,
     db_path: &Path,
@@ -1371,6 +1430,328 @@ pub fn promote_detached_variant_in_store(
     Ok(new_song)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StorageFailureKind {
+    Corrupt,
+    PermissionDenied,
+    NoSpace,
+    Locked,
+    IncompatibleVersion,
+    IoError,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalBackupSummary {
+    pub path: String,
+    pub file_name: String,
+    pub manifest: BackupManifest,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageDiagnostic {
+    pub damaged: bool,
+    pub fresh_install: bool,
+    pub kind: Option<StorageFailureKind>,
+    pub title: String,
+    pub message: String,
+    pub limits_notice: String,
+    pub original_path: String,
+    pub quarantined_to: Option<String>,
+    pub can_restore_or_start_fresh: bool,
+    pub available_backups: Vec<LocalBackupSummary>,
+}
+
+pub fn list_available_local_backups(data_dir: &Path) -> Vec<LocalBackupSummary> {
+    let mut found = Vec::new();
+    for sub in ["auto", "pre-migration", ""] {
+        let dir = if sub.is_empty() {
+            data_dir.join("backups")
+        } else {
+            data_dir.join("backups").join(sub)
+        };
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let p = entry.path();
+            if p.is_file() && p.extension().is_some_and(|e| e == "proyectabackup") {
+                if let Ok(bytes) = fs::read(&p) {
+                    if let Ok(manifest) = lumenstage_core::backup::inspect_backup_archive(&bytes) {
+                        found.push(LocalBackupSummary {
+                            path: p.to_string_lossy().into_owned(),
+                            file_name: entry.file_name().to_string_lossy().into_owned(),
+                            manifest,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    found.sort_by_key(|a| std::cmp::Reverse(a.manifest.created_at_ms));
+    found
+}
+
+pub fn classify_storage_failure(
+    message: &str,
+    io_kind: Option<std::io::ErrorKind>,
+) -> StorageFailureKind {
+    if let Some(kind) = io_kind {
+        if kind == std::io::ErrorKind::PermissionDenied {
+            return StorageFailureKind::PermissionDenied;
+        }
+        if kind == std::io::ErrorKind::StorageFull {
+            return StorageFailureKind::NoSpace;
+        }
+    }
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("versión más reciente") || lower.contains("version incompatible") {
+        StorageFailureKind::IncompatibleVersion
+    } else if lower.contains("locked")
+        || lower.contains("busy")
+        || lower.contains("bloquead")
+        || lower.contains("en uso")
+    {
+        StorageFailureKind::Locked
+    } else if lower.contains("readonly")
+        || lower.contains("permission denied")
+        || lower.contains("acceso denegado")
+        || lower.contains("permiso")
+        || lower.contains("solo lectura")
+    {
+        StorageFailureKind::PermissionDenied
+    } else if lower.contains("disk full")
+        || lower.contains("database or disk is full")
+        || lower.contains("no space")
+        || lower.contains("espacio insuficiente")
+    {
+        StorageFailureKind::NoSpace
+    } else if lower.contains("not a database")
+        || lower.contains("malformed")
+        || lower.contains("corrupt")
+        || lower.contains("dañad")
+        || lower.contains("truncad")
+        || lower.contains("no se puede leer")
+        || lower.contains("json")
+    {
+        StorageFailureKind::Corrupt
+    } else {
+        StorageFailureKind::IoError
+    }
+}
+
+fn validate_existing_sqlite_header_and_quick_check(
+    db_path: &Path,
+) -> Result<bool, (StorageFailureKind, String)> {
+    let meta = match fs::metadata(db_path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => {
+            return Err((
+                classify_storage_failure(&e.to_string(), Some(e.kind())),
+                e.to_string(),
+            ))
+        }
+    };
+    if !meta.is_file() {
+        return Err((
+            StorageFailureKind::IoError,
+            "La ruta de la biblioteca existe pero no es un archivo válido".into(),
+        ));
+    }
+    if meta.permissions().readonly() {
+        return Err((
+            StorageFailureKind::PermissionDenied,
+            "El archivo de biblioteca tiene permiso de solo lectura; revisa los permisos de la carpeta".into(),
+        ));
+    }
+    if meta.len() < 16 {
+        return Err((
+            StorageFailureKind::Corrupt,
+            "La base local existe pero está vacía o truncada (posible cierre inesperado)".into(),
+        ));
+    }
+    let header = fs::read(db_path).map_err(|e| {
+        (
+            classify_storage_failure(&e.to_string(), Some(e.kind())),
+            e.to_string(),
+        )
+    })?;
+    if !header.starts_with(b"SQLite format 3\0") {
+        return Err((
+            StorageFailureKind::Corrupt,
+            "El archivo local no tiene cabecera SQLite válida; no se reemplazará automáticamente"
+                .into(),
+        ));
+    }
+    let conn = Connection::open(db_path).map_err(|e| {
+        let msg = e.to_string();
+        (classify_storage_failure(&msg, None), msg)
+    })?;
+    let _ = conn.busy_timeout(Duration::from_millis(50));
+    let check: String = conn
+        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
+        .map_err(|e| {
+            let msg = e.to_string();
+            (classify_storage_failure(&msg, None), msg)
+        })?;
+    if check != "ok" {
+        return Err((
+            StorageFailureKind::Corrupt,
+            format!("Comprobación de integridad SQLite fallida: {check}"),
+        ));
+    }
+    Ok(true)
+}
+
+fn build_diagnostic(
+    data_dir: &Path,
+    db_path: &Path,
+    kind: StorageFailureKind,
+    detail: &str,
+) -> StorageDiagnostic {
+    let (title, message, can_recover) = match kind {
+        StorageFailureKind::Corrupt => (
+            "La base de datos local está dañada",
+            format!("No se pudo abrir tu biblioteca local sin riesgo ({detail}). El archivo original se conserva intacto."),
+            true,
+        ),
+        StorageFailureKind::IncompatibleVersion => (
+            "La base pertenece a una versión más reciente",
+            format!("{detail}. El archivo original se conserva intacto."),
+            true,
+        ),
+        StorageFailureKind::Locked => (
+            "La base de datos está bloqueada por otro proceso",
+            "Otro proceso o ventana de Proyecta mantiene abierto el archivo. Cierra la otra instancia y reintenta sin reemplazar datos.".into(),
+            false,
+        ),
+        StorageFailureKind::PermissionDenied => (
+            "Permisos insuficientes para abrir la biblioteca",
+            format!("El sistema impidió leer o escribir en la biblioteca ({detail}). Comprueba los permisos de carpeta y reintenta."),
+            false,
+        ),
+        StorageFailureKind::NoSpace => (
+            "Sin espacio suficiente en el dispositivo",
+            "Libera espacio en disco y reintenta abrir Proyecta. No se ha borrado ni reemplazado ningún dato.".into(),
+            false,
+        ),
+        StorageFailureKind::IoError => (
+            "Error de lectura al abrir el almacenamiento local",
+            format!("No se pudo acceder al archivo de biblioteca ({detail}). El original se conserva intacto."),
+            true,
+        ),
+    };
+    StorageDiagnostic {
+        damaged: true,
+        fresh_install: false,
+        kind: Some(kind),
+        title: title.into(),
+        message,
+        limits_notice: "Límites de recuperación: el archivo original nunca se reemplaza automáticamente; al restaurar o iniciar un espacio separado se guardará intacto como `.corrupt-<marca>`. Restaurar una copia solo recupera contenido hasta la fecha de esa copia y no recupera sesiones ni caché compartida.".into(),
+        original_path: db_path.to_string_lossy().into_owned(),
+        quarantined_to: None,
+        can_restore_or_start_fresh: can_recover,
+        available_backups: list_available_local_backups(data_dir),
+    }
+}
+
+pub fn try_open_store_or_diagnose(
+    data_dir: &Path,
+    db_path: &Path,
+) -> Result<SongbookStore, Box<StorageDiagnostic>> {
+    if let Err((kind, detail)) = validate_existing_sqlite_header_and_quick_check(db_path) {
+        return Err(Box::new(build_diagnostic(data_dir, db_path, kind, &detail)));
+    }
+    match SongbookStore::open(db_path) {
+        Ok(store) => Ok(store),
+        Err(err) => {
+            let kind = classify_storage_failure(&err, None);
+            Err(Box::new(build_diagnostic(data_dir, db_path, kind, &err)))
+        }
+    }
+}
+
+pub fn quarantine_corrupt_files(
+    data_dir: &Path,
+    db_path: &Path,
+    extra_paths: &[&Path],
+    now_ms: u64,
+) -> Result<PathBuf, String> {
+    let quarantine_dir = data_dir.join("quarantine");
+    fs::create_dir_all(&quarantine_dir)
+        .map_err(|e| format!("No se pudo crear carpeta de cuarentena: {e}"))?;
+    let mut moved_primary = None;
+    let stamp = format!("corrupt-{now_ms}");
+
+    let mut targets: Vec<PathBuf> = vec![
+        db_path.to_path_buf(),
+        PathBuf::from(format!("{}-wal", db_path.display())),
+        PathBuf::from(format!("{}-shm", db_path.display())),
+    ];
+    for extra in extra_paths {
+        targets.push(extra.to_path_buf());
+    }
+
+    for src in targets {
+        if !src.exists() {
+            continue;
+        }
+        let name = src
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("archivo");
+        let dst = quarantine_dir.join(format!("{name}.{stamp}"));
+        fs::rename(&src, &dst).map_err(|e| {
+            format!(
+                "No se pudo mover {} a cuarentena preservando original: {e}",
+                src.display()
+            )
+        })?;
+        if src == db_path {
+            moved_primary = Some(dst);
+        }
+    }
+    moved_primary.ok_or_else(|| "No existía archivo de base local para poner en cuarentena".into())
+}
+
+pub fn recover_quarantine_and_start_fresh(
+    data_dir: &Path,
+    db_path: &Path,
+    extra_paths: &[&Path],
+    now_ms: u64,
+) -> Result<(SongbookStore, PathBuf), String> {
+    let quarantined = quarantine_corrupt_files(data_dir, db_path, extra_paths, now_ms)?;
+    let store = SongbookStore::open(db_path)?;
+    Ok((store, quarantined))
+}
+
+pub fn recover_quarantine_and_restore_backup(
+    paths: NativeRestorePaths<'_>,
+    extra_paths: &[&Path],
+    archive_bytes: &[u8],
+    password: Option<&str>,
+    target_platform: BackupPlatform,
+    request: &RestoreApplyRequest,
+    now_ms: u64,
+) -> Result<(NativeRestoreOutcome, PathBuf), String> {
+    // Verify backup validity and password BEFORE quarantining damaged files so failed attempts leave everything untouched.
+    let _loaded = unpack_backup_archive(archive_bytes, password)?;
+    let quarantined = quarantine_corrupt_files(paths.data_dir, paths.db_path, extra_paths, now_ms)?;
+    let outcome = apply_backup_archive_to_store(
+        paths,
+        archive_bytes,
+        password,
+        target_platform,
+        request,
+        &BTreeMap::new(),
+        &NativeCurrentState::default(),
+    )?;
+    Ok((outcome, quarantined))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2005,5 +2386,127 @@ mod tests {
 
         let _ = fs::remove_dir_all(root_src);
         let _ = fs::remove_dir_all(root_dst);
+    }
+
+    #[test]
+    fn damaged_database_preserves_original_distinguishes_causes_and_recovers_without_silent_reset()
+    {
+        let root = std::env::temp_dir().join(format!("proyecta-s75e-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("songbook.sqlite3");
+        let assets_dir = root.join("media");
+
+        // 1. Fresh install vs existing 0-byte truncated file must NEVER be confused.
+        let fresh = try_open_store_or_diagnose(&root, &db_path).expect("fresh open succeeds");
+        drop(fresh);
+
+        // Seed library + create a verified backup before simulating corruption.
+        {
+            let mut store = SongbookStore::open(&db_path).unwrap();
+            store
+                .update(|lib| lib.import("{title: Antes del daño}\n[C]Fiel", "antes.cho"))
+                .unwrap();
+        }
+        let verified_backup = maybe_create_auto_daily_backup(
+            &root,
+            &db_path,
+            BackupPlatform::DesktopWindows,
+            "0.2.0",
+            &BackupExtraInputs::default(),
+            1_766_300_200_000,
+        )
+        .unwrap()
+        .expect("auto backup created");
+        let backup_bytes = fs::read(&verified_backup.path).unwrap();
+
+        // 2. Test Locked distinction using another connection holding EXCLUSIVE lock.
+        {
+            let holder = Connection::open(&db_path).unwrap();
+            holder.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+            let diag = try_open_store_or_diagnose(&root, &db_path).err().unwrap();
+            assert_eq!(diag.kind, Some(StorageFailureKind::Locked));
+            assert!(!diag.can_restore_or_start_fresh);
+            holder.execute_batch("ROLLBACK;").unwrap();
+        }
+
+        // 3. Test PermissionDenied (read-only DB file).
+        {
+            let orig_perms = fs::metadata(&db_path).unwrap().permissions();
+            let mut perms = orig_perms.clone();
+            perms.set_readonly(true);
+            fs::set_permissions(&db_path, perms).unwrap();
+            let diag = try_open_store_or_diagnose(&root, &db_path).err().unwrap();
+            assert_eq!(diag.kind, Some(StorageFailureKind::PermissionDenied));
+            assert!(!diag.can_restore_or_start_fresh);
+            fs::set_permissions(&db_path, orig_perms).unwrap();
+        }
+
+        // 4. Test IncompatibleVersion (user_version = 99).
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch("PRAGMA user_version = 99;").unwrap();
+        }
+        let ver_diag = try_open_store_or_diagnose(&root, &db_path).err().unwrap();
+        assert_eq!(ver_diag.kind, Some(StorageFailureKind::IncompatibleVersion));
+
+        // 5. Test Truncated 0-byte file vs Corrupt garbage bytes -> must NOT reset silently!
+        fs::write(&db_path, b"").unwrap();
+        let empty_diag = try_open_store_or_diagnose(&root, &db_path).err().unwrap();
+        assert_eq!(empty_diag.kind, Some(StorageFailureKind::Corrupt));
+        assert!(!empty_diag.fresh_install);
+
+        let corrupt_payload = b"CORRUPTED-NON-SQLITE-HEADER-PAYLOAD";
+        fs::write(&db_path, corrupt_payload).unwrap();
+        let corrupt_diag = try_open_store_or_diagnose(&root, &db_path).err().unwrap();
+        assert_eq!(corrupt_diag.kind, Some(StorageFailureKind::Corrupt));
+        assert!(corrupt_diag.can_restore_or_start_fresh);
+        assert_eq!(corrupt_diag.available_backups.len(), 1);
+        assert_eq!(fs::read(&db_path).unwrap(), corrupt_payload);
+
+        // 6. Failed restore with wrong password or bad bytes must NOT quarantine or replace DB.
+        let paths = NativeRestorePaths {
+            data_dir: &root,
+            db_path: &db_path,
+            assets_dir: &assets_dir,
+        };
+        assert!(recover_quarantine_and_restore_backup(
+            paths.clone(),
+            &[],
+            b"BAD-ARCHIVE",
+            None,
+            BackupPlatform::DesktopWindows,
+            &RestoreApplyRequest::default(),
+            1_766_300_300_000,
+        )
+        .is_err());
+        assert_eq!(fs::read(&db_path).unwrap(), corrupt_payload);
+
+        // 7. Verified backup recovery quarantines original intact with .corrupt- timestamp and restores song!
+        let (restored, quarantine_path) = recover_quarantine_and_restore_backup(
+            paths,
+            &[],
+            &backup_bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &RestoreApplyRequest::default(),
+            1_766_300_400_000,
+        )
+        .unwrap();
+        assert_eq!(restored.outcome.songs_added, 1);
+        assert_eq!(fs::read(&quarantine_path).unwrap(), corrupt_payload);
+        let reopened =
+            try_open_store_or_diagnose(&root, &db_path).expect("recovered opens cleanly");
+        assert_eq!(reopened.load().unwrap().songs[0].title, "Antes del daño");
+        drop(reopened);
+
+        // 8. Start fresh space from damaged DB preserves original .corrupt- too.
+        fs::write(&db_path, b"SECOND-CORRUPT").unwrap();
+        let (fresh_store, second_quarantine) =
+            recover_quarantine_and_start_fresh(&root, &db_path, &[], 1_766_300_500_000).unwrap();
+        assert_eq!(fs::read(&second_quarantine).unwrap(), b"SECOND-CORRUPT");
+        assert!(fresh_store.load().unwrap().songs.is_empty());
+        drop(fresh_store);
+
+        let _ = fs::remove_dir_all(root);
     }
 }

@@ -13,7 +13,7 @@ Estado: bloque 8 de S6 ratificado; respaldo y restauración nuevos pendientes.
 | REQ-DATA-003 | observado | Importación y exportación conservan música y recursos compatibles; un origen ambiguo, inválido o repetido no causa duplicados ni cambios parciales. | QA-IMP-001, QA-IMP-002, QA-IMP-004, QA-IMP-006, QA-IMP-007, QA-IMP-008, QA-IMP-009 |
 | REQ-DATA-004 | confirmado | Además de exportar canciones, se puede respaldar el espacio local: canciones propias, repertorios, variantes propias y recursos asociados recuperables. El respaldo excluye credenciales, sesiones, caché de iglesia e historial compartido. | QA-PST-024, QA-PST-026, QA-PST-027 |
 | REQ-DATA-005 | confirmado | Restaurar incorpora lo nuevo, omite lo idéntico y pide decisión ante contenidos en conflicto; un archivo inválido no aplica cambios parciales. Restaurar no envía datos a la iglesia. | QA-PST-025, QA-PST-028, QA-PST-029, QA-PST-030 |
-| REQ-DATA-006 | confirmado | Si la base local no se puede abrir, se conserva el original. Se ofrece restaurar una copia verificada o iniciar un espacio local separado, indicando los límites de recuperación y sin reemplazar el original en silencio. | — |
+| REQ-DATA-006 | confirmado | Si la base local no se puede abrir, se conserva el original. Se ofrece restaurar una copia verificada o iniciar un espacio local separado, indicando los límites de recuperación y sin reemplazar el original en silencio. | QA-PST-031 |
 | REQ-DATA-007 | confirmado | El modelo de administrador único y de integrantes exclusivos por iglesia se aplica a iglesias nuevas. Las iglesias ya existentes conservan su modelo de identidad y administración; no se reasignan identidades ni administradores automáticamente. | — |
 
 ## Evidencia y límites

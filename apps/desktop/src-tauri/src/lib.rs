@@ -1,9 +1,10 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{atomic::AtomicBool, Arc, Mutex},
 };
 
+mod backup;
 mod bible_store;
 mod capture;
 #[cfg(windows)]
@@ -30,7 +31,8 @@ use uuid::Uuid;
 
 struct AppStore {
     snapshot: Mutex<AppSnapshot>,
-    persistence: Mutex<persistence::DesktopPersistence>,
+    persistence: Mutex<persistence::PersistenceState>,
+    data_dir: PathBuf,
     assets_dir: PathBuf,
     bible_path: PathBuf,
     reading: Mutex<Option<BibleReading>>,
@@ -38,6 +40,16 @@ struct AppStore {
     lan_server: Mutex<Option<lan::LanServer>>,
     collaboration: Mutex<proyecta_songbook_store::collaboration::Collaboration>,
     last_shared_songs: Mutex<Vec<lumenstage_core::Song>>,
+    backup_cancel: Arc<AtomicBool>,
+}
+
+pub(crate) fn mark_missing_media(snapshot: &mut AppSnapshot) {
+    for entry in &mut snapshot.service {
+        entry.media_missing = entry
+            .media_path
+            .as_ref()
+            .is_some_and(|path| !Path::new(path).is_file());
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -311,6 +323,7 @@ fn persist_snapshot(store: &AppStore) -> Result<AppSnapshot, String> {
         .persistence
         .lock()
         .map_err(|_| "El almacén musical quedó bloqueado".to_owned())?
+        .ready_mut()?
         .save(&snapshot)?;
     Ok(snapshot.clone())
 }
@@ -659,6 +672,7 @@ fn create_service(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnaps
         .persistence
         .lock()
         .map_err(|_| "Almacén bloqueado")?
+        .ready_mut()?
         .clear_publication();
     {
         let mut snapshot = store
@@ -1527,6 +1541,7 @@ fn open_service_dialog(
         .persistence
         .lock()
         .map_err(|_| "Almacén bloqueado")?
+        .ready_mut()?
         .clear_publication();
     for entry in &mut file.service {
         entry.media_missing = entry
@@ -1687,6 +1702,10 @@ async fn shared_action(
             }
         };
         if changed {
+            let _ = proyecta_songbook_store::backup::relink_detached_variants_in_store(
+                &store.data_dir,
+                &store.data_dir.join("songbook.sqlite3"),
+            );
             let _ = notify_snapshot(&app);
         }
     }
@@ -1695,7 +1714,9 @@ async fn shared_action(
             .persistence
             .lock()
             .map_err(|_| "Almacén bloqueado")?
-            .pinned_publication()
+            .ready()
+            .ok()
+            .and_then(|p| p.pinned_publication())
         {
             let shared = store
                 .collaboration
@@ -1775,6 +1796,7 @@ fn open_shared_publication(
             .persistence
             .lock()
             .map_err(|_| "Almacén bloqueado")?
+            .ready_mut()?
             .save_publication(&snapshot, publication)
         {
             *snapshot = previous;
@@ -1810,21 +1832,29 @@ pub fn run() {
             app.asset_protocol_scope()
                 .allow_directory(&assets_dir, true)?;
             let data_file = data_dir.join("library.json");
-            let (persistence, mut snapshot) =
-                persistence::DesktopPersistence::open(&data_file).map_err(std::io::Error::other)?;
-            for entry in &mut snapshot.service {
-                entry.media_missing = entry
-                    .media_path
-                    .as_ref()
-                    .is_some_and(|path| !Path::new(path).is_file());
-            }
-            app.manage(
-                displays::Displays::open(data_dir.join("displays.json"))
-                    .map_err(std::io::Error::other)?,
-            );
+            let displays_state = displays::Displays::open(data_dir.join("displays.json"))
+                .map_err(std::io::Error::other)?;
+            let (persistence_state, mut snapshot) =
+                match persistence::DesktopPersistence::open_or_diagnose(&data_file) {
+                    Ok((persistence, snapshot)) => {
+                        backup::maybe_run_startup_auto_backup(
+                            &data_dir,
+                            &snapshot,
+                            &displays_state,
+                        );
+                        (persistence::PersistenceState::Ready(persistence), snapshot)
+                    }
+                    Err(diag) => (
+                        persistence::PersistenceState::Damaged(diag),
+                        AppSnapshot::default(),
+                    ),
+                };
+            mark_missing_media(&mut snapshot);
+            app.manage(displays_state);
             app.manage(AppStore {
                 snapshot: Mutex::new(snapshot),
-                persistence: Mutex::new(persistence),
+                persistence: Mutex::new(persistence_state),
+                data_dir: data_dir.clone(),
                 assets_dir,
                 bible_path: data_dir.join("bible.sqlite3"),
                 reading: Mutex::new(None),
@@ -1834,6 +1864,7 @@ pub fn run() {
                     proyecta_songbook_store::collaboration::Collaboration::new(data_dir.clone()),
                 ),
                 last_shared_songs: Mutex::new(Vec::new()),
+                backup_cancel: Arc::new(AtomicBool::new(false)),
             });
             displays::watch(app.handle().clone());
             Ok(())
@@ -1909,7 +1940,22 @@ pub fn run() {
                 start_lan,
                 stop_lan,
                 set_director_stopped,
-                get_lan_status
+                get_lan_status,
+                backup::backup_storage_status,
+                backup::backup_retry_open,
+                backup::backup_recover_fresh,
+                backup::backup_recover_from_file,
+                backup::backup_list_local,
+                backup::backup_pick_save_path,
+                backup::backup_pick_open_path,
+                backup::backup_create,
+                backup::backup_cancel,
+                backup::backup_inspect,
+                backup::backup_preview,
+                backup::backup_restore,
+                backup::backup_list_detached,
+                backup::backup_promote_detached,
+                backup::backup_relink_detached
             ];
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 let label = invoke.message.webview_ref().label();

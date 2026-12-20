@@ -348,6 +348,39 @@ impl Displays {
         *current = next;
         Ok(())
     }
+
+    pub(super) fn export_profiles(&self) -> BTreeMap<String, serde_json::Value> {
+        self.preferences
+            .lock()
+            .map(|p| {
+                p.profiles
+                    .iter()
+                    .filter_map(|(k, v)| serde_json::to_value(v).ok().map(|val| (k.clone(), val)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub(super) fn import_profiles(
+        &self,
+        profiles: BTreeMap<String, serde_json::Value>,
+    ) -> Result<(), String> {
+        let mut parsed = Vec::with_capacity(profiles.len());
+        for (id, raw) in profiles {
+            let profile: Profile = serde_json::from_value(raw)
+                .map_err(|_| format!("Perfil de pantalla inválido: {id}"))?;
+            if !profile.valid() {
+                return Err(format!("Perfil de pantalla fuera de rango: {id}"));
+            }
+            parsed.push((id, profile));
+        }
+        self.update(|prefs| {
+            for (id, profile) in parsed {
+                prefs.profiles.insert(id, profile);
+            }
+            Ok(())
+        })
+    }
 }
 
 #[derive(Serialize)]
