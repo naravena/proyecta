@@ -1,6 +1,6 @@
 # SPEC-SONG — Cancionero, acordes y transposición
 
-Estado: decisiones S7.2 ratificadas; implementación pendiente.
+Estado: decisiones S7.2 ratificadas; evidencia automatizada local disponible, aceptación física pendiente.
 
 **Alcance:** Desktop, Ensayo y API.
 
@@ -10,9 +10,9 @@ Estado: decisiones S7.2 ratificadas; implementación pendiente.
 | --- | --- | --- | --- |
 | REQ-SONG-001 | observado | La transposición conserva letra, formato compatible y acordes con bajos o extensiones; cambiar el tono de lectura no reescribe el original. | QA-CAN-001, QA-CAN-002, QA-CAN-003, QA-CAN-009, QA-CAN-010, QA-OFF-010 |
 | REQ-SONG-002 | observado | El cancionero local permite crear, buscar y leer sin duplicar envíos ni mostrar resultados obsoletos. | QA-CAN-007, QA-CAN-008 |
-| REQ-SONG-003 | observado | La propuesta conserva el original hasta su decisión; las revisiones publicadas y referencias históricas se protegen frente a papelera y purga. | QA-CAN-004, QA-CAN-005, QA-CAN-006, QA-CAN-011 |
+| REQ-SONG-003 | observado | Las propuestas anteriores se conservan en solo lectura y su reutilización explícita crea una revisión nueva, sin sustituir el historial. Las revisiones publicadas y referencias históricas se protegen frente a papelera y purga. | QA-CAN-004, QA-CAN-005, QA-CAN-006, QA-CAN-011 |
 | REQ-SONG-004 | confirmado | El administrador y el proyeccionista pueden crear canciones del catálogo de la iglesia y modificar su letra y estructura compartidas. Las canciones que crea el proyeccionista se dan de alta sin acordes. El proyeccionista no puede editar acordes ni tonalidades en ese rol. La biblioteca propia queda fuera de esta restricción. | QA-CAN-015, QA-SIN-017 |
-| REQ-SONG-005 | confirmado | Ajustar el tono para intérpretes no cambia el tono base, la letra ni la salida pública. El ajuste es visible para los integrantes que lo usan y en la salida de escenario, no en la proyección pública. | — |
+| REQ-SONG-005 | confirmado | Ajustar el tono para intérpretes no cambia el tono base, la letra ni la salida pública. El ajuste es visible para los integrantes que lo usan y en la salida de escenario, no en la proyección pública. | QA-CAN-012, QA-CAN-013 |
 | REQ-SONG-006 | confirmado | Se puede guardar un tono por cantante y canción sin sustituir el de otro cantante. Se puede consultar el historial de canciones, cantantes y tonos asociados. Una preferencia guardada no confirma por sí sola una interpretación. | QA-CAN-013, QA-CAN-017 |
 | REQ-SONG-007 | observado | Se mantienen las reglas actuales de papelera, restauración y purga con las protecciones históricas existentes. La propuesta de cambiar la gestión ordinaria no fue aprobada. | QA-CAN-011 |
 | REQ-SONG-008 | confirmado | Las variantes de acordes y tonalidad coexisten por canción y miembro autor; ninguna es el arreglo oficial. Un integrante puede editar su variante musical y copiar voluntariamente la de otro a la suya sin modificar la variante de origen ni la letra o estructura compartidas. El rol proyeccionista no concede edición musical. | QA-CAN-012, QA-CAN-014, QA-CAN-016 |

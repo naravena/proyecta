@@ -33,7 +33,8 @@
         "catalog.variant.copy",
         "catalog.variant.grant",
         "catalog.variant.adopt",
-        "catalog.singer-key.write"
+        "catalog.singer-key.write",
+        "setlist.singer-key"
       ]
     },
     "document": {
@@ -318,6 +319,13 @@
                         ],
                         "minLength": 1,
                         "maxLength": 24
+                      },
+                      "singerId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
                       }
                     }
                   }
@@ -506,6 +514,15 @@
                         "maxLength": 100
                       }
                     }
+                  }
+                },
+                "singerIds": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
                   }
                 }
               }
@@ -746,6 +763,12 @@
                       }
                     }
                   }
+                },
+                "lyricsOnly": {
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ]
                 }
               }
             }
@@ -942,6 +965,42 @@
                 },
                 "targetKey": {
                   "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "setlist.singer-key"
+              ]
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bandId",
+                "entryId",
+                "targetKey"
+              ],
+              "properties": {
+                "bandId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "targetKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "minLength": 1,
                   "maxLength": 24
                 }

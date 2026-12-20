@@ -50,7 +50,9 @@
                   "additionalProperties": false,
                   "required": [
                     "variants",
-                    "next"
+                    "next",
+                    "own",
+                    "grants"
                   ],
                   "properties": {
                     "variants": {
@@ -63,7 +65,8 @@
                           "authorName",
                           "revision",
                           "structureRevision",
-                          "music"
+                          "music",
+                          "baseSections"
                         ],
                         "properties": {
                           "authorUserId": {
@@ -132,6 +135,48 @@
                                 }
                               }
                             }
+                          },
+                          "baseSections": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "id",
+                                "label",
+                                "lines"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "lines": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "id",
+                                      "text"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "nullable": true
                           }
                         }
                       }
@@ -140,6 +185,155 @@
                       "type": "string",
                       "format": "uuid",
                       "nullable": true
+                    },
+                    "own": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "authorUserId",
+                        "authorName",
+                        "revision",
+                        "structureRevision",
+                        "music",
+                        "baseSections"
+                      ],
+                      "properties": {
+                        "authorUserId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "authorName": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "structureRevision": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "music": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "key",
+                            "chords"
+                          ],
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "maxLength": 24
+                            },
+                            "chords": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "lineId",
+                                  "placements"
+                                ],
+                                "properties": {
+                                  "lineId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "placements": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "offset",
+                                        "symbol"
+                                      ],
+                                      "properties": {
+                                        "offset": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "symbol": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "baseSections": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "label",
+                              "lines"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "lines": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "id",
+                                    "text"
+                                  ],
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "text": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "grants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "adminUserId",
+                          "version",
+                          "granted"
+                        ],
+                        "properties": {
+                          "adminUserId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "granted": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -1958,7 +2152,9 @@
           "creatorUserId",
           "song",
           "structure",
-          "originalMusic"
+          "originalMusic",
+          "canEdit",
+          "canAdopt"
         ],
         "properties": {
           "id": {
@@ -2060,6 +2256,12 @@
               }
             },
             "nullable": true
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "canAdopt": {
+            "type": "boolean"
           }
         }
       },
@@ -2397,7 +2599,8 @@
               "catalog.variant.copy",
               "catalog.variant.grant",
               "catalog.variant.adopt",
-              "catalog.singer-key.write"
+              "catalog.singer-key.write",
+              "setlist.singer-key"
             ]
           },
           "document": {
@@ -2663,6 +2866,11 @@
                               "minLength": 1,
                               "maxLength": 24,
                               "nullable": true
+                            },
+                            "singerId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "nullable": true
                             }
                           }
                         }
@@ -2847,6 +3055,15 @@
                               "maxLength": 100
                             }
                           }
+                        }
+                      },
+                      "singerIds": {
+                        "type": "array",
+                        "maxItems": 30,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "format": "uuid"
                         }
                       }
                     }
@@ -3078,6 +3295,12 @@
                             }
                           }
                         }
+                      },
+                      "lyricsOnly": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
                       }
                     }
                   }
@@ -3276,6 +3499,40 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 24
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "setlist.singer-key"
+                    ]
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "bandId",
+                      "entryId",
+                      "targetKey"
+                    ],
+                    "properties": {
+                      "bandId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "entryId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "targetKey": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 24,
+                        "nullable": true
                       }
                     }
                   }

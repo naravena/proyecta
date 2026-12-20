@@ -1,7 +1,7 @@
 import type {Transaction} from '@libsql/client/web';
 import {audit,row,statement,type Identity} from '../database';
 import {ensure,id} from '../security';
-import {feed,object,version,type Operation} from './operations';
+import {canonical,feed,object,version,type Operation} from './operations';
 
 type Line={id:string;text:string};
 type Section={id:string;label:string;lines:Line[]};
@@ -86,8 +86,26 @@ export async function saveSongStructure(tx:Transaction,a:Identity,songId:string,
     return {id:sectionId,label,lines};
   });
   const json=JSON.stringify(sections);
-  if(prior?.sections_json===json)return;
-  await tx.execute(statement('INSERT INTO song_structures VALUES (?,?,?,?)',a.workspace,songId,Number(prior?.revision??0)+1,json));
+  if(prior?.sections_json===json)return Number(prior.revision);
+  const revision=Number(prior?.revision??0)+1;
+  await tx.execute(statement('INSERT INTO song_structures VALUES (?,?,?,?)',a.workspace,songId,revision,json));
+  return revision;
+}
+
+export async function saveOriginalChart(tx:Transaction,a:Identity,songId:string,structureRevision:number,song:Record<string,unknown>,prior:Record<string,unknown>|undefined){
+  const chart=(value:Record<string,unknown>)=>({
+    key:value.key??'',chords:value.chords??'',bpm:value.bpm??null,timeSignature:value.timeSignature??'',
+    sections:(value.slides as Record<string,unknown>[])
+      .filter(slide=>slide.chordsBody).map(slide=>({id:slide.id,chart:slide.chordsBody})),
+  });
+  const latest=await row(tx,'SELECT max(revision) AS revision FROM song_original_music WHERE workspace_id=? AND song_id=?',a.workspace,songId);
+  const content=chart(song);
+  if(latest?.revision && (a.role!=='admin' || (prior && canonical(content)===canonical(chart(prior)))))return;
+  // Empty songs have no private composition to preserve and do not gain
+  // historical references merely because their lyrics were given stable IDs.
+  if(!latest?.revision && !content.key && !content.chords && !content.bpm && !content.timeSignature && !content.sections.length)return;
+  await tx.execute(statement('INSERT INTO song_original_music VALUES (?,?,?,?,?,NULL,NULL)',
+    a.workspace,songId,Number(latest?.revision??0)+1,structureRevision,JSON.stringify(content)));
 }
 
 async function accessibleSong(tx:Transaction,a:Identity,songId:string){
@@ -115,15 +133,26 @@ function visibleAuthor(a:Identity,songId:string){
 export async function listArrangements(tx:Transaction,a:Identity,songId:string,after:string,limit:number){
   await accessibleSong(tx,a,songId);
   const scope=visibleAuthor(a,songId);
-  const result=await tx.execute(statement(`SELECT r.author_user_id,r.revision,r.structure_revision,r.music_json,u.display_name
+  const active=await structure(tx,a,songId);
+  const result=await tx.execute(statement(`SELECT r.author_user_id,r.revision,r.structure_revision,r.music_json,u.display_name,s.sections_json
     FROM song_arrangements r JOIN workspace_members m ON m.workspace_id=r.workspace_id AND m.user_id=r.author_user_id
+    JOIN song_structures s ON s.workspace_id=r.workspace_id AND s.song_id=r.song_id AND s.revision=r.structure_revision
     JOIN users u ON u.id=m.user_id
     WHERE r.workspace_id=? AND r.song_id=? AND r.author_user_id>? AND m.deleted_at IS NULL AND ${scope.clause}
     AND r.revision=(SELECT max(x.revision) FROM song_arrangements x
       WHERE x.workspace_id=r.workspace_id AND x.song_id=r.song_id AND x.author_user_id=r.author_user_id)
     ORDER BY r.author_user_id LIMIT ?`,a.workspace,songId,after,...scope.args,limit));
-  return result.rows.map(r=>({authorUserId:r.author_user_id,authorName:r.display_name,revision:r.revision,
-    structureRevision:r.structure_revision,music:JSON.parse(String(r.music_json))}));
+  const document=(r:typeof result.rows[number])=>({authorUserId:r.author_user_id,authorName:r.display_name,revision:r.revision,
+    structureRevision:r.structure_revision,music:JSON.parse(String(r.music_json)),
+    baseSections:r.structure_revision!==active?.revision?JSON.parse(String(r.sections_json)):null});
+  const own=after?undefined:await latestArrangement(tx,a,songId,a.user);
+  const user=own?await row(tx,'SELECT display_name FROM users WHERE id=?',a.user):undefined;
+  const base=own && own.structure_revision!==active?.revision?await row(tx,
+    'SELECT sections_json FROM song_structures WHERE workspace_id=? AND song_id=? AND revision=?',a.workspace,songId,Number(own.structure_revision)):undefined;
+  const grants=after?[]:(await tx.execute(statement(`SELECT admin_user_id AS adminUserId,version,granted
+    FROM song_arrangement_admin_grants WHERE workspace_id=? AND song_id=? AND author_user_id=?`,a.workspace,songId,a.user))).rows
+    .map(g=>({...g,granted:g.granted===1}));
+  return {variants:result.rows.map(document),own:own?document({...own,display_name:user?.display_name??'',sections_json:base?.sections_json??null}):null,grants};
 }
 
 export async function applyArrangement(tx:Transaction,a:Identity,op:Operation){

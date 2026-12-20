@@ -44,7 +44,11 @@ test('workerd catalog exposes compatibility revisions only to members of the son
     const path='/sync/catalog/'+song.id;
     const catalog=await s.request(path,'GET',owner.session);
     assert.equal(catalog.status,200);
-    assert.deepEqual(catalog.body,{id:song.id,version:1,revision:1,creatorUserId:owner.userId,song,structure:null,originalMusic:null});
+    const {structure,...document}=catalog.body;
+    assert.deepEqual(document,{id:song.id,version:1,revision:1,creatorUserId:owner.userId,canEdit:true,canAdopt:true,song,originalMusic:null});
+    assert.equal(structure.revision,1);
+    assert.deepEqual(structure.sections.map(section=>section.lines.map(line=>line.text)),[['Text']]);
+    assert.deepEqual((await s.request(path,'GET',owner.session)).body.structure,structure);
     const outsider=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Other church',displayName:'Other admin',password});
     assert.equal(outsider.status,200);
     assert.equal((await s.request(path,'GET',outsider.body.session)).status,404);
@@ -90,6 +94,14 @@ test('workerd private variants preserve authors, concurrent revisions, copy prov
     assert.equal((await operations(s,outsider,[action('catalog.variant.copy',song.id,0,{authorUserId:a.userId,revision:1,replace:false})])).status,404);
     assert.equal((await s.request('/sync/snapshot','GET',a.session)).body.documents.some(d=>d.entityType.includes('variant')),false);
     assert.equal((await s.request('/sync/catalog/'+song.id,'GET',a.session)).body.song.slides[0].chordsBody,'');
+    const setlist=crypto.randomUUID();
+    const targetKeys=['C','Eb'];
+    const entries=targetKeys.map((targetKey,index)=>({id:crypto.randomUUID(),songId:song.id,revision:1,proposalId:null,targetKey,singerId:index===0?a.userId:b.userId}));
+    assert.equal((await operations(s,owner,[action('setlist.write',setlist,0,{bandId:group,name:'Lista fijada',date:'',entries})])).status,200);
+    assert.equal((await operations(s,owner,[action('setlist.publish',setlist,1,{bandId:group})])).status,200);
+    const occasion=action('setlist.singer-key',setlist,2,{bandId:group,entryId:entries[0].id,targetKey:'F'});
+    assert.equal((await operations(s,b,[occasion])).status,403);
+    assert.equal((await operations(s,a,[occasion])).status,200);
     const provenance=await s.g.db.execute({sql:'SELECT source_author_id,source_revision FROM song_arrangements WHERE author_user_id=? AND revision=2',args:[b.userId]});
     assert.deepEqual([provenance.rows[0].source_author_id,provenance.rows[0].source_revision],[a.userId,1]);
     const adopt=action('catalog.variant.adopt',song.id,1,{authorUserId:a.userId,revision:1,confirmed:true});
@@ -101,6 +113,20 @@ test('workerd private variants preserve authors, concurrent revisions, copy prov
     assert.equal(adopted.song.key,'C');
     assert.equal(adopted.originalMusic.structureRevision,1);
     assert.deepEqual((await variants(b)).map(v=>v.music.key).sort(),['C','G']);
+    const snapshot=await s.request('/sync/snapshot?bandId='+group,'GET',a.session);
+    const fixed=snapshot.body.documents.find(d=>d.entityType==='setlist_publication').document.entries;
+    assert.deepEqual(fixed.map(e=>e.targetKey),targetKeys);
+    assert.deepEqual(fixed.map(e=>e.song),[song,song]);
+    const draft=snapshot.body.documents.find(d=>d.entityType==='setlist').document.entries;
+    assert.deepEqual(draft.map(e=>e.targetKey),['F','Eb']);
+    const revised={...adopted.song,slides:[{...adopted.song.slides[0],body:'Texto nuevo'}]};
+    assert.equal((await operations(s,owner,[action('song.sync',song.id,2,{song:revised,baseRevision:2,lyricsOnly:true})])).status,200);
+    assert.equal((await operations(s,a,[write(3,'C')])).status,409);
+    const updated=(await s.request('/sync/catalog/'+song.id,'GET',a.session)).body;
+    assert.equal(updated.structure.revision,2);
+    assert.equal(updated.originalMusic.structureRevision,1);
+    assert.equal(updated.song.slides[0].chordsBody,'');
+    assert.equal((await variants(a)).find(v=>v.authorUserId===a.userId).structureRevision,1);
   }finally{await s.close();}
 });
 
@@ -130,6 +156,21 @@ test('workerd singer preferences are independent, attributed and not performance
     assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,0);
     const original=(await s.request('/sync/catalog/'+song.id,'GET',a.session)).body;
     assert.deepEqual(original.song,song);
+    const event=crypto.randomUUID(),performance=crypto.randomUUID(),when='2026-12-20T08:30:00Z';
+    const participants=[{userId:aId,part:'Voz'},{userId:bId,part:'Guitarra'}];
+    assert.equal((await operations(s,owner,[action('event.write',event,0,{
+      bandId:group,name:'Ensayo sintético',kind:'rehearsal',startsAt:when,timezone:'Europe/Madrid',participants,
+    })])).status,200);
+    assert.equal((await operations(s,a,[action('performance.confirm',performance,0,{
+      bandId:group,eventId:event,songId:song.id,revision:1,performedKey:'Ab',performedAt:when,participants,singerIds:[aId],
+    })])).status,200);
+    assert.equal((await operations(s,a,[write(aId,1,'A')])).status,200);
+    const history=await s.request('/sync/snapshot?bandId='+group,'GET',a.session);
+    const recorded=history.body.documents.find(d=>d.entityType==='performance').document;
+    assert.equal(recorded.performedKey,'Ab');
+    assert.equal(recorded.singers.length,1);
+    assert.equal(recorded.singers[0].personId,recorded.participants.find(p=>p.part==='Voz').personId);
+    assert.equal((await s.request(path(aId),'GET',a.session)).body.targetKey,'A');
   }finally{await s.close();}
 });
 
@@ -662,21 +703,30 @@ function proposal(songId=crypto.randomUUID()){
   return {id:crypto.randomUUID(),action:'song.propose',entityId:crypto.randomUUID(),baseVersion:0,document:{baseRevision:null,song:{id:songId,title:'Synthetic',author:'Test',slides:[{id:crypto.randomUUID(),body:'Text',imagePath:null,label:'',chordsBody:''}],chords:''}}};
 }
 async function operations(s,a,ops){return s.request('/sync/operations','POST',a.session,{operations:ops});}
+function officialOperation(song=proposal().document.song,baseVersion=0,baseRevision=null){
+  return action('song.sync',song.id,baseVersion,{song,baseRevision});
+}
+async function seedProposal(s,actor,op=proposal()){
+  await s.g.db.execute({sql:'INSERT INTO song_proposals(workspace_id,id,song_id,base_revision,author_user_id,song_json) VALUES (?,?,?,?,?,?)',
+    args:[actor.workspaceId,op.entityId,op.document.song.id,op.document.baseRevision,actor.userId,JSON.stringify(op.document.song)]});
+  return op;
+}
 
 test('workerd sync: transactional batches, concurrent replay, lost responses and authorization before replay',async()=>{
   const s=await setup();try{
-    const a=await s.owner(),op=proposal();
+    const a=await s.owner(),op=officialOperation();
     const results=await Promise.all([operations(s,a,[op]),operations(s,a,[op])]);
     assert(results.every(r=>r.status===200),JSON.stringify(results));assert.deepEqual(results[0].body,results[1].body);
-    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_proposals')).rows[0].n,1);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM songs')).rows[0].n,1);
     assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM sync_changes')).rows[0].n,1);
     assert.equal((await operations(s,a,[{...op,document:{...op.document,song:{...op.document.song,title:'Different'}}}])).status,409);
-    const one=proposal(),invalid={...proposal(),action:'song.upsert'};
+    const one=officialOperation(),invalid={...officialOperation(),action:'song.upsert'};
     assert.equal((await operations(s,a,[one,invalid])).status,400);
-    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_proposals')).rows[0].n,1);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM songs')).rows[0].n,1);
     s.g.failAudit(true);assert.equal((await operations(s,a,[one])).status,500);s.g.failAudit(false);
     assert.equal((await operations(s,a,[one])).status,200);
-    const member=(await accept(s,await invite(s,a))).body,own=proposal();
+    const member=(await accept(s,await invite(s,a))).body,own=officialOperation();
+    assert.equal((await operations(s,a,[action('catalog.projector',member.userId,0,{enabled:true})])).status,200);
     assert.equal((await operations(s,member,[own])).status,200);
     await s.g.db.execute({sql:'UPDATE workspace_members SET deleted_at=?,version=version+1 WHERE workspace_id=? AND user_id=?',args:[new Date().toISOString(),a.workspaceId,member.userId]});
     assert.equal((await operations(s,member,[own])).status,401);
@@ -687,9 +737,9 @@ test('workerd sync: consistent snapshot, cursor scope isolation, tampering and n
   const s=await setup();try{
     const a=await s.owner(),b=await band(s,a),member=(await accept(s,await invite(s,a))).body;
     const initial=await s.request('/sync/snapshot','GET',a.session);assert.equal(initial.status,200);assert(initial.body.complete);
-    const op=proposal();assert.equal((await operations(s,a,[op])).status,200);
+    const op=officialOperation();assert.equal((await operations(s,a,[op])).status,200);
     const delta=await s.request('/sync/changes?cursor='+encodeURIComponent(initial.body.cursor),'GET',a.session);assert.equal(delta.status,200);assert.equal(delta.body.documents.length,1);
-    assert.equal(delta.body.documents[0].entityType,'proposal');
+    assert.equal(delta.body.documents[0].entityType,'song');
     assert.equal((await s.request('/sync/changes?cursor='+encodeURIComponent(delta.body.cursor)+'x','GET',a.session)).status,409);
     assert.equal((await s.request('/sync/changes?cursor='+encodeURIComponent(delta.body.cursor),'GET',member.session)).status,409);
     assert.equal((await s.request('/sync/snapshot?bandId='+b,'GET',member.session)).status,403);
@@ -711,9 +761,9 @@ test('workerd: shared Rust/TS song boundary fixtures',async()=>{
 test('workerd sync: page watermark rejects mixed snapshots, no proposal data crosses bands',async()=>{
  const s=await setup();try{
   const a=await s.owner();
-  for(let n=0;n<6;n++){const batch=Array.from({length:20},()=>proposal());assert.equal((await operations(s,a,batch)).status,200);}
+  for(let n=0;n<6;n++){const batch=Array.from({length:20},()=>officialOperation());assert.equal((await operations(s,a,batch)).status,200);}
   const first=await s.request('/sync/snapshot','GET',a.session);assert.equal(first.body.complete,false);assert.equal(first.body.documents.length,100);
-  assert.equal((await operations(s,a,[proposal()])).status,200);
+  assert.equal((await operations(s,a,[officialOperation()])).status,200);
   assert.equal((await s.request('/sync/snapshot?cursor='+encodeURIComponent(first.body.cursor),'GET',a.session)).body.code,'CURSOR_RESET');
   const restart=await s.request('/sync/snapshot','GET',a.session);
   const last=await s.request('/sync/snapshot?cursor='+encodeURIComponent(restart.body.cursor),'GET',a.session);assert.equal(last.status,200);assert.equal(last.body.complete,true);assert.equal(last.body.documents.length,21);
@@ -745,23 +795,23 @@ test('workerd: church administrator directs groups without a band membership',as
     assert.equal(await policy(s,director.session,'key.write',assignedBand),200);
   }finally{await s.close();}
 });
-async function approve(s,a,op,autoApprove=true){return operations(s,a,[action('proposal.decide',op.entityId,1,{decision:'approve',autoApprove})]);}
-async function official(s,a){const op=proposal();assert.equal((await operations(s,a,[op])).status,200);assert.equal((await approve(s,a,op)).status,200);return op.document.song.id;}
+async function official(s,a){const op=officialOperation();assert.equal((await operations(s,a,[op])).status,200);return op.entityId;}
 
-test('workerd songbook: explicit audited self-approval, stale proposals, decisions, trash/restore and restricted purge',async()=>{
+test('workerd songbook: legacy proposals are read-only with explicit reuse and protected trash and purge',async()=>{
  const s=await setup();try{
-  const a=await s.owner(),op=proposal();assert.equal((await operations(s,a,[op])).status,200);
-  assert.equal((await approve(s,a,op,false)).body.code,'EXPLICIT_AUTOAPPROVAL_REQUIRED');
-  assert.equal((await approve(s,a,op)).status,200);
-  assert.equal((await s.g.db.execute("SELECT count(*) AS n FROM audit_events WHERE action='proposal.autoapprove'")).rows[0].n,1);
+  const a=await s.owner(),op=await seedProposal(s,a);
+  assert.equal((await operations(s,a,[proposal()])).body.code,'HISTORICAL_READ_ONLY');
+  assert.equal((await operations(s,a,[action('proposal.decide',op.entityId,1,{decision:'approve',autoApprove:true})])).body.code,'HISTORICAL_READ_ONLY');
+  const historical=await s.request('/sync/snapshot','GET',a.session);
+  assert.deepEqual(historical.body.documents.find(d=>d.entityType==='proposal').document.song,op.document.song);
+  assert.equal((await operations(s,a,[officialOperation(op.document.song)])).status,200);
+  assert.equal((await s.g.db.execute("SELECT count(*) AS n FROM audit_events WHERE action='song.sync'")).rows[0].n,1);
   const songId=op.document.song.id;
   const edits=Array.from({length:2},()=>({...proposal(songId),baseVersion:1,document:{baseRevision:1,song:{...op.document.song,title:crypto.randomUUID()}}}));
-  for(const edit of edits)assert.equal((await operations(s,a,[edit])).status,200);
-  const race=await Promise.all(edits.map(e=>approve(s,a,e)));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+  for(const edit of edits)await seedProposal(s,a,edit);
+  const race=await Promise.all(edits.map(e=>operations(s,a,[officialOperation(e.document.song,1,1)])));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
   assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_revisions')).rows[0].n,2);
-  const returned=proposal();assert.equal((await operations(s,a,[returned])).status,200);
-  assert.equal((await operations(s,a,[action('proposal.decide',returned.entityId,1,{decision:'return',autoApprove:false})])).status,200);
-  assert.equal((await approve(s,a,returned)).status,409);
+  assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM proposal_decisions')).rows[0].n,0);
   const member=(await accept(s,await invite(s,a))).body;
   assert.equal((await operations(s,member,[action('song.trash',songId,2)])).status,403);
   assert.equal((await operations(s,a,[action('song.trash',songId,2)])).status,200);
@@ -775,7 +825,7 @@ test('workerd songbook: explicit audited self-approval, stale proposals, decisio
   assert.equal((await operations(s,a,[purge])).status,200);
   assert.equal((await operations(s,a,[purge])).status,200);
   assert.equal((await s.g.db.execute({sql:'SELECT count(*) AS n FROM songs WHERE id=?',args:[unreferenced]})).rows[0].n,0);
-  assert.equal((await operations(s,a,[proposal(unreferenced)])).body.code,'HISTORY_PROTECTED');
+  assert.equal((await operations(s,a,[officialOperation(proposal(unreferenced).document.song)])).body.code,'HISTORY_PROTECTED');
   assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM song_purge_guard')).rows[0].n,0);
  }finally{await s.close();}
 });
@@ -792,9 +842,9 @@ test('workerd collaboration: member versioned publishing fixes order/repetitions
   const fixed=(await s.g.db.execute('SELECT * FROM setlist_revision_items ORDER BY position')).rows;
   assert.equal(fixed.length,2);assert.equal(fixed[0].song_id,fixed[1].song_id);assert.notEqual(fixed[0].entry_id,fixed[1].entry_id);
   const original=JSON.parse(String((await s.g.db.execute({sql:'SELECT song_json FROM song_revisions WHERE song_id=? AND revision=1',args:[songId]})).rows[0].song_json));
-  const edit={...proposal(songId),baseVersion:1,document:{baseRevision:1,song:{...original,title:'Later official version'}}};
-  assert.equal((await operations(s,member,[edit])).status,200);assert.equal((await approve(s,a,edit)).status,200);
-  const draftProposal=proposal();assert.equal((await operations(s,member,[draftProposal])).status,200);
+  const edit=officialOperation({...original,title:'Later official version'},1,1);
+  assert.equal((await operations(s,member,[edit])).status,403);assert.equal((await operations(s,a,[edit])).status,200);
+  const draftProposal=await seedProposal(s,member);
   const pending=action('setlist.write',setlist,2,{...write.document,entries:[{...entries[0],id:crypto.randomUUID(),songId:draftProposal.document.song.id,revision:null,proposalId:draftProposal.entityId}]});
   assert.equal((await operations(s,member,[pending])).status,200);
   assert.equal((await operations(s,member,[action('setlist.publish',setlist,3,{bandId:b})])).body.code,'PENDING_PROPOSAL');

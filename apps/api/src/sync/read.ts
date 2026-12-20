@@ -1,7 +1,8 @@
 import type {Client} from '@libsql/client/web';
 import {authenticate,bandMember,row,statement,write,type DB,type Identity,type Env} from '../database';
 import {ensure,bucket,equal,now,id} from '../security';
-import {listArrangements,readSingerKey} from './catalog';
+import {listArrangements,readSingerKey,saveSongStructure} from './catalog';
+import {validateSong} from './operations';
 
 const PAGE=100, MAX_BYTES=256*1024;
 type Cursor={v:1;workspace:string;user:string;band:string;access:string;mode:'snapshot'|'changes';watermark:string;table:number;after:string;expires:number};
@@ -40,7 +41,7 @@ const bandTables=[
   {type:'setlist_item',sql:`SELECT i.id AS key,json_object('id',i.id,'setlistId',i.setlist_id,'songId',i.song_id,'revision',i.pinned_revision,'position',i.position,'targetKey',i.target_key,'version',i.version,'deleted',json(CASE WHEN i.deleted_at IS NULL THEN 'false' ELSE 'true' END)) AS document FROM setlist_items i JOIN band_setlists b ON b.workspace_id=i.workspace_id AND b.setlist_id=i.setlist_id WHERE i.workspace_id=? AND b.band_id=? AND i.id>? ORDER BY i.id LIMIT ?`},
   {type:'setlist_publication',sql:`SELECT r.setlist_id||':'||r.revision AS key,json_object('id',r.setlist_id||':'||r.revision,'setlistId',r.setlist_id,'version',coalesce(m.source_version,0),'revision',r.revision,'name',r.name,'date',coalesce(m.scheduled_date,''),'eventId',m.event_id,'entries',json((SELECT coalesce(json_group_array(json_object('id',i.entry_id,'position',i.position,'songId',i.song_id,'revision',i.pinned_revision,'proposalId',null,'targetKey',i.target_key,'song',json(s.song_json))),'[]') FROM setlist_revision_items i JOIN song_revisions s ON s.workspace_id=i.workspace_id AND s.song_id=i.song_id AND s.revision=i.pinned_revision WHERE i.workspace_id=r.workspace_id AND i.setlist_id=r.setlist_id AND i.revision=r.revision))) AS document FROM setlist_revisions r LEFT JOIN setlist_revision_metadata m ON m.workspace_id=r.workspace_id AND m.setlist_id=r.setlist_id AND m.revision=r.revision JOIN setlist_publications p ON p.workspace_id=r.workspace_id AND p.setlist_id=r.setlist_id AND p.revision=r.revision JOIN band_setlists b ON b.workspace_id=r.workspace_id AND b.setlist_id=r.setlist_id WHERE r.workspace_id=? AND b.band_id=? AND r.setlist_id||':'||r.revision>? ORDER BY key LIMIT ?`},
   {type:'event',sql:`SELECT e.id AS key,json_object('id',e.id,'name',e.name,'kind',e.kind,'startsAt',e.starts_at,'timezone',e.timezone,'version',e.version,'deleted',json(CASE WHEN e.deleted_at IS NULL THEN 'false' ELSE 'true' END),'participants',json((SELECT coalesce(json_group_array(json_object('personId',p.id,'displayName',p.display_name,'part',x.part)),'[]') FROM event_assignments x JOIN people p ON p.workspace_id=x.workspace_id AND p.id=x.person_id WHERE x.workspace_id=e.workspace_id AND x.event_id=e.id AND x.deleted_at IS NULL))) AS document FROM events e JOIN band_events b ON b.workspace_id=e.workspace_id AND b.event_id=e.id WHERE e.workspace_id=? AND b.band_id=? AND e.id>? ORDER BY e.id LIMIT ?`},
-  {type:'performance',sql:`SELECT p.id AS key,json_object('id',p.id,'eventId',p.event_id,'eventName',p.event_name_snapshot,'eventKind',p.event_kind,'timezone',p.event_timezone,'songId',p.song_id,'revision',p.song_revision,'performedKey',p.performed_key,'performedAt',p.performed_at,'participants',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',x.display_name_snapshot,'part',x.part)),'[]') FROM performance_participants x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id))) AS document FROM performances p JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE p.workspace_id=? AND b.band_id=? AND p.sealed_at IS NOT NULL AND p.id>? ORDER BY p.id LIMIT ?`},
+  {type:'performance',sql:`SELECT p.id AS key,json_object('id',p.id,'eventId',p.event_id,'eventName',p.event_name_snapshot,'eventKind',p.event_kind,'timezone',p.event_timezone,'songId',p.song_id,'revision',p.song_revision,'performedKey',p.performed_key,'performedAt',p.performed_at,'singers',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',(SELECT min(pp.display_name_snapshot) FROM performance_participants pp WHERE pp.workspace_id=x.workspace_id AND pp.performance_id=x.performance_id AND pp.person_id=x.person_id))),'[]') FROM performance_singers x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id)),'participants',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',x.display_name_snapshot,'part',x.part)),'[]') FROM performance_participants x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id))) AS document FROM performances p JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE p.workspace_id=? AND b.band_id=? AND p.sealed_at IS NOT NULL AND p.id>? ORDER BY p.id LIMIT ?`},
   {type:'performance_void',sql:`SELECT v.performance_id AS key,json_object('id',v.performance_id,'eventId',p.event_id,'reason',v.reason) AS document FROM performance_voids v JOIN performances p ON p.workspace_id=v.workspace_id AND p.id=v.performance_id JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE v.workspace_id=? AND b.band_id=? AND v.performance_id>? ORDER BY v.performance_id LIMIT ?`},
 
 ];
@@ -70,9 +71,9 @@ export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:st
     const pageSize=20;
     return write(db,async tx=>{
       const a=await authenticate(tx,hash);
-      const variants=await listArrangements(tx,a,songId,after,pageSize+1);
+      const {variants,own,grants}=await listArrangements(tx,a,songId,after,pageSize+1);
       const next=variants.length>pageSize?variants[pageSize-1].authorUserId:null;
-      return {variants:variants.slice(0,pageSize),next};
+      return {variants:variants.slice(0,pageSize),next,own,grants};
     });
   }
   const catalog=path.match(/^\/sync\/catalog\/([^/]+)$/);
@@ -87,13 +88,27 @@ export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:st
         LEFT JOIN catalog_song_creators c ON c.workspace_id=s.workspace_id AND c.song_id=s.id
         WHERE s.workspace_id=? AND s.id=? AND s.deleted_at IS NULL`,a.workspace,songId);
       ensure(song,404,'NOT_FOUND');
-      const structure=await row(tx,`SELECT revision,sections_json FROM song_structures
+      const currentSong=JSON.parse(String(song.song_json));
+      let structure=await row(tx,`SELECT revision,sections_json FROM song_structures
         WHERE workspace_id=? AND song_id=? ORDER BY revision DESC LIMIT 1`,a.workspace,songId);
+      let compatible=true;
+      if(!structure){
+        try { validateSong(currentSong); } catch { compatible=false; }
+      }
+      if(!structure && compatible){
+        // Allocate anchors once for the current legacy snapshot. This does not
+        // modify the song, assign authorship, or create a catalog feed event.
+        await saveSongStructure(tx,a,songId,currentSong,undefined);
+        structure=await row(tx,`SELECT revision,sections_json FROM song_structures
+          WHERE workspace_id=? AND song_id=? ORDER BY revision DESC LIMIT 1`,a.workspace,songId);
+      }
       const music=await row(tx,`SELECT revision,structure_revision,music_json FROM song_original_music
         WHERE workspace_id=? AND song_id=? ORDER BY revision DESC LIMIT 1`,a.workspace,songId);
       return {
         id:songId,version:song.version,revision:song.current_revision,creatorUserId:song.creator,
-        song:JSON.parse(String(song.song_json)),
+        canEdit:a.role==='admin' || Boolean(await row(tx,'SELECT 1 FROM catalog_projectors WHERE workspace_id=? AND user_id=? AND enabled=1',a.workspace,a.user)),
+        canAdopt:a.role==='admin',
+        song:currentSong,
         structure:structure?{revision:structure.revision,sections:JSON.parse(String(structure.sections_json))}:null,
         originalMusic:music?{revision:music.revision,structureRevision:music.structure_revision,music:JSON.parse(String(music.music_json))}:null,
       };

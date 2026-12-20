@@ -12,7 +12,7 @@ Estado: bloque 6 de S6 ratificado; cobertura directa pendiente donde se indica.
 | REQ-HIST-002 | confirmado | Una interpretación requiere confirmación explícita independiente de proyectar. | — |
 | REQ-HIST-003 | observado | Una confirmación sella datos del evento y participantes, admite repeticiones legítimas y se anula sin borrar el registro original. | QA-REP-010 |
 | REQ-HIST-004 | confirmado | Las interpretaciones se registran manualmente, una por aparición real. Proyectar o publicar la lista no genera registros confirmados ni precarga una confirmación desde el historial de proyección. | — |
-| REQ-HIST-005 | confirmado | Cada interpretación registra quién cantó y el tono realmente usado; si el tono no se conoce, se muestra como desconocido. Repeticiones reales se registran por separado y cambios posteriores de preferencias no reescriben el historial. | — |
+| REQ-HIST-005 | confirmado | Cada interpretación registra quién cantó y el tono realmente usado; si el tono no se conoce, se muestra como desconocido. Repeticiones reales se registran por separado y cambios posteriores de preferencias no reescriben el historial. | QA-CAN-017 |
 | REQ-HIST-006 | confirmado | Un integrante autorizado puede confirmar interpretaciones del grupo. Puede anular quien las registró o un director o administrador autorizado; la anulación conserva el registro original. | QA-REP-010 |
 | REQ-HIST-007 | confirmado | El historial confirmado se consulta dentro de la iglesia con los permisos de ámbito, separado del historial de proyección; se puede consultar por canción o cantante. Por ahora no se añade exportación ni caducidad automática. | — |
 

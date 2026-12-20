@@ -51,12 +51,12 @@ export function name(value:unknown):string {
 export function credential(value:unknown):string {
   ensure(typeof value==='string' && /^[a-f0-9]{64}$/.test(value));return value;
 }
-export async function body(req:Request,keys:string[],optional:string[]=[]):Promise<Record<string,unknown>>{
+export async function body(req:Request,keys:string[],optional:string[]=[],limit=16*1024):Promise<Record<string,unknown>>{
   ensure(req.headers.get('content-type')?.split(';')[0]==='application/json');
-  ensure(Number(req.headers.get('content-length')||0)<=16384);
+  ensure(Number(req.headers.get('content-length')||0)<=limit);
   const reader=req.body?.getReader();ensure(reader);
   let bytes=0;const chunks:Uint8Array[]=[];
-  while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>16384){await reader.cancel();throw new ApiError(400,'INVALID_REQUEST');}chunks.push(value);}
+  while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>limit){await reader.cancel();throw new ApiError(400,'INVALID_REQUEST');}chunks.push(value);}
   let parsed:unknown;
   try {const all=new Uint8Array(bytes);let offset=0;for(const c of chunks){all.set(c,offset);offset+=c.length;}parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:false}).decode(all));}catch{throw new ApiError(400,'INVALID_REQUEST');}
   ensure(parsed && typeof parsed==='object' && !Array.isArray(parsed));

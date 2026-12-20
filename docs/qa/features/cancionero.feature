@@ -89,23 +89,29 @@ Característica: Cancionero
     Entonces resulta D con bajo C sostenido en el acorde final y se rechazan los valores y repertorio inválidos
 
   @QA-CAN-011 @P1 @integración_de_sistemas @automatizada
-  Escenario: Propuestas, revisiones y papelera con historial protegido
+  Escenario: Propuestas históricas consultables y papelera con historial protegido
     # Entorno: API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado
-    # Prueba: apps/api/tests/runtime.test.mjs :: workerd songbook: explicit audited self-approval, stale proposals, decisions, trash/restore and restricted purge
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd songbook: legacy proposals are read-only with explicit reuse and protected trash and purge
     Dado un cancionero compartido con propuestas y canciones
-    Cuando se prueban autoaprobación explícita, carrera de revisiones, devolución, papelera, restauración y purga
-    Entonces se audita la autoaprobación, no se acepta una revisión obsoleta y no se purga historial protegido
+    Cuando se intenta aprobar por el flujo retirado y se comprueban reutilización explícita, carrera de revisiones, papelera, restauración y purga
+    Entonces las propuestas son de solo lectura, se audita la nueva edición y no se pierde historial protegido
 
-  @QA-CAN-012 @P0 @integración_de_sistemas @pendiente
+  @QA-CAN-012 @P0 @integración_de_sistemas @parcial
   Escenario: Las variantes de dos autores no modifican la letra ni el arreglo fijado
     # Entorno: dos integrantes y servicio activo con canción sintética, API y clientes locales
+    # Entorno de prueba: workerd/libSQL verifica publicación fijada y Rust verifica independencia de preview/directo; falta el cruce en un servicio físico
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd private variants preserve authors, concurrent revisions, copy provenance and group scope
+    # Prueba: crates/core-engine/src/lib.rs :: preview_does_not_change_live_until_go_live
     Dada una canción compartida con una revisión fijada en el servicio activo
     Cuando dos integrantes guardan arreglos distintos para la misma canción
     Entonces cada integrante conserva su arreglo y no cambian la letra, el original, el escenario fijado ni la salida pública
 
-  @QA-CAN-013 @P0 @integración_de_sistemas @pendiente
+  @QA-CAN-013 @P0 @integración_de_sistemas @parcial
   Escenario: Las preferencias de dos cantantes no se convierten en interpretaciones
     # Entorno: API y clientes locales con dos cantantes sintéticos
+    # Entorno de prueba: workerd/libSQL prueba preferencias, historial y tono de aparición en casos separados; falta comprobarlos juntos desde los clientes
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd singer preferences are independent, attributed and not performances
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd private variants preserve authors, concurrent revisions, copy provenance and group scope
     Dada una canción con tono original y una aparición con tono fijado
     Cuando cada cantante guarda una preferencia distinta para la canción
     Entonces se conservan ambos tonos, el original y la aparición no cambian, y no se añade una interpretación al historial
@@ -131,13 +137,13 @@ Característica: Cancionero
     # Entorno: workerd/libSQL locales; dos dispositivos y grupos sintéticos
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd private variants preserve authors, concurrent revisions, copy provenance and group scope
     Dada una canción con arreglos de dos autores y dos sesiones de uno de ellos
-    Cuando se reintenta una escritura, compiten dos ediciones, se copia una revisión y el administrador la adopta con permiso
-    Entonces solo gana una edición concurrente, no hay fuga por el feed, la copia queda independiente y la adopción no altera la letra ni las variantes
+    Cuando compiten dos ediciones, se copia y adopta una revisión y un cantante cambia el tono de su aparición
+    Entonces no hay sobrescritura silenciosa, el repertorio publicado no cambia, la copia queda independiente y no se filtran variantes por el feed
 
   @QA-CAN-017 @P0 @integración_de_sistemas @automatizada
   Escenario: Tonos de cantante independientes y atribuidos en la API
     # Entorno: workerd/libSQL locales; no lector ni repertorio activo
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd singer preferences are independent, attributed and not performances
     Dados dos cantantes del mismo grupo
-    Cuando guardan sus tonos y el administrador cambia uno explícitamente
-    Entonces se preserva el otro, se atribuye el cambio delegado y no cambian la canción ni el historial
+    Cuando guardan sus tonos, el administrador cambia uno y se confirma una interpretación real con cantante explícito
+    Entonces se preserva el otro, se atribuye el cambio delegado y la interpretación conserva el tono realmente usado al cambiar después la preferencia

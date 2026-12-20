@@ -21,7 +21,7 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
   }
   if(path==='/bands' && method==='GET')return write(db,async tx=>{
     const a=await authenticate(tx,hash);
-    return {bands:(await tx.execute(statement(`SELECT b.id,b.name,(SELECT coalesce(json_group_array(json_object('userId',m.user_id,'displayName',u.display_name)),'[]')
+    return {bands:(await tx.execute(statement(`SELECT b.id,b.name,(SELECT coalesce(json_group_array(json_object('userId',m.user_id,'displayName',u.display_name,'role',m.role)),'[]')
         FROM band_members m JOIN users u ON u.id=m.user_id JOIN workspace_members w ON w.workspace_id=m.workspace_id AND w.user_id=m.user_id
         WHERE m.workspace_id=b.workspace_id AND m.band_id=b.id AND m.deleted_at IS NULL AND w.deleted_at IS NULL) AS members
       FROM bands b
@@ -32,12 +32,14 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
   if(path==='/members' && method==='GET')return write(db,async tx=>{
     const a=await authenticate(tx,hash);
     const members=(await tx.execute(statement(`SELECT m.user_id AS userId,u.display_name AS displayName,m.role,m.version,
+      COALESCE(c.enabled,0) AS catalogProjector,COALESCE(c.version,0) AS catalogProjectorVersion,
       CASE WHEN o.user_id IS NOT NULL THEN 1 ELSE 0 END AS isOwner,
       (?='admin' AND m.user_id IN (SELECT m.user_id FROM workspace_members m WHERE ${INITIAL_ENROLLMENT_FILTER})) AS canInvite
       FROM workspace_members m JOIN users u ON u.id=m.user_id
       LEFT JOIN workspace_owners o ON o.workspace_id=m.workspace_id AND o.user_id=m.user_id
+      LEFT JOIN catalog_projectors c ON c.workspace_id=m.workspace_id AND c.user_id=m.user_id
       WHERE m.workspace_id=? AND m.deleted_at IS NULL ORDER BY u.display_name,m.user_id`,a.role,a.workspace,null,null,a.workspace))).rows
-      .map(m=>({...m,isOwner:Boolean(m.isOwner),canInvite:Boolean(m.canInvite)}));
+      .map(m=>({...m,isOwner:Boolean(m.isOwner),canInvite:Boolean(m.canInvite),catalogProjector:Boolean(m.catalogProjector)}));
     const bandMembers=(await tx.execute(statement(`SELECT m.band_id AS bandId,m.user_id AS userId,u.display_name AS displayName,m.role,m.protected,m.version
       FROM band_members m JOIN bands b ON b.workspace_id=m.workspace_id AND b.id=m.band_id
       JOIN users u ON u.id=m.user_id JOIN workspace_members w ON w.workspace_id=m.workspace_id AND w.user_id=m.user_id
@@ -55,7 +57,8 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
       if(path==='/profile'){
         if(b){await tx.execute(statement('UPDATE users SET display_name=? WHERE id=?',name(b.displayName),a.user));await audit(tx,a,'profile.update',a.user);}
         const profile=await row(tx,'SELECT u.display_name,w.name AS workspace_name FROM users u JOIN workspaces w ON w.id=? WHERE u.id=?',a.workspace,a.user);
-        return {userId:a.user,workspaceId:a.workspace,workspaceName:profile?.workspace_name,displayName:profile?.display_name,role:a.role,owner:a.owner};
+        const projector=await row(tx,'SELECT enabled,version FROM catalog_projectors WHERE workspace_id=? AND user_id=?',a.workspace,a.user);
+        return {userId:a.user,workspaceId:a.workspace,workspaceName:profile?.workspace_name,displayName:profile?.display_name,role:a.role,owner:a.owner,catalogPolicy:2,catalogProjector:projector?.enabled===1};
       }
       if(path==='/sessions'){
         const {rows}=await tx.execute(statement('SELECT id,label,revoked_at FROM devices WHERE user_id=? ORDER BY id',a.user));

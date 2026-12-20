@@ -1,6 +1,6 @@
 import type {Client} from '@libsql/client/web';
 import type {Transaction} from '@libsql/client/web';
-import {admin,authenticate,audit,row,statement,write,type Identity} from '../database';
+import {admin,authenticate,row,statement,write,type Identity} from '../database';
 import {authorizeMusic} from '../permissions';
 import {body,ensure,id,digest} from '../security';
 import {authorizeCatalogEditor,songbook} from './songbook';
@@ -38,15 +38,15 @@ export async function feed(tx:Transaction,a:Identity,op:Operation,type:string,en
 }
 // Entity handlers are explicit. No arbitrary table, generic official upsert or client actor.
 export async function authorizeOperation(tx:Transaction,a:Identity,op:Operation){
-  if(op.action==='song.propose'){await authorizeMusic(tx,a,'propose');return;}
+  if(['song.propose','proposal.decide'].includes(op.action))ensure(false,403,'HISTORICAL_READ_ONLY');
   if(op.action==='catalog.singer-key.write'){await authorizeSingerKey(tx,a,op);return;}
   if(['catalog.variant.write','catalog.variant.copy','catalog.variant.grant'].includes(op.action))return;
-  if(op.action==='catalog.projector'){admin(a);return;}
+  if(op.action==='catalog.projector'){admin(a,false);return;}
   if(op.action==='catalog.variant.adopt'){admin(a,false);return;}
   if(op.action==='song.sync' || op.action==='song.trash'){await authorizeCatalogEditor(tx,a);return;}
-  if(['proposal.decide','song.restore'].includes(op.action)){await authorizeMusic(tx,a,'approve');return;}
+  if(op.action==='song.restore'){await authorizeMusic(tx,a,'approve');return;}
   if(op.action==='song.purge'){await authorizeMusic(tx,a,'purge');return;}
-  if(['setlist.write','setlist.publish','event.write','performance.confirm','performance.void'].includes(op.action)){
+  if(['setlist.write','setlist.publish','setlist.singer-key','event.write','performance.confirm','performance.void'].includes(op.action)){
     const band=id(op.document.bandId);await authorizeMusic(tx,a,op.action==='setlist.publish'?'setlist.publish':'setlist.write',band);return;
   }
   ensure(false);
@@ -54,21 +54,11 @@ export async function authorizeOperation(tx:Transaction,a:Identity,op:Operation)
 export async function applyOperation(tx:Transaction,a:Identity,op:Operation):Promise<unknown>{
   if(op.action==='catalog.singer-key.write')return applySingerKey(tx,a,op);
   const handled=await songbook(tx,a,op) ?? await applyArrangement(tx,a,op) ?? await collaboration(tx,a,op);if(handled!==undefined)return handled;
-  const d=object(op.document,['song','baseRevision']);const song=validateSong(d.song),songId=id(song.id);
-  ensure(!await row(tx,"SELECT 1 FROM sync_changes WHERE workspace_id=? AND entity_type='song' AND entity_id=? AND json_extract(document_json,'$.purged')=1 LIMIT 1",a.workspace,songId),409,'HISTORY_PROTECTED');
-  const current=await row(tx,'SELECT * FROM songs WHERE workspace_id=? AND id=?',a.workspace,songId);
-  ensure((current?Number(current.version):0)===op.baseVersion,409,'CONFLICT');
-  ensure(!current || current.deleted_at===null,409,'CONFLICT');
-  ensure(d.baseRevision===(current?Number(current.current_revision):null),409,'CONFLICT');
-  ensure(!await row(tx,'SELECT 1 FROM song_proposals WHERE workspace_id=? AND id=?',a.workspace,op.entityId),409,'CONFLICT');
-  await tx.execute(statement('INSERT INTO song_proposals(workspace_id,id,song_id,base_revision,author_user_id,song_json) VALUES (?,?,?,?,?,?)',a.workspace,op.entityId,songId,d.baseRevision as number|null,a.user,JSON.stringify(song)));
-  const result={entityId:op.entityId,version:1,status:'pending'};
-  await feed(tx,a,op,'proposal',op.entityId,1,{id:op.entityId,songId,baseRevision:d.baseRevision,authorUserId:a.user,song});
-  await audit(tx,a,'song.propose',op.entityId);return result;
+  ensure(false);
 }
 export async function syncOperations(req:Request,db:Client,path:string,hash:string){
   if(path!=='/sync/operations' || req.method!=='POST')return undefined;
-  const b=await body(req,['operations']);ensure(Array.isArray(b.operations) && b.operations.length>0 && b.operations.length<=20);
+  const b=await body(req,['operations'],[],64*1024);ensure(Array.isArray(b.operations) && b.operations.length>0 && b.operations.length<=20);
   const operations=b.operations.map(value=>{const op=object(value,['id','action','entityId','baseVersion','document']);id(op.id);id(op.entityId);version(op.baseVersion);ensure(typeof op.action==='string');ensure(op.document && typeof op.document==='object' && !Array.isArray(op.document));return op as Operation;});
   ensure(new Set(operations.map(o=>o.id)).size===operations.length);
   ensure(operations.reduce((n,o)=>n+(Array.isArray(o.document.entries)?o.document.entries.length:0)+(Array.isArray(o.document.participants)?o.document.participants.length:0),0)<=100);
