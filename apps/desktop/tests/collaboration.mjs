@@ -81,9 +81,19 @@ let browser;
           assert(actions.some(a=>a.operation?.kind==='createMember' && a.operation.name==='John Doe'));
           await page.getByLabel('Nombre de John Doe',{exact:true}).fill('John Editado');
           await page.getByLabel('Rol de John Doe',{exact:true}).selectOption('editor');
+          const cancelled=page.waitForEvent('dialog');
+          const cancelClick=page.getByRole('button',{name:'Guardar cambios'}).click();
+          const cancelDialog=await cancelled;
+          assert.match(cancelDialog.message(),/John Doe.*Editor/);
+          await cancelDialog.dismiss();
+          await cancelClick;
+          assert.equal(actions.filter(a=>a.operation?.kind==='updateMember').length,0);
+          page.once('dialog',d=>d.accept());
           await page.getByRole('button',{name:'Guardar cambios'}).click();
           await page.getByText('John Editado',{exact:true}).waitFor();
-          assert(actions.some(a=>a.operation?.kind==='updateMember' && a.operation.user===member && a.operation.displayName==='John Editado' && a.operation.role==='editor'));
+          assert.deepEqual(actions.filter(a=>a.operation?.kind==='updateMember').map(a=>a.operation),[
+            {kind:'updateMember',user:member,displayName:'John Editado',role:'editor',expectedVersion:1},
+          ]);
           await page.getByRole('button',{name:'Generar invitación individual'}).click();
           await page.getByLabel('Vínculo de un uso (privado)').waitFor();
           assert(actions.some(a=>a.operation?.kind==='inviteMember' && a.operation.user===member));
@@ -112,9 +122,18 @@ let browser;
           assert(actions.some(a=>a.action==='link' && a.token==='b'.repeat(64) && a.name==='' && !a.profileId && !a.existingProfileId));
           await page.getByRole('button',{name:'Integrantes'}).click();
           await page.getByRole('button',{name:'Cargar integrantes'}).click();
+          const cancelledDelete=page.waitForEvent('dialog');
+          const deleteClick=page.getByRole('button',{name:'Eliminar integrante'}).click();
+          const deleteDialog=await cancelledDelete;
+          assert.match(deleteDialog.message(),/Eliminar.*John Editado/);
+          await deleteDialog.dismiss();
+          await deleteClick;
+          assert.equal(actions.filter(a=>a.operation?.kind==='deleteMember').length,0);
           page.once('dialog',d=>d.accept());
           await page.getByRole('button',{name:'Eliminar integrante'}).click();
-          assert(actions.some(a=>a.operation?.kind==='deleteMember' && a.operation.user===member));
+          assert.deepEqual(actions.filter(a=>a.operation?.kind==='deleteMember').map(a=>a.operation),[
+            {kind:'deleteMember',user:member},
+          ]);
           await page.getByText('Sin integrantes cargados.').waitFor();
           await page.getByRole('button',{name:'Invitaciones y dispositivos'}).click();
           await page.getByRole('button',{name:'Ver dispositivos'}).click();

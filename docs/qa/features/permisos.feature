@@ -1,6 +1,15 @@
 # language: es
 Característica: Permisos
 
+  @QA-PER-005 @P0 @integración @parcial
+  Escenario: Confirmar expresamente los cambios de rol y la baja de un integrante
+    # Entorno: Chromium con IPC Desktop simulado; autoridad real y aceptación física se verifican por separado
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop: crear integrante y seleccionar perfil existente
+    Dado un administrador que cambia el rol de un integrante
+    Cuando cancela la confirmación que identifica al integrante y el nuevo rol
+    Entonces no sale una orden de modificación
+    Y al confirmar una sola vez sale exactamente una orden versionada sin solicitar contraseña
+
   @QA-PER-001 @P0 @integración @automatizada
   Escenario: Conservar propietario y último administrador
     # Entorno: Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto

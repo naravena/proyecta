@@ -10,7 +10,7 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | B · Multidispositivo | bloqueado | Lista con dispositivo actual y revocación individual verificadas sobre el vínculo legado. Falta decidir confirmación y recuperación sin reducir las garantías de las sesiones restringidas. |
 | C · Autorización y aislamiento | pendiente | Verificar operación, iglesia, grupo, identidad y autor con sesiones simultáneas. |
 | D · Administradores y roles | bloqueado | Falta definir relevo y ámbito de dirección; mantener la coexistencia de modelos. |
-| E · Operaciones sensibles | pendiente | Confirmación según REQ-ID-007, separada del refuerzo de identidad. |
+| E · Operaciones sensibles | implementado | Confirmación nominal de roles, dirección y bajas sin pedir contraseña. Cancelación y orden única comprobadas en Desktop simulado; faltan aceptación cruzada y cobertura de cambios de dirección con el modelo final. |
 | F · Acceso local y offline | bloqueado | Falta decidir quién selecciona modo local y el tratamiento de la caché, borradores y colas. |
 | G · Sincronización multidispositivo | pendiente | Verificar conflictos, reconexión y colas sin duplicados ni cambios en directo. |
 | H · Superadministración | bloqueado | CRUD pendiente; el alcance de los controles del reset ampliado requiere decisión. |
@@ -18,6 +18,8 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | J · Regresión y aceptación | pendiente | Separar regresión automatizada, integración local y aceptación física. |
 
 ## Registro
+
+- S7.1-E, corte independiente: antes de cambiar rol o dirección, Desktop y Ensayo identifican la acción y su destinatario en una confirmación; la baja conserva su confirmación. Renombrar no solicita confirmación de rol ni vuelve a enviar ese campo. QA-PER-005 (parcial): RED por ausencia de confirmación, GREEN con cancelación sin IPC y una única orden versionada tras confirmar el rol; la baja también cancela sin IPC. Clientes 14/14 y trazabilidad regenerada. La confirmación operativa no modifica la autorización ni los mecanismos de refuerzo.
 
 - S7.1-B, corte independiente: `GET /sessions` identifica el dispositivo de la credencial consultada; Desktop y Ensayo lo distinguen sin usar el nombre como ID. La lista Desktop queda separada por perfil. QA-AUT-030: RED por falta del indicador; GREEN con dos sesiones distintas, identidad común y revocación de una sin cerrar la otra (API local); UI Desktop simulada y regresión de clientes 14/14. No cambia cómo se autoriza el vínculo ni la recuperación.
 

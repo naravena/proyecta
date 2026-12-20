@@ -914,11 +914,13 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
           btn.onclick = runSafe(async () => {
             const displayName = host.querySelector(`[data-sh-name="${idx}"]`).value.trim();
             if (!displayName) throw new Error("Introduce un nombre válido para el integrante.");
-            const role = host.querySelector(`[data-sh-role="${idx}"]`).value;
+            const role = host.querySelector(`[data-sh-role="${idx}"]`);
+            const roleChanged = role.value !== person.role;
+            if (roleChanged && !confirm(`¿Cambiar el rol de «${person.displayName}» a «${role.selectedOptions[0].textContent}»?`)) return;
             await send({
               action: "account",
               id: prof.id,
-              operation: { kind: "updateMember", user: person.userId, displayName, role, expectedVersion: person.version },
+              operation: { kind: "updateMember", user: person.userId, displayName, ...(roleChanged ? { role: role.value } : {}), expectedVersion: person.version },
             });
             await reloadMembers();
             setMessage(`Integrante actualizado: ${displayName}.`);
@@ -1015,6 +1017,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       const m = currentBand.members[Number(btn.dataset.shDir)];
       const info = bandRoles.find((r) => r.userId === m.userId);
       btn.onclick = runSafe(async () => {
+        if (!confirm(`¿Asignar la dirección de «${currentBand.name}» a «${m.displayName}»?`)) return;
         await send({ action: "account", id: prof.id, operation: { kind: "setBandMemberRole", band: currentBand.id, user: m.userId, role: "director", expectedVersion: info.version } });
         rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
         await refresh();
@@ -1024,6 +1027,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       const m = currentBand.members[Number(btn.dataset.shUndir)];
       const info = bandRoles.find((r) => r.userId === m.userId);
       btn.onclick = runSafe(async () => {
+        if (!confirm(`¿Retirar a «${m.displayName}» la dirección de «${currentBand.name}»?`)) return;
         await send({ action: "account", id: prof.id, operation: { kind: "setBandMemberRole", band: currentBand.id, user: m.userId, role: "member", expectedVersion: info.version } });
         rosterCache = await send({ action: "account", id: prof.id, operation: { kind: "members" } });
         await refresh();

@@ -567,6 +567,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         text(row, `${member.displayName}${roleInfo ? ` · ${roleInfo.role}` : ""}`);
         if (isChurchAdmin() && roleInfo && !roleInfo.protected && roleInfo.role !== "director") {
           button(row, "Hacer director (admin)", async () => {
+            if (!confirm(`¿Asignar la dirección de «${selectedBand.name}» a «${member.displayName}»?`)) return;
             await send({
               action: "account",
               id: requireProfile(),
@@ -582,6 +583,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
           });
         } else if (isChurchAdmin() && roleInfo?.role === "director") {
           button(row, "Quitar dirección (admin)", async () => {
+            if (!confirm(`¿Retirar a «${member.displayName}» la dirección de «${selectedBand.name}»?`)) return;
             await send({
               action: "account",
               id: requireProfile(),
@@ -638,6 +640,8 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
           button(row, "Guardar cambios", async () => {
             const displayName = nameInput.value.trim();
             if (!displayName) throw new Error("Introduce un nombre válido para el integrante.");
+            const roleChanged = roleSelect.value !== person.role;
+            if (roleChanged && !confirm(`¿Cambiar el rol de «${person.displayName}» a «${roleSelect.selectedOptions[0].textContent}»?`)) return;
             const id = requireProfile();
             await send({
               action: "account",
@@ -646,7 +650,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
                 kind: "updateMember",
                 user: person.userId,
                 displayName,
-                role: roleSelect.value,
+                ...(roleChanged ? { role: roleSelect.value } : {}),
                 expectedVersion: person.version,
               },
             });
