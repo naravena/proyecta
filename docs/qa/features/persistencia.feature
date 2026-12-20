@@ -202,3 +202,19 @@ Característica: Persistencia
     Cuando se validan previo a cualquier restauración
     Entonces se rechazan bytes corruptos o truncados, versiones incompatibles, rutas traversal y bombas de compresión sin aplicar cambios
 
+  @QA-PST-026 @P0 @integración @automatizada
+  Escenario: Creación de copia respalda la lista permitida y excluye credenciales, sesiones, caché e historial compartido
+    # Entorno: Windows y Android; Rust/SQLite local con instantánea coherente, sin servicios externos
+    # Prueba: crates/songbook-store/src/backup.rs :: create_backup_exports_allowlist_under_concurrent_writes_and_excludes_secrets
+    Dado un espacio local con canciones, repertorios, variantes propias, medios, credenciales, sesiones y caché de iglesia
+    Cuando se crea una copia manual incluso con escrituras concurrentes
+    Entonces incluye el estado coherente permitido y excluye bóvedas, tokens, caché compartida, historial y datos de otros integrantes
+
+  @QA-PST-027 @P0 @integración @automatizada
+  Escenario: Copias automáticas diarias nativas rotan siete copias y preservan la copia anterior al cancelar o fallar
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/backup.rs :: auto_daily_backups_rotate_seven_and_cancel_or_failure_preserves_prior_file
+    Dado un directorio de copias automáticas y una copia destino previa válida
+    Cuando rotan copias diarias o se cancela/interrumpe una creación nueva
+    Entonces retiene como máximo siete copias diarias automáticas, la pre-migración permanece intacta y la copia previa no se daña ni queda incompleta
+

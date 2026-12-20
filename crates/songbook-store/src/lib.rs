@@ -1,5 +1,6 @@
 //! Transactional on-device storage. A failed edit never changes the saved library.
 pub mod api;
+pub mod backup;
 pub mod cloud;
 pub mod collaboration;
 mod legacy;
@@ -25,6 +26,7 @@ impl SongbookStore {
         }
         connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS rehearsal_state (id INTEGER PRIMARY KEY CHECK(id=1), document TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS local_detached_variants (id TEXT PRIMARY KEY NOT NULL, song_id TEXT NOT NULL, document TEXT NOT NULL);
             PRAGMA user_version=2;").map_err(|error| error.to_string())?;
         connection
             .execute_batch(&format!("{}{}", cloud::SCHEMA, api::SCHEMA))
