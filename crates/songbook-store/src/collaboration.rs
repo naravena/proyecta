@@ -511,7 +511,10 @@ fn profile_from_auth(base: String, name: String, response: Value) -> Result<Prof
         user_id,
         workspace_id,
         workspace_name,
-        display_name: name,
+        display_name: response["displayName"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or(name),
         session,
         bands: Vec::new(),
     })
@@ -691,6 +694,13 @@ pub enum AccountCommand {
         #[serde(default, deserialize_with = "parse_optional_uuid")]
         band: Option<Uuid>,
     },
+    InviteMember {
+        #[serde(deserialize_with = "parse_required_uuid")]
+        user: Uuid,
+    },
+    RevokeInvitation {
+        invitation: String,
+    },
     CreateBand {
         name: String,
         #[serde(deserialize_with = "parse_required_uuid")]
@@ -782,6 +792,10 @@ pub async fn dispatch(
                 .map_err(|_| "Sesión no válida")?;
             let result = match operation {
                 AccountCommand::Invitation { band } => client.invitation(band).await,
+                AccountCommand::InviteMember { user } => client.invite_member(user).await,
+                AccountCommand::RevokeInvitation { invitation } => {
+                    client.revoke_invitation(&invitation).await
+                }
                 AccountCommand::CreateBand { name, operation } => {
                     client.create_band(name, operation).await
                 }

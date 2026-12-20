@@ -1,5 +1,26 @@
 # Estado
 
+## Checklist S7.1
+
+Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta verificar), **verificado** (criterios del bloque comprobados).
+
+| Bloque | Estado | Evidencia o siguiente acción |
+| --- | --- | --- |
+| A · Incorporación individual | bloqueado | API y consumidores implementados; transición/entrega sin ratificar y App Links/APK física pendientes. QA-INT-006 parcial. |
+| B · Multidispositivo | bloqueado | Falta decidir confirmación y recuperación sin reducir las garantías de las sesiones restringidas. |
+| C · Autorización y aislamiento | pendiente | Verificar operación, iglesia, grupo, identidad y autor con sesiones simultáneas. |
+| D · Administradores y roles | bloqueado | Falta definir relevo y ámbito de dirección; mantener la coexistencia de modelos. |
+| E · Operaciones sensibles | pendiente | Confirmación según REQ-ID-007, separada del refuerzo de identidad. |
+| F · Acceso local y offline | bloqueado | Falta decidir quién selecciona modo local y el tratamiento de la caché, borradores y colas. |
+| G · Sincronización multidispositivo | pendiente | Verificar conflictos, reconexión y colas sin duplicados ni cambios en directo. |
+| H · Superadministración | bloqueado | CRUD pendiente; el alcance de los controles del reset ampliado requiere decisión. |
+| I · Integración y experiencia | pendiente | Paridad Desktop, Android y PWA sobre las fuentes compartidas. |
+| J · Regresión y aceptación | pendiente | Separar regresión automatizada, integración local y aceptación física. |
+
+## Registro
+
+- S7.1-A, consumidores: emisión y revocación del vínculo mostrado desde el integrante elegible; inspección individual sin identidad antes de aceptar, formulario sin selector y nombre oficial tras aceptar. Desktop integrado y UI compartida de Ensayo, con adaptadores Rust/PWA. Conservada la emisión/aceptación general a la espera de decisión. RED: inspección individual no reconocida (400); GREEN: API 30/30, PWA/API 2/2 (Chromium móvil), clientes 14/14 (IPC simulado y puente Rust en regresión), songbook-store 41/41 y turso-sync local-tests 8/8 en ejecuciones separadas, herramientas/contrato 21/21, TypeScript y check-qa correctos. No equivale a aceptación de APK ni WebView2 físico.
+
 - S7.1-A, corte API local: incorporaciones individuales de perfiles no privilegiados sin dispositivo (REQ-ID-006; QA-INT-004/005). El código caduca, se puede revocar y se consume en la misma transacción que el alta de dispositivo y sesión; no enumera perfiles ni cambia el UUID, nombre o permisos. Migración aditiva `0008`; no se aplicó fuera de las bases de prueba. REQ-ID-012 y REQ-SYNC-009 documentan la decisión multidispositivo, todavía sin aceptación. RED: dos pruebas nuevas fallaron por falta del contrato; GREEN: API workerd/libSQL local 30/30 y TypeScript correctos. La matriz pasa de 183 a 185 escenarios (172 a 174 automatizados declarados); no acredita App Links, clientes físicos ni Turso remoto. Pendiente: decidir la transición de invitaciones generales y la entrega, completar los consumidores y definir vinculación/recuperación sin rebajar `selected_profile_sessions`. Más adelante: relevo y dirección del administrador, ámbito del modo solo local y destino de cachés/colas, controles de restablecimiento ampliado. Sin push ni despliegue.
 
 - S6 cerrada: nueve bloques revisados; decisiones vigentes en [especificaciones](docs/specs/README.md) y trabajo pendiente en el [backlog S7](docs/ROADMAP.md#s7--backlog-priorizado-tras-la-ratificación-s6). check-qa y git diff --check correctos; 76 requisitos, 36 sin escenario, 181/183 escenarios vinculados. Solo documentación; sin push ni despliegue. Siguiente: preparar el primer corte S7 de identidad y permisos contra entornos sintéticos.

@@ -264,12 +264,12 @@ export async function dispatch(r) {
     }
     case 'status':
     case 'syncStatus':return status();
-    case 'invitationProfiles': return request({base:r.base},'/invitations/profiles',{token:r.token});
+    case 'invitationProfiles': return request({base:r.base},'/invitations/profiles',{token:r.token,includeKind:true});
     case 'link': {
       if (!key && !localOpen) throw new Error('Abre perfiles');
       const epoch=generation;
       const existing = r.existingProfileId ? profile(r.existingProfileId) : null;
-      const result=await request({base:r.base,session:existing?.session},'/invitations/accept',{token:r.token,displayName:r.name,deviceLabel:r.label,...(existing?{linkExisting:true}:{}),...(r.profileId?{profileId:r.profileId}:{})});
+      const result=await request({base:r.base,session:existing?.session},'/invitations/accept',{token:r.token,...(r.name?{displayName:r.name}:{}),deviceLabel:r.label,...(existing?{linkExisting:true}:{}),...(r.profileId?{profileId:r.profileId}:{})});
       if (generation!==epoch) throw new Error('El perfil cambió');
       return saveAuthProfile(r.base, r.name, result);
     }
@@ -385,6 +385,11 @@ export async function dispatch(r) {
       if(op.kind==='sessions') return request(p,'/sessions');
       if(op.kind==='reinforce') return request(p,'/admin/reinforce',{password:op.password});
       if(op.kind==='invitation') return request(p,'/invitations',op.band?{bandId:op.band}:{});
+      if(op.kind==='inviteMember') return request(p,'/invitations',{userId:op.user});
+      if(op.kind==='revokeInvitation'){
+        if (!/^[a-f0-9]{64}$/.test(op.invitation)) throw new Error('Invitación no válida');
+        return request(p,'/invitations/'+op.invitation,undefined,'DELETE');
+      }
       if(op.kind==='createBand') return request(p,'/bands',{name:op.name},'POST',op.operation);
       if(op.kind==='members') return request(p,'/members');
       if(op.kind==='createMember') return request(p,'/members',{displayName:op.name},undefined,op.operation);

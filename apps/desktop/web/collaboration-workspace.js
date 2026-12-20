@@ -509,25 +509,45 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     const linkHost = contentEl.querySelector("#shared-link-host");
     linkHost.innerHTML = `
       <label>Código o enlace de invitación <input class="field" id="shared-link-code" type="password" autocomplete="off" /></label>
-      <button type="button" class="btn" id="shared-load-profiles">Consultar perfiles de la iglesia</button>
+      <button type="button" class="btn" id="shared-load-profiles">Comprobar invitación</button>
+      <div id="shared-legacy-invite">
       <label>Perfil existente <select class="field" id="shared-invite-profile"><option value="">Crear identidad nueva</option></select></label>
       ${hasProfiles ? `<label>Identidad al unirte <select class="field" id="shared-link-existing"><option value="">Nueva identidad en este dispositivo</option>${profiles.map((p) => `<option value="${esc(p.id)}">Unir a ${esc(p.displayName)} (${esc(p.workspaceName || p.workspaceId)})</option>`).join("")}</select></label>` : ""}
-      <div class="win-form-grid">
         <label>Nombre visible <input class="field" id="shared-link-name" /></label>
-        <label>Nombre de este dispositivo <input class="field" id="shared-link-label" value="Proyecta" /></label>
       </div>
+      <label>Nombre de este dispositivo <input class="field" id="shared-link-label" value="Proyecta" /></label>
       <div class="win-actions-row"><button type="button" class="btn primary" id="shared-link-submit">Vincular dispositivo</button></div>`;
+    const codeInput = linkHost.querySelector("#shared-link-code");
+    const legacy = linkHost.querySelector("#shared-legacy-invite");
+    const inviteProfile = linkHost.querySelector("#shared-invite-profile");
+    const existing = linkHost.querySelector("#shared-link-existing");
+    const name = linkHost.querySelector("#shared-link-name");
+    let individual = false;
+    codeInput.oninput = () => {
+      individual = false;
+      legacy.hidden = false;
+      inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
+      if (existing) existing.value = "";
+    };
     linkHost.querySelector('#shared-load-profiles').onclick = runSafe(async () => {
-      const {server,secret}=parseInviteInput(linkHost.querySelector('#shared-link-code').value,'','');
+      const raw = codeInput.value;
+      const {server,secret}=parseInviteInput(raw,'','');
       const result=await send({action:'invitationProfiles',base:server,token:secret});
-      const select=linkHost.querySelector('#shared-invite-profile');
-      select.innerHTML='<option value="">Crear identidad nueva</option>'+result.profiles.map(p=>`<option value="${esc(p.userId)}">${esc(p.displayName)}</option>`).join('');
+      if (raw !== codeInput.value) return;
+      individual = result.kind === "individual";
+      legacy.hidden = individual;
+      inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
+      if (individual) {
+        setStatus("Invitación individual válida. Confirma para incorporar este dispositivo.");
+      } else {
+        for (const p of result.profiles) inviteProfile.add(new Option(p.displayName, p.userId));
+      }
     });
-    linkHost.querySelector('#shared-invite-profile').onchange = e => { if(e.target.value) linkHost.querySelector('#shared-link-name').value=e.target.selectedOptions[0].textContent; };
+    inviteProfile.onchange = () => { if (inviteProfile.value) name.value = inviteProfile.selectedOptions[0].textContent; };
     linkHost.querySelector("#shared-link-submit").onclick = runSafe(async () => {
-      const codeInput = linkHost.querySelector("#shared-link-code");
-      const existingProfileId = linkHost.querySelector("#shared-link-existing")?.value || "";
-      if(existingProfileId && linkHost.querySelector('#shared-invite-profile').value) throw new Error('Elige un perfil de la iglesia o una identidad vinculada, no ambos.');
+      const existingProfileId = individual ? "" : existing?.value;
+      const profileId = individual ? "" : inviteProfile.value;
+      if(existingProfileId && profileId) throw new Error('Elige un perfil de la iglesia o una identidad vinculada, no ambos.');
       const raw = codeInput.value;
       codeInput.value = "";
       const { server, secret } = parseInviteInput(raw, "", "");
@@ -535,10 +555,10 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         action: "link",
         base: server,
         token: secret,
-        name: linkHost.querySelector("#shared-link-name").value,
+        name: individual ? "" : name.value,
         label: linkHost.querySelector("#shared-link-label").value,
         ...(existingProfileId ? { existingProfileId } : {}),
-        ...(linkHost.querySelector('#shared-invite-profile').value ? {profileId:linkHost.querySelector('#shared-invite-profile').value} : {}),
+        ...(profileId ? { profileId } : {}),
       });
       if (linked?.linkedProfileId) {
         selectedProfileId = linked.linkedProfileId;
@@ -876,9 +896,18 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
               <option value="admin" ${person.role === "admin" ? "selected" : ""}>Administrador</option>
             </select>
             <button type="button" class="small-btn primary" data-sh-save-member="${idx}">Guardar cambios</button>
+            ${person.canInvite ? `<button type="button" class="small-btn" data-sh-invite-member="${idx}">Generar invitación individual</button><div data-sh-member-invitation="${idx}"></div>` : ""}
             ${person.userId !== prof.userId ? `<button type="button" class="small-btn danger" data-sh-delete-member="${idx}">Eliminar integrante</button>` : ""}
           </div>` : ""}
         </div>`).join("");
+        host.querySelectorAll("[data-sh-invite-member]").forEach((btn) => {
+          const idx = Number(btn.dataset.shInviteMember);
+          const person = rosterCache.members[idx];
+          btn.onclick = runSafe(async () => {
+            const result = await send({ action: "account", id: prof.id, operation: { kind: "inviteMember", user: person.userId } });
+            await showInvitation(prof, result, host.querySelector(`[data-sh-member-invitation="${idx}"]`), person.displayName);
+          });
+        });
         host.querySelectorAll("[data-sh-save-member]").forEach((btn) => {
           const idx = Number(btn.dataset.shSaveMember);
           const person = rosterCache.members[idx];
@@ -1011,6 +1040,45 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     });
   }
 
+  async function showInvitation(prof, res, box, recipient) {
+    const code = new URL(prof.base === DEFAULT_API_BASE ? DEFAULT_PWA_ORIGIN : prof.base);
+    code.hash = res.token;
+    let qrImg = "";
+    try {
+      const qr = await send({ action: "qr", text: code.href });
+      if (qr?.svg) qrImg = `<img class="lan-qr" src="data:image/svg+xml;base64,${btoa(qr.svg)}" alt="Código QR temporal" style="width:150px;height:150px;margin-top:8px" />`;
+    } catch { /* optional */ }
+    box.innerHTML = `<div class="win-form-stack" style="margin-top:10px">
+      <label>Vínculo de un uso (privado) <input class="field" data-sh-inv-url type="password" readonly value="${esc(code.href)}" /></label>
+      <div class="win-actions-row">
+        <button type="button" class="small-btn" data-sh-toggle-url>Mostrar / ocultar</button>
+        <button type="button" class="small-btn primary" data-sh-copy-url>Copiar código</button>
+      </div>
+      <small>Caduca: ${esc(new Date(res.expiresAt).toLocaleString())}</small>
+      ${qrImg}
+    </div>`;
+    box.querySelector("[data-sh-toggle-url]").onclick = () => {
+      const inp = box.querySelector("[data-sh-inv-url]");
+      inp.type = inp.type === "password" ? "text" : "password";
+    };
+    box.querySelector("[data-sh-copy-url]").onclick = async () => {
+      await navigator.clipboard?.writeText(code.href);
+      setStatus("Código de vinculación copiado.");
+    };
+    if (recipient && res.invitationId) {
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "small-btn danger";
+      revoke.textContent = "Revocar invitación";
+      revoke.onclick = runSafe(async () => {
+        if (!confirm(`¿Revocar la invitación de «${recipient}»?`)) return;
+        await send({ action: "account", id: prof.id, operation: { kind: "revokeInvitation", invitation: res.invitationId } });
+        box.textContent = "Invitación revocada";
+      });
+      box.append(revoke);
+    }
+  }
+
   function renderInvitesSection() {
     setSaveAvailability(false);
     const prof = state.profiles?.find((p) => p.id === selectedProfileId);
@@ -1039,31 +1107,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
       const band = contentEl.querySelector("#sh-inv-band").value || null;
       const op = kind === "deviceLink" ? { kind: "deviceLink" } : { kind: "invitation", band };
       const res = await send({ action: "account", id: prof.id, operation: op });
-      const code = new URL(prof.base === DEFAULT_API_BASE ? DEFAULT_PWA_ORIGIN : prof.base);
-      code.hash = res.token;
-      const box = contentEl.querySelector("#sh-invite-result");
-      let qrImg = "";
-      try {
-        const qr = await send({ action: "qr", text: code.href });
-        if (qr?.svg) qrImg = `<img class="lan-qr" src="data:image/svg+xml;base64,${btoa(qr.svg)}" alt="Código QR temporal" style="width:150px;height:150px;margin-top:8px" />`;
-      } catch { /* optional */ }
-      box.innerHTML = `<div class="win-form-stack" style="margin-top:10px">
-        <label>Vínculo de un uso (privado) <input class="field" id="sh-inv-url" type="password" readonly value="${esc(code.href)}" /></label>
-        <div class="win-actions-row">
-          <button type="button" class="small-btn" id="sh-toggle-url">Mostrar / ocultar</button>
-          <button type="button" class="small-btn primary" id="sh-copy-url">Copiar código</button>
-        </div>
-        <small>Caduca: ${esc(new Date(res.expiresAt).toLocaleString())}</small>
-        ${qrImg}
-      </div>`;
-      box.querySelector("#sh-toggle-url").onclick = () => {
-        const inp = box.querySelector("#sh-inv-url");
-        inp.type = inp.type === "password" ? "text" : "password";
-      };
-      box.querySelector("#sh-copy-url").onclick = async () => {
-        await navigator.clipboard?.writeText(code.href);
-        setStatus("Código de vinculación copiado.");
-      };
+      await showInvitation(prof, res, contentEl.querySelector("#sh-invite-result"));
     });
 
     contentEl.querySelector("#sh-gen-invite").onclick = issue("invitation");

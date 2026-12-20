@@ -185,9 +185,11 @@ impl ApiClient {
         };
         let mut payload = serde_json::json!({
             "token": token,
-            "displayName": display_name,
             "deviceLabel": device_label
         });
+        if !display_name.is_empty() {
+            payload["displayName"] = serde_json::json!(display_name);
+        }
         if existing_session.is_some() {
             payload["linkExisting"] = serde_json::json!(true);
         }
@@ -201,7 +203,7 @@ impl ApiClient {
         Self::new_anonymous(base)?
             .request(
                 "/invitations/profiles",
-                Some(serde_json::json!({"token":token})),
+                Some(serde_json::json!({"token":token,"includeKind":true})),
             )
             .await
     }
@@ -421,6 +423,22 @@ impl ApiClient {
     pub async fn device_link(&self) -> Result<Value, ApiFailure> {
         self.request("/devices/link", Some(serde_json::json!({})))
             .await
+    }
+    pub async fn invite_member(&self, user: Uuid) -> Result<Value, ApiFailure> {
+        self.request("/invitations", Some(serde_json::json!({"userId":user})))
+            .await
+    }
+    pub async fn revoke_invitation(&self, invitation: &str) -> Result<Value, ApiFailure> {
+        if invitation.len() != 64 || !invitation.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(ApiFailure::InvalidRequest);
+        }
+        self.request_method(
+            &format!("/invitations/{invitation}"),
+            None,
+            Some(Method::DELETE),
+            None,
+        )
+        .await
     }
     pub async fn revoke(&self, device: Option<Uuid>) -> Result<Value, ApiFailure> {
         self.request_method(

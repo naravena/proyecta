@@ -111,10 +111,10 @@
       "post": {
         "operationId": "post_invitation_profiles",
         "x-phase": 3,
-        "summary": "List selectable non-privileged profiles using a legacy general invitation",
+        "summary": "Inspect an invitation without listing profiles for individual onboarding",
         "security": [],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["token"], "properties": {"token": {"type": "string", "pattern": "^[a-f0-9]{64}$", "writeOnly": true}}}}}},
-        "responses": {"200": {"description": "Selectable profiles scoped to the invitation"}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["token"], "properties": {"token": {"type": "string", "pattern": "^[a-f0-9]{64}$", "writeOnly": true}, "includeKind": {"type": "boolean"}}}}}},
+        "responses": {"200": {"description": "Selectable profiles for a legacy general invitation; with includeKind=true, a valid individual invitation returns kind=individual and an empty profiles array."}, "401": {"$ref": "#/components/responses/Error401"}, "403": {"$ref": "#/components/responses/Error403"}, "429": {"$ref": "#/components/responses/Error429"}}
       }
     },
     "/members": {
@@ -131,7 +131,7 @@
       "post": {
         "operationId": "post_invitations_accept",
         "summary": "Consume an invitation and issue a device session",
-        "description": "Individual onboarding uses the designated existing identity without changing its name or permissions. It rejects profileId and linkExisting=true. Used, expired, revoked or no longer eligible individual invitations return 401.",
+        "description": "Individual onboarding uses the designated existing identity without changing its name or permissions and returns its canonical displayName with the session. It rejects profileId and linkExisting=true. Used, expired, revoked or no longer eligible individual invitations return 401.",
         "x-phase": 3,
         "responses": {
           "200": {

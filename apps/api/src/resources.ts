@@ -1,7 +1,7 @@
 import type {Client} from '@libsql/client/web';
 import {write,row,statement,authenticate,admin,bandMember,audit} from './database';
 import {ensure,now,uuid,token,digest,body,id,name} from './security';
-import {canEnrollProfile} from './permissions';
+import {INITIAL_ENROLLMENT_FILTER,enrollmentProfile} from './permissions';
 
 export async function resources(req:Request,db:Client,path:string,hash:string):Promise<unknown|undefined>{
   const method=req.method;
@@ -32,10 +32,12 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
   if(path==='/members' && method==='GET')return write(db,async tx=>{
     const a=await authenticate(tx,hash);
     const members=(await tx.execute(statement(`SELECT m.user_id AS userId,u.display_name AS displayName,m.role,m.version,
-      CASE WHEN o.user_id IS NOT NULL THEN 1 ELSE 0 END AS isOwner
+      CASE WHEN o.user_id IS NOT NULL THEN 1 ELSE 0 END AS isOwner,
+      (?='admin' AND m.user_id IN (SELECT m.user_id FROM workspace_members m WHERE ${INITIAL_ENROLLMENT_FILTER})) AS canInvite
       FROM workspace_members m JOIN users u ON u.id=m.user_id
       LEFT JOIN workspace_owners o ON o.workspace_id=m.workspace_id AND o.user_id=m.user_id
-      WHERE m.workspace_id=? AND m.deleted_at IS NULL ORDER BY u.display_name,m.user_id`,a.workspace))).rows.map(m=>({...m,isOwner:Boolean(m.isOwner)}));
+      WHERE m.workspace_id=? AND m.deleted_at IS NULL ORDER BY u.display_name,m.user_id`,a.role,a.workspace,null,null,a.workspace))).rows
+      .map(m=>({...m,isOwner:Boolean(m.isOwner),canInvite:Boolean(m.canInvite)}));
     const bandMembers=(await tx.execute(statement(`SELECT m.band_id AS bandId,m.user_id AS userId,u.display_name AS displayName,m.role,m.protected,m.version
       FROM band_members m JOIN bands b ON b.workspace_id=m.workspace_id AND b.id=m.band_id
       JOIN users u ON u.id=m.user_id JOIN workspace_members w ON w.workspace_id=m.workspace_id AND w.user_id=m.user_id
@@ -68,7 +70,7 @@ export async function resources(req:Request,db:Client,path:string,hash:string):P
       const a=await authenticate(tx,hash);
       if(user){
         admin(a,false);
-        ensure(await canEnrollProfile(tx,a.workspace,user),403,'FORBIDDEN');
+        ensure(await enrollmentProfile(tx,a.workspace,user),403,'FORBIDDEN');
         await tx.execute(statement(`INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at,target_user_id,initial_enrollment)
           VALUES (?,?,?,?,?,1)`,digest(secret),a.workspace,a.user,expires,user));
         await audit(tx,a,'invitation.create',user);

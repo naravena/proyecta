@@ -54,7 +54,7 @@ export function sharedChurchMarkup() {
       <button type="button" class="button ${active && !revoked ? 'primary' : ''}" data-action="shared-library">Abrir perfiles y colaboración</button>
       <button type="button" class="button" data-action="sync-songbook">Sincronizar cancionero</button>
     </div>
-    <p class="helper">Usa la invitación de tu iglesia para elegir un perfil creado o crear uno nuevo. En este dispositivo no pide contraseña local adicional.</p>
+    <p class="helper">Usa la invitación de tu iglesia para incorporar este dispositivo.</p>
   </section>`;
 }
 

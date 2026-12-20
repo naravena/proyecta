@@ -47,11 +47,16 @@ let browser;
         try {
           /** @type {any[]} */ const actions=[];
           const owner='cee12d71-5fee-435d-ac73-c46035ddbec1', member='a35dff07-88ee-45a3-b7ef-02a208c1c151';
-          let memberList=[{userId:member,displayName:'John Doe',role:'viewer',version:1}];
+          let memberList=[{userId:member,displayName:'John Doe',role:'viewer',version:1,canInvite:true}];
           await page.exposeFunction('invokeShared',(/** @type {string} */ command,/** @type {any} */ {request})=>{
             if(command==='windows_vault')throw new Error('fixture');actions.push(request);
-            if(request.action==='invitationProfiles')return {profiles:memberList.map(m=>({userId:m.userId,displayName:m.displayName}))};
+            if(request.action==='documents' || request.action==='drafts')return [];
+            if(request.action==='invitationProfiles') return request.token==='b'.repeat(64)
+              ?{kind:'individual',profiles:[]}
+              :{profiles:memberList.map(m=>({userId:m.userId,displayName:m.displayName}))};
             if(request.action==='account' && request.operation.kind==='members')return {members:memberList,bandMembers:[]};
+            if(request.action==='account' && request.operation.kind==='inviteMember')
+              return {token:'b'.repeat(64),invitationId:'c'.repeat(64),expiresAt:Date.now()+60_000};
             if(request.action==='account' && request.operation.kind==='updateMember'){
               memberList=memberList.map(m=>m.userId===request.operation.user?{...m,displayName:request.operation.displayName ?? m.displayName,role:request.operation.role ?? m.role,version:m.version+1}:m);
               return {ok:true};
@@ -61,7 +66,7 @@ let browser;
               return {ok:true};
             }
             if(request.action==='account')return {ok:true};
-            return {unlocked:true,profiles:[{id:owner,userId:owner,displayName:'Owner',workspaceName:'Iglesia',bands:[]}],active:{id:owner,scope:'scope',connection:'Conectado',pending:[]}};
+            return {unlocked:true,profiles:[{id:owner,userId:owner,displayName:'Owner',workspaceName:'Iglesia',base:'https://api.invalid/v1',bands:[]}],active:{id:owner,scope:'scope',connection:'Conectado',pending:[]}};
           });
           await page.goto(baseUrl);
           await page.evaluate(async()=>{ // @ts-ignore synthetic module
@@ -77,14 +82,32 @@ let browser;
           await page.getByRole('button',{name:'Guardar cambios'}).click();
           await page.getByText('John Editado',{exact:true}).waitFor();
           assert(actions.some(a=>a.operation?.kind==='updateMember' && a.operation.user===member && a.operation.displayName==='John Editado' && a.operation.role==='editor'));
+          await page.getByRole('button',{name:'Generar invitación individual'}).click();
+          await page.getByLabel('Vínculo de un uso (privado)').waitFor();
+          assert(actions.some(a=>a.operation?.kind==='inviteMember' && a.operation.user===member));
+          page.once('dialog',d=>d.accept());
+          await page.getByRole('button',{name:'Revocar invitación'}).click();
+          await page.getByText('Invitación revocada',{exact:true}).waitFor();
+          assert(actions.some(a=>a.operation?.kind==='revokeInvitation' && a.operation.invitation==='c'.repeat(64)));
           await page.getByRole('button',{name:'Mi perfil e iglesia'}).click();
           const more=page.getByText('Vincular otro código o iglesia');if(await more.count())await more.click();
           await page.getByLabel('Código o enlace de invitación').fill('a'.repeat(64));
-          await page.getByRole('button',{name:'Consultar perfiles de la iglesia'}).click();
+          await page.getByRole('button',{name:'Comprobar invitación'}).click();
           await page.getByLabel('Perfil existente').selectOption(member);
           assert.equal(await page.getByLabel('Nombre visible',{exact:true}).inputValue(),'John Editado');
+          const previousForm=await page.getByLabel('Código o enlace de invitación').elementHandle();
           await page.getByRole('button',{name:'Vincular dispositivo'}).click();
+          await previousForm.waitForElementState('hidden');
           assert(actions.some(a=>a.action==='link' && a.profileId===member));
+          const linkDetails=page.locator('details:not([open]) > summary').filter({hasText:'Vincular otro código o iglesia'});
+          if (await linkDetails.count()) await linkDetails.click();
+          await page.getByLabel('Código o enlace de invitación').fill('b'.repeat(64));
+          await page.getByRole('button',{name:'Comprobar invitación'}).click();
+          await page.getByText('Invitación individual válida.',{exact:false}).waitFor();
+          await page.getByLabel('Perfil existente').waitFor({state:'hidden'});
+          await page.getByLabel('Nombre visible',{exact:true}).waitFor({state:'hidden'});
+          await page.getByRole('button',{name:'Vincular dispositivo'}).click();
+          assert(actions.some(a=>a.action==='link' && a.token==='b'.repeat(64) && a.name==='' && !a.profileId && !a.existingProfileId));
           await page.getByRole('button',{name:'Integrantes'}).click();
           await page.getByRole('button',{name:'Cargar integrantes'}).click();
           page.once('dialog',d=>d.accept());
@@ -698,7 +721,7 @@ let browser;
             await openCollaboration(/** @type {any} */ (window).invokeShared, null, /** @type {any} */ (window).notifyLibraryChange, { deviceLocal: true, focusLink: true });
           });
           await page.getByLabel('Código de invitación o dispositivo').fill('b'.repeat(64));
-          await page.getByRole('button', { name: 'Consultar perfiles de la iglesia' }).click();
+          await page.getByRole('button', { name: 'Comprobar invitación' }).click();
           await page.getByLabel('Perfil existente').selectOption(memberId);
           assert.equal(await page.getByLabel('Nombre visible', { exact: true }).inputValue(), 'Músico Atelier');
           await page.getByRole('button', { name: 'Vincular' }).click();

@@ -117,7 +117,7 @@ test('Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móv
   const songId=crypto.randomUUID();
   const seeded=await api('/sync/operations','POST',owner.session,{operations:[{id:crypto.randomUUID(),action:'song.sync',entityId:songId,baseVersion:0,document:{baseRevision:null,song:{id:songId,title:'Canto Compartido',author:'Iglesia',slides:[{id:crypto.randomUUID(),body:'Verso único'}],chords:'[C]Verso único',key:'C',notes:''}}}]});
   assert.equal(seeded.status,200);
-  const inv1=await api('/invitations','POST',owner.session,{});assert.equal(inv1.status,200);
+  const inv1=await api('/invitations','POST',owner.session,{userId:userOne.body.userId});assert.equal(inv1.status,200);
   const inv2=await api('/invitations','POST',owner.session,{});assert.equal(inv2.status,200);
 
   // Abrir Proyecta Ensayo emulando dispositivo móvil (360x740 táctil)
@@ -130,10 +130,10 @@ test('Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móv
   await page.getByRole('button',{name:'Conectar'}).click();
   await page.getByRole('button',{name:'Añadir perfil de mi iglesia'}).click();
   await page.getByLabel('Código de invitación o dispositivo').fill(`https://api.synthetic.test/v1#invite=${inv1.body.token}`);
-  await page.getByRole('button',{name:'Consultar perfiles de la iglesia'}).click();
-  const selector1=page.getByLabel('Perfil existente');
-  await selector1.selectOption(userOne.body.userId);
-  assert.equal(await page.getByLabel('Nombre visible',{exact:true}).inputValue(),'Elias');
+  await page.getByRole('button',{name:'Comprobar invitación'}).click();
+  await page.getByText('Invitación individual válida.',{exact:false}).waitFor();
+  await page.getByLabel('Perfil existente').waitFor({state:'hidden'});
+  await page.getByLabel('Nombre visible',{exact:true}).waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Vincular',exact:true}).click();
   const modal=page.locator('dialog.shared-dialog');
   await modal.getByRole('status').filter({hasText:'1 canciones disponibles'}).waitFor();
@@ -150,7 +150,7 @@ test('Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móv
   await page.getByRole('button',{name:'Conectar',exact:true}).click();
   await page.getByRole('button',{name:'Añadir perfil de mi iglesia'}).click();
   await page.getByLabel('Código de invitación o dispositivo').fill(`https://api.synthetic.test/v1#invite=${inv2.body.token}`);
-  await page.getByRole('button',{name:'Consultar perfiles de la iglesia'}).click();
+  await page.getByRole('button',{name:'Comprobar invitación'}).click();
   await page.getByLabel('Perfil existente').selectOption(userTwo.body.userId);
   assert.equal(await page.getByLabel('Nombre visible',{exact:true}).inputValue(),'Lucas');
   await page.getByRole('button',{name:'Vincular',exact:true}).click();

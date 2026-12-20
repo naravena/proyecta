@@ -118,17 +118,26 @@ test('workerd: individual onboarding binds an existing profile without enumerati
     const foreignId=await createMember(s,foreign.body);
     assert.equal((await s.request('/invitations','POST',owner.session,{userId:foreignId})).status,403);
     assert.equal((await s.request('/invitations','POST',owner.session,{userId:owner.userId})).status,403);
+    const roster=await s.request('/members','GET',owner.session);
+    assert.equal(roster.body.members.find(member=>member.userId===userId).canInvite,true);
+    assert.equal(roster.body.members.find(member=>member.userId===owner.userId).canInvite,false);
     const {token}=await inviteMember(s,owner,userId);
     const accept=fields=>s.request('/invitations/accept','POST',undefined,{token,deviceLabel:'Tablet',...fields});
     assert.equal((await s.request('/invitations/profiles','POST',undefined,{token})).status,401);
+    const inspection=await s.request('/invitations/profiles','POST',undefined,{token,includeKind:true});
+    assert.equal(inspection.status,200);
+    assert.deepEqual(inspection.body,{kind:'individual',profiles:[]});
     assert.equal((await accept({profileId:otherId})).status,403);
     assert.equal((await accept({linkExisting:true})).status,403);
     const accepted=await accept({displayName:'Not a rename'});
     assert.equal(accepted.status,200);
     assert.equal(accepted.body.userId,userId);
+    assert.equal(accepted.body.displayName,'Synthetic member');
     const profile=await s.request('/profile','GET',accepted.body.session);
     assert.equal(profile.body.displayName,'Synthetic member');
     assert.equal(profile.body.role,'viewer');
+    const updatedRoster=await s.request('/members','GET',owner.session);
+    assert.equal(updatedRoster.body.members.find(member=>member.userId===userId).canInvite,false);
     assert.equal((await s.request('/devices/link','POST',accepted.body.session,{})).status,403);
     assert.equal((await s.request('/invitations','POST',owner.session,{userId})).status,403);
   }finally{await s.close();}

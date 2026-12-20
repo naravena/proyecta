@@ -1,7 +1,7 @@
 import type {Client,Transaction} from '@libsql/client/web';
 import {type Env,write,row,statement,authenticate,admin,audit,session,rate} from './database';
 import {ensure,now,uuid,token,digest,equal,body,id,name,credential,password,hashPassword,verifyPassword} from './security';
-import {SELECTABLE_PROFILE_FILTER,canEnrollProfile} from './permissions';
+import {SELECTABLE_PROFILE_FILTER,enrollmentProfile} from './permissions';
 
 async function provisionWorkspace(tx:Transaction,workspace:string,workspaceName:string,user:string,device:string,secret:string,auditAction:string,newOwner?:{display:string;encoded:string}){
   if(newOwner){
@@ -50,11 +50,18 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     return {userId:user,workspaceId:workspace,workspaceName,deviceId:device,session:secret};
   }
   if(path==='/invitations/profiles' && req.method==='POST'){
-    const b=await body(req,['token']);const invited=digest(credential(b.token));
+    const b=await body(req,['token'],['includeKind']);const invited=digest(credential(b.token));
+    ensure(b.includeKind===undefined || typeof b.includeKind==='boolean');
     return write(db,async tx=>{
-      const inv=await row(tx,`SELECT i.* FROM invitations i JOIN workspaces w ON w.id=i.workspace_id WHERE i.token_hash=? AND i.expires_at>? AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND i.target_user_id IS NULL AND w.deleted_at IS NULL`,invited,now());
+      const inv=await row(tx,`SELECT i.* FROM invitations i JOIN workspaces w ON w.id=i.workspace_id
+        WHERE i.token_hash=? AND i.expires_at>? AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL
+          AND (i.target_user_id IS NULL OR (? AND i.initial_enrollment=1))`,invited,now(),b.includeKind===true?1:0);
       ensure(inv,401,'UNAUTHENTICATED');
       const creator=await row(tx,'SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.created_by);ensure(creator,401,'UNAUTHENTICATED');
+      if(inv.initial_enrollment===1){
+        ensure(creator.role==='admin' && await enrollmentProfile(tx,String(inv.workspace_id),String(inv.target_user_id)),401,'UNAUTHENTICATED');
+        return {kind:'individual',profiles:[]};
+      }
       if(creator.role!=='admin')ensure(inv.band_id && await row(tx,'SELECT 1 FROM band_members WHERE workspace_id=? AND band_id=? AND user_id=? AND deleted_at IS NULL',inv.workspace_id,inv.band_id,inv.created_by),401,'UNAUTHENTICATED');
       if(inv.band_id!==null)ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',inv.workspace_id,inv.band_id),401,'UNAUTHENTICATED');
       return {profiles:(await tx.execute(statement(`SELECT m.user_id AS userId,u.display_name AS displayName FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE ${SELECTABLE_PROFILE_FILTER} ORDER BY u.display_name,m.user_id`,inv.workspace_id,inv.band_id,inv.band_id))).rows};
@@ -66,7 +73,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
     const invited=digest(credential(b.token)),label=name(b.deviceLabel);
     const display=b.displayName===undefined?undefined:name(b.displayName);
     let user=uuid(),device=uuid();const secret=token();let workspace='',workspaceName='';
-    await write(db,async tx=>{
+    const enrollmentName=await write(db,async tx=>{
       const inv=await row(tx,`SELECT i.*,w.name AS workspace_name FROM invitations i JOIN workspaces w ON w.id=i.workspace_id
         WHERE i.token_hash=? AND i.expires_at>? AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL`,invited,now());
       ensure(inv,401,'UNAUTHENTICATED');workspace=String(inv.workspace_id);workspaceName=String(inv.workspace_name);
@@ -76,7 +83,8 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       if(inv.initial_enrollment===1){
         ensure(!linkExisting && b.profileId===undefined,403,'FORBIDDEN');
         user=String(inv.target_user_id);
-        ensure(creator.role==='admin' && await canEnrollProfile(tx,workspace,user),401,'UNAUTHENTICATED');
+        const target=creator.role==='admin' && await enrollmentProfile(tx,workspace,user);
+        ensure(target,401,'UNAUTHENTICATED');
         await tx.execute(statement('UPDATE invitations SET consumed_at=? WHERE token_hash=?',now(),invited));
         await tx.execute(statement('INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',device,user,label));
         const sessionHash=digest(secret);
@@ -84,7 +92,7 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
         // Keep the existing restrictions on sessions obtained without independent account proof.
         await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash) VALUES (?)',sessionHash));
         await audit(tx,{user,workspace,device,hash:sessionHash,role:'viewer',owner:false,reinforced:0},'invitation.consume',user);
-        return;
+        return String(target.display_name);
       }
       ensure(display!==undefined);
       if(linkExisting){
@@ -130,7 +138,8 @@ export async function accounts(req:Request,env:Env,db:Client,path:string,hash:st
       if(b.profileId!==undefined || (hash && await row(tx,'SELECT 1 FROM selected_profile_sessions WHERE token_hash=?',hash))) await tx.execute(statement('INSERT INTO selected_profile_sessions(token_hash) VALUES (?)',digest(secret)));
       await audit(tx,{user,workspace,device,hash:digest(secret),role:'viewer',owner:false,reinforced:0},'invitation.consume',user);
     });
-    return {userId:user,workspaceId:workspace,workspaceName,deviceId:device,session:secret};
+    return {userId:user,workspaceId:workspace,workspaceName,deviceId:device,session:secret,
+      ...(enrollmentName===undefined?{}:{displayName:enrollmentName})};
   }
   if(path==='/admin/login' && req.method==='POST'){
     const b=await body(req,['password','deviceLabel'],['userId','workspaceId','workspaceName','displayName']);

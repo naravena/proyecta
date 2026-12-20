@@ -1149,7 +1149,7 @@ async function withIsolatedApp(caseName, body, options = {}) {
           await page.locator('dialog.shared-dialog .shared-header').getByRole('button', { name: 'Cerrar', exact: true }).click();
           await page.getByRole('button', { name: 'Añadir perfil de mi iglesia', exact: true }).click();
           await page.getByLabel('Código de invitación o dispositivo').fill('c'.repeat(64));
-          await page.getByRole('button', { name: 'Consultar perfiles de la iglesia' }).click();
+          await page.getByRole('button', { name: 'Comprobar invitación' }).click();
           await page.getByLabel('Perfil existente').selectOption(memberId);
           await page.getByRole('button', { name: 'Vincular' }).click();
           await page.getByText('1 canciones disponibles', { exact: false }).waitFor();

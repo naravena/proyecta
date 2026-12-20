@@ -619,6 +619,13 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         churchMembers.append(row);
         text(row, `${person.displayName} · ${person.role}${person.isOwner ? " · propietario" : ""}`);
         if (isChurchAdmin() && !person.isOwner) {
+          if (person.canInvite) {
+            const output = document.createElement("div");
+            button(row, "Generar invitación individual", () =>
+              invitation({ kind: "inviteMember", user: person.userId }, output, person.displayName),
+            );
+            row.append(output);
+          }
           const nameInput = field(row, `Nombre de ${person.displayName}`);
           nameInput.value = person.displayName;
           nameInput.maxLength = 100;
@@ -760,30 +767,31 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       }
     });
     const inviteBox = document.createElement("div");
-    const invitation = async (operation) => {
+    const invitation = async (operation, outputBox = inviteBox, recipient) => {
+      const id = requireProfile();
       const result = await send({
         action: "account",
-        id: requireProfile(),
+        id,
         operation,
       });
-      inviteBox.replaceChildren();
-      const currentBase = state.profiles.find((p) => p.id === profile.value).base;
+      outputBox.replaceChildren();
+      const currentBase = state.profiles.find((p) => p.id === id).base;
       const code = new URL(
         currentBase === DEFAULT_API_BASE ? DEFAULT_PWA_ORIGIN : currentBase,
       );
       code.hash = result.token;
       const output = field(
-        inviteBox,
+        outputBox,
         "Vínculo temporal de un uso (compartir en privado)",
         code.href,
         "password",
       );
       output.readOnly = true;
-      button(inviteBox, "Mostrar / ocultar vínculo", () => {
+      button(outputBox, "Mostrar / ocultar vínculo", () => {
         output.type = output.type === "password" ? "text" : "password";
       });
       if (navigator.clipboard?.writeText) {
-        button(inviteBox, "Copiar código", async () => {
+        button(outputBox, "Copiar código", async () => {
           await navigator.clipboard.writeText(code.href);
           message.textContent = "Código de vinculación copiado";
         });
@@ -796,12 +804,24 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
           img.src = `data:image/svg+xml;base64,${btoa(qr.svg)}`;
           img.style.width = "160px";
           img.style.height = "160px";
-          inviteBox.append(img);
+          outputBox.append(img);
         }
       } catch {
         /* QR rendering is optional on web targets without native SVG generator. */
       }
-      text(inviteBox, `Caduca: ${new Date(result.expiresAt).toLocaleString()}`);
+      text(outputBox, `Caduca: ${new Date(result.expiresAt).toLocaleString()}`);
+      if (recipient && result.invitationId) {
+        button(outputBox, "Revocar invitación", async () => {
+          if (!confirm(`¿Revocar la invitación de «${recipient}»?`)) return;
+          await send({
+            action: "account",
+            id,
+            operation: { kind: "revokeInvitation", invitation: result.invitationId },
+          });
+          outputBox.replaceChildren();
+          text(outputBox, "Invitación revocada");
+        });
+      }
     };
     button(account, "Invitar a la banda seleccionada", () =>
       invitation({ kind: "invitation", band: band.value || null }),
@@ -815,7 +835,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     linking.open = !hasProfiles || Boolean(pendingInviteCode) || focusLink;
     (hasProfiles ? panes.get("devices") || profiles : profiles).append(linking);
     if (desktop) linking.open = true;
-    text(linking, "Escanea el QR de tu iglesia o pega el enlace de invitación para ver los perfiles creados, o escribe tu nombre para crear uno nuevo.");
+    text(linking, "Escanea el QR o pega el enlace para comprobar la invitación.");
     if (typeof onScanQr === "function") {
       const scanBtn = button(linking, "Escanear QR de invitación", async () => {
         dialog.close();
@@ -835,8 +855,11 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     pendingAutoInspect = false;
     const profileChoices = document.createElement("div");
     profileChoices.className = "shared-profile-choices";
-    const inviteProfile = select(linking, "Perfil existente", [["", "Crear identidad nueva"]]);
-    linking.append(profileChoices);
+    const legacyFields = document.createElement("div");
+    const inviteProfile = select(legacyFields, "Perfil existente", [["", "Crear identidad nueva"]]);
+    legacyFields.append(profileChoices);
+    linking.append(legacyFields);
+    let individual = false;
     const renderProfileChoices = (list) => {
       profileChoices.replaceChildren();
       if (!list.length) return;
@@ -856,16 +879,25 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       }
     };
     const inspectProfiles = async () => {
+      const inputs = [code, base, token].map(input => input.value);
       const {server,secret}=parseInviteInput(code.value,base.value,token.value);
       const result=await send({action:"invitationProfiles",base:server,token:secret});
+      if ([code, base, token].some((input, index) => input.value !== inputs[index])) return;
+      individual = result.kind === "individual";
+      legacyFields.hidden = individual;
       inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
+      if (individual) {
+        renderProfileChoices([]);
+        message.textContent = "Invitación individual válida. Confirma para incorporar este dispositivo.";
+        return;
+      }
       for (const p of result.profiles) inviteProfile.add(new Option(p.displayName,p.userId));
       renderProfileChoices(result.profiles);
       message.textContent = result.profiles.length
         ? `${result.profiles.length} perfil(es) disponibles en la iglesia: ${result.profiles.map(p => p.displayName).join(", ")}. Elige uno o crea identidad nueva.`
         : "No hay perfiles pendientes de asignar; puedes crear una identidad nueva.";
     };
-    button(linking, "Consultar perfiles de la iglesia", inspectProfiles);
+    button(linking, "Comprobar invitación", inspectProfiles);
     if (!desktop && webLocal && typeof navigator !== "undefined" && /android/i.test(navigator.userAgent || "")) {
       button(linking, "Abrir en Proyecta Ensayo (app)", () => {
         const { server, secret } = parseInviteInput(code.value, base.value, token.value);
@@ -879,7 +911,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       queueMicrotask(() => { void safely(inspectProfiles)(); });
     }
     const identityLink = hasProfiles
-      ? select(linking, "Identidad al unirte", [
+      ? select(legacyFields, "Identidad al unirte", [
           ["", "Nueva identidad en este dispositivo"],
           ...state.profiles.map((p) => [
             p.id,
@@ -901,11 +933,18 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       "",
       "password",
     );
-    const name = field(linking, "Nombre visible");
+    const name = field(legacyFields, "Nombre visible");
     const label = field(linking, "Nombre de este dispositivo", "Proyecta");
+    for (const input of [code, base, token]) input.addEventListener("input", () => {
+      individual = false;
+      legacyFields.hidden = false;
+      inviteProfile.replaceChildren(new Option("Crear identidad nueva", ""));
+      renderProfileChoices([]);
+      if (identityLink) identityLink.value = "";
+    });
     inviteProfile.onchange = () => { if (inviteProfile.value) name.value=inviteProfile.selectedOptions[0].textContent || ""; };
     const linkBtn = button(linking, "Vincular", async () => {
-      if (identityLink?.value && inviteProfile.value) throw new Error("Elige un perfil de la iglesia o una identidad vinculada, no ambos.");
+      if (!individual && identityLink?.value && inviteProfile.value) throw new Error("Elige un perfil de la iglesia o una identidad vinculada, no ambos.");
       const invitation = code.value;
       const advancedToken = token.value;
       code.value = "";
@@ -919,10 +958,10 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
         action: "link",
         base: server,
         token: secret,
-        name: name.value,
+        name: individual ? "" : name.value,
         label: label.value,
-        ...(identityLink?.value ? { existingProfileId: identityLink.value } : {}),
-        ...(inviteProfile.value ? { profileId: inviteProfile.value } : {}),
+        ...(!individual && identityLink?.value ? { existingProfileId: identityLink.value } : {}),
+        ...(!individual && inviteProfile.value ? { profileId: inviteProfile.value } : {}),
       });
     });
     linkBtn.className = "btn primary";

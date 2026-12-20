@@ -8,9 +8,12 @@ export const SELECTABLE_PROFILE_FILTER = `m.workspace_id=? AND m.deleted_at IS N
   AND NOT EXISTS (SELECT 1 FROM band_members d WHERE d.user_id=m.user_id AND d.role='director' AND d.deleted_at IS NULL)
   AND (? IS NULL OR EXISTS (SELECT 1 FROM band_members b WHERE b.workspace_id=m.workspace_id AND b.user_id=m.user_id AND b.band_id=? AND b.deleted_at IS NULL))`;
 
-export async function canEnrollProfile(db:DB,workspace:string,user:string){
-  return row(db,`SELECT 1 FROM workspace_members m WHERE m.user_id=? AND ${SELECTABLE_PROFILE_FILTER}
-    AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.user_id=m.user_id)`,user,workspace,null,null);
+export const INITIAL_ENROLLMENT_FILTER = `${SELECTABLE_PROFILE_FILTER}
+  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.user_id=m.user_id)`;
+
+export async function enrollmentProfile(db:DB,workspace:string,user:string){
+  return row(db,`SELECT u.display_name FROM workspace_members m JOIN users u ON u.id=m.user_id
+    WHERE m.user_id=? AND ${INITIAL_ENROLLMENT_FILTER}`,user,workspace,null,null);
 }
 
 // Reusable policy boundary, not a collaborative sync or publishing implementation.
