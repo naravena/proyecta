@@ -240,3 +240,11 @@ Característica: Sincronización
     Entonces se reactiva automáticamente el último perfil y banda sin pedir clave ni guardar credenciales fuera de la bóveda
     Y las canciones oficiales descargadas siguen disponibles en la biblioteca aunque no haya conexión
     Y si el usuario bloqueó explícitamente los perfiles, la reapertura no reactiva ninguno automáticamente
+
+  @QA-SIN-029 @P0 @integración_de_sistemas @parcial
+  Escenario: Dos dispositivos del mismo integrante no sobrescriben una revisión concurrente
+    # Entorno: workerd y libSQL locales, sesiones legadas; resolución en los tres consumidores y vínculo nuevo pendientes
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: membership updates and revocation apply to both device sessions before sync replay
+    Dada una canción sincronizada y dos sesiones del mismo integrante
+    Cuando cada dispositivo envía una edición incompatible sobre la misma revisión observada
+    Entonces se confirma una única revisión nueva, la otra edición recibe un conflicto y ambos dispositivos leen la revisión confirmada

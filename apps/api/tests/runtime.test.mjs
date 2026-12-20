@@ -746,6 +746,20 @@ test('workerd: membership updates and revocation apply to both device sessions b
     const song=proposal().document.song,op=action('song.sync',song.id,0,{song,baseRevision:null});
     assert.equal((await operations(s,first,[op])).status,200);
     assert.equal((await operations(s,second.body,[op])).status,200);
+    const edits=devices.map((_,index)=>action('song.sync',song.id,1,{
+      song:{...song,title:`Synthetic edit ${index+1}`},baseRevision:1,
+    }));
+    const concurrent=await Promise.all(devices.map((device,index)=>operations(s,device,[edits[index]])));
+    assert.deepEqual(concurrent.map(result=>result.status).sort(),[200,409]);
+    const winner=edits[concurrent.findIndex(result=>result.status===200)];
+    for (const device of devices){
+      const {status,body}=await s.request('/sync/snapshot','GET',device.session);
+      assert.equal(status,200);
+      const saved=body.documents.find(doc=>doc.entityType==='song' && doc.document.id===song.id);
+      assert.equal(saved.document.revision,2);
+      assert.equal(saved.document.song.title,winner.document.song.title);
+    }
+
     assert.equal((await s.request(memberPath,'DELETE',owner.session)).status,200);
     const pendingSong=proposal().document.song;
     const pending=action('song.sync',pendingSong.id,0,{song:pendingSong,baseRevision:null});
@@ -755,7 +769,7 @@ test('workerd: membership updates and revocation apply to both device sessions b
       assert.equal((await operations(s,device,[pending])).status,401);
     }
     const {rows}=await s.g.db.execute({sql:'SELECT count(*) AS total FROM song_revisions WHERE workspace_id=? AND song_id IN (?,?)',args:[owner.workspaceId,song.id,pendingSong.id]});
-    assert.equal(Number(rows[0].total),1);
+    assert.equal(Number(rows[0].total),2);
   }finally{await s.close();}
 });
 

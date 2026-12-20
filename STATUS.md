@@ -12,12 +12,14 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | D · Administradores y roles | bloqueado | Falta definir relevo y ámbito de dirección; mantener la coexistencia de modelos. |
 | E · Operaciones sensibles | implementado | Confirmación nominal de roles, dirección y bajas sin pedir contraseña. Cancelación y orden única comprobadas en Desktop simulado; faltan aceptación cruzada y cobertura de cambios de dirección con el modelo final. |
 | F · Acceso local y offline | bloqueado | Falta decidir quién selecciona modo local y el tratamiento de la caché, borradores y colas. |
-| G · Sincronización multidispositivo | en curso | Reintento del mismo integrante no duplica la revisión; baja detiene lecturas y envíos en ambas sesiones legadas. Falta validar conflictos y colas de los consumidores con el vínculo nuevo. |
+| G · Sincronización multidispositivo | en curso | API local: repetición idempotente, conflicto de edición simultánea y baja probados con dos sesiones legadas. Faltan conflictos y colas de los consumidores con el vínculo nuevo. |
 | H · Superadministración | bloqueado | CRUD pendiente; el alcance de los controles del reset ampliado requiere decisión. |
 | I · Integración y experiencia | en curso | Paridad de incorporación individual y confirmaciones sobre fuentes compartidas; pendientes el resto de flujos y aceptación por plataforma. |
 | J · Regresión y aceptación | en curso | Regresión selectiva de cortes independientes; falta el flujo transversal completo y la aceptación física. |
 
 ## Registro
+
+- S7.1-G, QA-SIN-029 (parcial): dos sesiones del mismo integrante editan la misma revisión. workerd/libSQL local confirma una versión nueva y rechaza la edición incompatible con 409; ambas sesiones leen la versión confirmada. Caso dirigido 1/1. No se implementaron variantes ni otras funciones de S7.2.
 
 - S7.1-C/G, comprobación del comportamiento existente: QA-PER-006 ejercita dos sesiones simultáneas de la misma identidad, cambio de rol, pérdida de acceso a un grupo, rechazo de escalada, reintento sin duplicados y baja que impide tanto repetir como enviar una operación nueva. API 31/31 en workerd/libSQL local con vínculo legado; no sustituye pruebas con la incorporación y vinculación nuevas.
 
