@@ -1,5 +1,22 @@
 # Estado
 
+## Checklist S7.5 · Persistencia, copias de seguridad y recuperación
+
+Estados: **pendiente**, **en curso**, **bloqueado**, **implementado**, **verificado**.
+
+| Bloque | Estado | Evidencia por entorno y siguiente acción |
+| --- | --- | --- |
+| S7.5-A · Inventario y modelo de respaldo | implementado | Inventario real por plataforma (Desktop Windows, Ensayo Android, Ensayo PWA), propiedad, lista permitida (*allowlist*), exclusiones estrictas y mapa de dependencias documentados en [`docs/specs/data.md`](docs/specs/data.md#inventario-s75-a--modelo-de-respaldo). Decisiones funcionales opcionales presentadas al usuario antes de fijar S7.5-B. |
+| S7.5-B · Formato de copia versionado | pendiente | Esperando ratificación de decisiones funcionales del usuario. |
+| S7.5-C · Creación de copias | pendiente | — |
+| S7.5-D · Restauración selectiva | pendiente | — |
+| S7.5-E · Recuperación de bases dañadas | pendiente | — |
+| S7.5-F · Migraciones y compatibilidad | pendiente | — |
+| S7.5-G · Independencia de sincronización | pendiente | — |
+| S7.5-H · Interfaz de usuario | pendiente | — |
+| S7.5-I · Resiliencia y pruebas negativas | pendiente | — |
+| S7.5-J · Regresión y aceptación | pendiente | — |
+
 ## Checklist S7.4 · LAN, pantallas, captura y medios ausentes
 
 Estados: **implementado** (verificado en entorno local/simulado, pendiente aceptación física), **parcial** (requiere hardware externo o prueba física).
