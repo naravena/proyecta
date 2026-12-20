@@ -10,6 +10,17 @@ fn dispatch(input: &str) -> Result<Value, String> {
     let args = &request["args"];
     let decode = |key: &str| args.get(key).cloned().ok_or_else(|| format!("Falta {key}"));
     let result = match request["command"].as_str().unwrap_or_default() {
+        "variant_view" => {
+            let song = serde_json::from_value(decode("song")?).map_err(|e| e.to_string())?;
+            let sections: Vec<_> =
+                serde_json::from_value(decode("sections")?).map_err(|e| e.to_string())?;
+            let base: Vec<_> =
+                serde_json::from_value(decode("baseSections")?).map_err(|e| e.to_string())?;
+            let music = serde_json::from_value(decode("music")?).map_err(|e| e.to_string())?;
+            json!(lumenstage_core::catalog::catalog_reader(
+                &song, &sections, &base, music
+            )?)
+        }
         "personal_view" => {
             let mut song: lumenstage_core::Song =
                 serde_json::from_value(decode("song")?).map_err(|e| e.to_string())?;

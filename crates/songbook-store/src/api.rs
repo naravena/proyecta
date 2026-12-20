@@ -1,6 +1,6 @@
 //! Durable opt-in API drafts/cache. Never applies remote changes to a live service.
 use crate::SongbookStore;
-use proyecta_turso_sync::api::{ApiClient, ApiFailure, ApiOperation};
+use proyecta_turso_sync::api::{ApiClient, ApiFailure, ApiOperation, MAX_SYNC_REQUEST_BYTES};
 use proyecta_turso_sync::reconciliation::{retry_delay, SyncGate, FOREGROUND_INTERVAL};
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
@@ -10,9 +10,11 @@ use uuid::Uuid;
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS api_outbox(sequence INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,id TEXT NOT NULL UNIQUE,operation TEXT NOT NULL,draft TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS api_blocked_operations(id TEXT PRIMARY KEY NOT NULL);
 CREATE TABLE IF NOT EXISTS api_revocation(id INTEGER PRIMARY KEY CHECK(id=1),queued_through INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS api_drafts(scope TEXT NOT NULL,id TEXT NOT NULL,draft TEXT NOT NULL,PRIMARY KEY(scope,id));
 CREATE TABLE IF NOT EXISTS api_cache(scope TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,document TEXT NOT NULL,PRIMARY KEY(scope,kind,id));
+CREATE TABLE IF NOT EXISTS api_private_catalog(scope TEXT NOT NULL,key TEXT NOT NULL,document TEXT NOT NULL,PRIMARY KEY(scope,key));
 CREATE TABLE IF NOT EXISTS api_snapshot(scope TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,document TEXT NOT NULL,PRIMARY KEY(scope,kind,id));
 CREATE TABLE IF NOT EXISTS api_cursors(scope TEXT PRIMARY KEY NOT NULL,cursor TEXT,snapshot INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS api_sync_times(scope TEXT PRIMARY KEY NOT NULL,completed_ms INTEGER NOT NULL);
@@ -26,8 +28,41 @@ CREATE TABLE IF NOT EXISTS api_local_song_suppressed(scope TEXT NOT NULL,song_id
 fn error(_: rusqlite::Error) -> String {
     "No se pudo persistir la sincronización; conserva los datos locales".into()
 }
+fn must_resolve_catalog_write(action: &str) -> bool {
+    action.starts_with("catalog.") || matches!(action, "song.sync" | "setlist.singer-key")
+}
+const MAX_OPERATION_BYTES: usize = MAX_SYNC_REQUEST_BYTES - 256;
 
 impl SongbookStore {
+    pub(crate) fn private_catalog(&self, scope: &str, key: &str) -> Result<Option<Value>, String> {
+        if self.api_cache_hidden(scope)? {
+            return Ok(None);
+        }
+        let raw: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT document FROM api_private_catalog WHERE scope=? AND key=?",
+                params![scope, key],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(error)?;
+        raw.map(|raw| serde_json::from_str(&raw).map_err(|_| "Cache privada dañada".into()))
+            .transpose()
+    }
+
+    pub(crate) fn remember_private_catalog(
+        &self,
+        scope: &str,
+        key: &str,
+        value: &Value,
+    ) -> Result<(), String> {
+        self.connection.execute(
+            "INSERT INTO api_private_catalog VALUES (?,?,?) ON CONFLICT(scope,key) DO UPDATE SET document=excluded.document",
+            params![scope,key,value.to_string()],
+        ).map_err(error)?;
+        Ok(())
+    }
     pub fn stage_seen_shared_song(
         &mut self,
         scope: &str,
@@ -95,7 +130,7 @@ impl SongbookStore {
         base_revision: Option<u64>,
     ) -> Result<(), String> {
         let encoded = serde_json::to_string(song).map_err(|_| "Canción no válida")?;
-        if encoded.len() > 15000 {
+        if encoded.len() > MAX_OPERATION_BYTES {
             return Err("Canción demasiado grande".into());
         }
         self.connection.execute("INSERT INTO api_song_edits(scope,song_id,song,base_version,base_revision) VALUES(?,?,?,?,?) ON CONFLICT(scope,song_id) DO UPDATE SET song=excluded.song",params![scope,song_id.to_string(),encoded,base_version,base_revision]).map_err(error)?;
@@ -248,7 +283,7 @@ impl SongbookStore {
                 document: serde_json::json!({"song":song,"baseRevision":revision}),
             };
             let encoded = serde_json::to_string(&op).map_err(|_| "Operación no válida")?;
-            if encoded.len() > 15000 {
+            if encoded.len() > MAX_OPERATION_BYTES {
                 return Err("Operación demasiado grande".into());
             }
             tx.execute(
@@ -308,7 +343,7 @@ impl SongbookStore {
         draft: &Value,
     ) -> Result<(), String> {
         let encoded = serde_json::to_string(operation).map_err(|_| "Operación no válida")?;
-        if encoded.len() > 15000 {
+        if encoded.len() > MAX_OPERATION_BYTES {
             return Err("Operación demasiado grande".into());
         }
         let tx = self.connection.transaction().map_err(error)?;
@@ -349,7 +384,9 @@ impl SongbookStore {
     ) -> Result<Vec<ApiOperation>, String> {
         let mut query = self
             .connection
-            .prepare("SELECT operation FROM api_outbox WHERE scope=? AND (? OR sequence>COALESCE((SELECT queued_through FROM api_revocation WHERE id=1),0)) ORDER BY sequence LIMIT 20")
+            .prepare("SELECT operation FROM api_outbox o WHERE scope=? AND (? OR
+                (sequence>COALESCE((SELECT queued_through FROM api_revocation WHERE id=1),0)
+                 AND NOT EXISTS(SELECT 1 FROM api_blocked_operations b WHERE b.id=o.id))) ORDER BY sequence LIMIT 20")
             .map_err(error)?;
         let rows = query
             .query_map(params![scope, include_quarantined], |r| {
@@ -364,11 +401,12 @@ impl SongbookStore {
             let exclusive = matches!(
                 operation.action.as_str(),
                 "setlist.publish" | "performance.confirm"
-            );
+            ) || (!include_quarantined
+                && must_resolve_catalog_write(&operation.action));
             if exclusive && !result.is_empty() {
                 break;
             }
-            if bytes + raw.len() > 16000 {
+            if bytes + raw.len() + 1 > MAX_SYNC_REQUEST_BYTES {
                 break;
             }
             bytes += raw.len() + 1;
@@ -378,6 +416,15 @@ impl SongbookStore {
             }
         }
         Ok(result)
+    }
+    fn block_api_operation(&self, id: Uuid) -> Result<(), String> {
+        self.connection
+            .execute(
+                "INSERT OR IGNORE INTO api_blocked_operations VALUES (?)",
+                [id.to_string()],
+            )
+            .map_err(error)?;
+        Ok(())
     }
     #[cfg(test)]
     fn acknowledge_api(&mut self, scope: &str, operations: &[ApiOperation]) -> Result<(), String> {
@@ -526,6 +573,8 @@ impl SongbookStore {
         tx.execute("UPDATE api_cursors SET snapshot=1,cursor=NULL", [])
             .map_err(error)?;
         tx.execute("DELETE FROM api_snapshot", []).map_err(error)?;
+        tx.execute("DELETE FROM api_private_catalog", [])
+            .map_err(error)?;
         tx.commit().map_err(error)
     }
 
@@ -563,7 +612,7 @@ impl SongbookStore {
                 }
                 let raw =
                     serde_json::to_string(op).map_err(|_| "Operación no válida".to_owned())?;
-                if raw.len() > 15000 {
+                if raw.len() > MAX_OPERATION_BYTES {
                     return Err("Operación demasiado grande".to_owned());
                 }
                 Ok((op.id.to_string(), raw, draft.to_string()))
@@ -645,6 +694,11 @@ impl SongbookStore {
             )
             .map_err(error)?;
         }
+        tx.execute(
+            "DELETE FROM api_blocked_operations WHERE id=?",
+            [old.to_string()],
+        )
+        .map_err(error)?;
         tx.commit().map_err(error)
     }
 
@@ -1019,10 +1073,21 @@ impl ApiSync {
                     }
                     store.acknowledge_api_results(&scope, &operations, results)?;
                 }
-                Err(ApiFailure::Conflict) => conflict = true,
+                Err(ApiFailure::Conflict) => {
+                    if operations.len() == 1 && must_resolve_catalog_write(&operations[0].action) {
+                        store.block_api_operation(operations[0].id)?;
+                    }
+                    conflict = true;
+                }
                 Err(
                     e @ (ApiFailure::Forbidden | ApiFailure::Response | ApiFailure::InvalidRequest),
                 ) => {
+                    if matches!(e, ApiFailure::Forbidden)
+                        && operations.len() == 1
+                        && must_resolve_catalog_write(&operations[0].action)
+                    {
+                        store.block_api_operation(operations[0].id)?;
+                    }
                     rejected = Some(e);
                 }
                 Err(e) => return Err(map_api_failure(e, false)),
@@ -1189,6 +1254,34 @@ mod tests {
             db.api_operations("scope", false).unwrap()[0].id,
             replacement.id
         );
+        db.block_api_operation(replacement.id).unwrap();
+        let unrelated = ApiOperation {
+            id: Uuid::new_v4(),
+            action: "catalog.variant.write".into(),
+            ..replacement.clone()
+        };
+        db.queue_api(
+            "scope",
+            &unrelated,
+            &serde_json::json!({"draft":"other variant"}),
+        )
+        .unwrap();
+        assert_eq!(
+            db.api_operations("scope", false).unwrap()[0].id,
+            unrelated.id
+        );
+        assert!(db
+            .api_pending("scope")
+            .unwrap()
+            .iter()
+            .any(|op| op.id == replacement.id));
+        db.resolve_api_pending("scope", replacement.id, None)
+            .unwrap();
+        assert!(db
+            .api_drafts("scope", "")
+            .unwrap()
+            .iter()
+            .any(|value| value["draft"]["draft"] == "reviewed"));
     }
 
     #[test]

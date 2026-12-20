@@ -6,6 +6,8 @@ use serde_json::Value;
 use std::time::Duration;
 use uuid::Uuid;
 
+pub const MAX_SYNC_REQUEST_BYTES: usize = 64 * 1024;
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApiOperation {
@@ -84,6 +86,25 @@ impl ApiClient {
     async fn request(&self, path: &str, body: Option<Value>) -> Result<Value, ApiFailure> {
         self.request_method(path, body, None, None).await
     }
+
+    pub async fn catalog_song(&self, song: Uuid) -> Result<Value, ApiFailure> {
+        self.request(&format!("/sync/catalog/{song}"), None).await
+    }
+
+    pub async fn catalog_variants(
+        &self,
+        song: Uuid,
+        after: Option<Uuid>,
+    ) -> Result<Value, ApiFailure> {
+        let query = after.map(|id| format!("?after={id}")).unwrap_or_default();
+        self.request(&format!("/sync/catalog/{song}/variants{query}"), None)
+            .await
+    }
+
+    pub async fn singer_key(&self, song: Uuid, singer: Uuid) -> Result<Value, ApiFailure> {
+        self.request(&format!("/sync/catalog/{song}/singers/{singer}/key"), None)
+            .await
+    }
     async fn request_method(
         &self,
         path: &str,
@@ -108,7 +129,12 @@ impl ApiClient {
             .transpose()
             .map_err(|_| ApiFailure::InvalidRequest)?
             .unwrap_or_default();
-        if encoded.len() > 16384 {
+        let limit = if path == "/sync/operations" {
+            MAX_SYNC_REQUEST_BYTES
+        } else {
+            16 * 1024
+        };
+        if encoded.len() > limit {
             return Err(ApiFailure::InvalidRequest);
         }
         let mut builder = Request::builder()

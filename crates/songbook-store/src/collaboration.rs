@@ -655,6 +655,11 @@ pub enum Command {
         kind: String,
         after: String,
     },
+    Catalog {
+        scope: String,
+        song: Uuid,
+        query: CatalogQuery,
+    },
     Queue {
         scope: String,
         operation: ApiOperation,
@@ -701,6 +706,13 @@ pub enum Command {
         semitones: i8,
         #[serde(rename = "targetKey")]
         target_key: Option<String>,
+    },
+    VariantView {
+        song: lumenstage_core::Song,
+        sections: Vec<lumenstage_core::catalog::LyricSection>,
+        #[serde(rename = "baseSections")]
+        base_sections: Vec<lumenstage_core::catalog::LyricSection>,
+        music: lumenstage_core::catalog::Arrangement,
     },
     PrepareSong {
         chart: String,
@@ -805,6 +817,14 @@ pub enum AccountCommand {
         device: Option<Uuid>,
     },
 }
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum CatalogQuery {
+    Song,
+    Variants { after: Option<Uuid> },
+    SingerKey { singer: Uuid },
+}
+
 pub async fn dispatch(
     state: &std::sync::Mutex<Collaboration>,
     command: Command,
@@ -816,6 +836,69 @@ pub async fn dispatch(
     };
     // HTTPS never holds the editor/store mutex.
     match command {
+        Command::Catalog { scope, song, query } => {
+            use proyecta_turso_sync::api::ApiFailure;
+            let (id, path, generation, profile, cache_scope) = {
+                let state = lock()?;
+                state.require_shared_edit()?;
+                let (id, _, active_scope, path, _) = state.active.as_ref().ok_or(LOCKED)?;
+                if format!("{id}:{active_scope}") != scope {
+                    return Err("El perfil o banda cambió".into());
+                }
+                (
+                    *id,
+                    path.clone(),
+                    state.generation,
+                    state.profile(*id)?,
+                    active_scope.clone(),
+                )
+            };
+            let api = ApiClient::new(&profile.base, profile.session.clone())
+                .map_err(|_| "Sesión no válida")?;
+            let (cache_key, result) = match query {
+                CatalogQuery::Song => (Some(format!("song:{song}")), api.catalog_song(song).await),
+                CatalogQuery::Variants { after } => (
+                    after.is_none().then(|| format!("variants:{song}")),
+                    api.catalog_variants(song, after).await,
+                ),
+                CatalogQuery::SingerKey { singer } => (
+                    (singer == profile.user_id).then(|| format!("key:{song}:{singer}")),
+                    api.singer_key(song, singer).await,
+                ),
+            };
+            let mut state = lock()?;
+            if state.generation != generation {
+                return Err("El perfil o banda cambió".into());
+            }
+            if matches!(result, Err(ApiFailure::Reauthorize)) {
+                state.mark_session_revoked(id);
+                return Err("Sesión caducada o revocada; vuelve a iniciar sesión".into());
+            }
+            state.require_shared_edit()?;
+            let store = SongbookStore::open(&path)?;
+            match result {
+                Ok(mut data) => {
+                    if let Some(key) = cache_key {
+                        let mut local = data.clone();
+                        if local["variants"].is_array() {
+                            local["variants"] = json!([]);
+                            local["next"] = Value::Null;
+                        }
+                        store.remember_private_catalog(&cache_scope, &key, &local)?;
+                    }
+                    data["offline"] = Value::Bool(false);
+                    Ok(data)
+                }
+                Err(ApiFailure::Retry | ApiFailure::Network) => {
+                    let mut data = cache_key
+                        .and_then(|key| store.private_catalog(&cache_scope, &key).ok().flatten())
+                        .ok_or("Sin conexión y sin copia disponible del cancionero")?;
+                    data["offline"] = Value::Bool(true);
+                    Ok(data)
+                }
+                Err(_) => Err("No se pudo consultar el cancionero compartido".into()),
+            }
+        }
         Command::Account { id, operation } => {
             let profile = {
                 let state = lock()?;
@@ -1254,6 +1337,18 @@ pub async fn dispatch(
                         .map_err(|_| "Canción no válida")?;
                     Ok(value)
                 }
+                Command::VariantView {
+                    song,
+                    sections,
+                    base_sections,
+                    music,
+                } => serde_json::to_value(lumenstage_core::catalog::catalog_reader(
+                    &song,
+                    &sections,
+                    &base_sections,
+                    music,
+                )?)
+                .map_err(|_| "No se pudo preparar la variante".into()),
                 Command::PersonalView {
                     song,
                     semitones,

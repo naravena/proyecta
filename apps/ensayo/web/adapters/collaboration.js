@@ -139,7 +139,7 @@ async function cycle() {
     if(marker && data.revocation!==marker){
       data=await update(current.scope,value=>{
         still();value ||= fresh();
-        return {...value,revocation:marker,quarantined:value.pending.map(op=>op.id),cursor:null,snapshot:true,staging:{}};
+        return {...value,revocation:marker,quarantined:value.pending.map(op=>op.id),cursor:null,snapshot:true,staging:{},privateCatalog:{}};
       });
     }
     const operations = data.pending.filter(op=>!data.quarantined?.includes(op.id)).slice(0,1);
@@ -163,6 +163,11 @@ async function cycle() {
           value.pending=value.pending.filter(op=>!operations.some(sent=>sent.id === op.id));return value;
         });
       } catch (error) {
+        const catalogWrite=operations[0].action.startsWith('catalog.') || ['song.sync','setlist.singer-key'].includes(operations[0].action);
+        if(catalogWrite && [403,409].includes(error.status)) await update(current.scope,value=>{
+          still();
+          return {...value,quarantined:[...new Set([...(value.quarantined||[]),operations[0].id])]};
+        });
         if (error.status === 409) {await update(current.scope,value=>({...value,conflict:true}));rejected=error;}
         else if ([400, 403, 404, 413].includes(error.status)) rejected = error;
         else throw error;
@@ -223,9 +228,10 @@ export function sync() {
 }
 function enqueue(data, operation, draft) {
   if (!operation || typeof operation.id !== 'string' || typeof operation.action !== 'string' || !Number.isSafeInteger(operation.baseVersion)) throw new Error('Operación no válida');
+  if(encoder.encode(JSON.stringify({operations:[operation]})).length>64*1024)throw new Error('Operación demasiado grande');
   if (/^(setlist|event|performance)\./.test(operation.action) && (!active.bandId || operation.document.bandId !== active.bandId)) throw new Error('Selecciona la banda de esta operación');
   if (data.pending.some(op=>op.id === operation.id)) throw new Error('Operación ya pendiente');
-  data.pending.push(operation);data.drafts[operation.entityId]=draft;return data;
+  data.pending.push(operation);data.drafts[operation.id]=draft;return data;
 }
 function saveAuthProfile(base, displayName, result, fallbackWorkspaceName = '') {
   if (!/^[a-f0-9]{64}$/.test(result.session) || !result.userId || !result.workspaceId) throw new Error('Sesión no válida');
@@ -250,6 +256,53 @@ function saveAuthProfile(base, displayName, result, fallbackWorkspaceName = '') 
 }
 export async function dispatch(r) {
   switch(r.action) {
+    case 'catalog': {
+      const current=requireScope(r.scope),p=profileInfo(current.id),epoch=generation,session=p.session;
+      const uuid=value=>{
+        if(typeof value!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) throw new Error('Identificador no válido');
+        return value;
+      };
+      const song=uuid(r.song),base='/sync/catalog/'+song,q=r.query;
+      let path,key;
+      if(q.kind==='song'){path=base;key='song:'+song;}
+      else if(q.kind==='variants'){
+        path=base+'/variants'+(q.after?'?after='+uuid(q.after):'');
+        if(!q.after)key='variants:'+song;
+      }else if(q.kind==='singerKey'){
+        path=base+'/singers/'+uuid(q.singer)+'/key';
+        if(q.singer===p.userId)key='key:'+song+':'+q.singer;
+      }else throw new Error('Consulta de cancionero no válida');
+      const still=()=>{
+        if(generation!==epoch || active?.scope!==r.scope || profileInfo(current.id).session!==session)throw new Error('El perfil cambió');
+      };
+      const cached=async()=>{
+        const data=await read(r.scope) || fresh();
+        const hidden=await cacheHidden(p,data);still();
+        const local=key && !hidden && data.privateCatalog?.[key];
+        if(!local)throw new Error('Sin conexión y sin copia disponible del cancionero');
+        return {...local,offline:true};
+      };
+      if(!session)return cached();
+      try{
+        const result=await request(p,path);still();
+        if(key)await update(r.scope,value=>{
+          still();value ||= fresh();
+          const local=q.kind==='variants'?{variants:[],own:result.own,next:null}:result;
+          return {...value,privateCatalog:{...value.privateCatalog,[key]:local}};
+        });
+        still();return {...result,offline:false};
+      }catch(error){
+        still();
+        if(error.status===401){
+          await update(revocationKey(p),()=>crypto.randomUUID());still();
+          p.session='';active.needsAuthentication=true;active.stopped=true;active.phase='reauthorize';
+          await vaultSave().catch(()=>{});
+          throw error;
+        }
+        if(error.status && error.status<500)throw error;
+        return cached();
+      }
+    }
     case 'qr': return {svg:await invitationQr(r.text)};
     case 'openLocal': {
       if (key || localOpen) return status();
@@ -406,6 +459,7 @@ export async function dispatch(r) {
           if(r.replacement) data.localOperations[r.replacement.id]=true;
         }
         data.pending=data.pending.filter(op=>op.id!==r.id);
+        if(data.quarantined)data.quarantined=data.quarantined.filter(id=>id!==r.id);
         if(r.replacement) {if(r.replacement.id===r.id) throw new Error('La resolución necesita otro UUID');enqueue(data,r.replacement,r.draft);}
         return data;
       });retryAt=0;void sync();return null;
@@ -445,6 +499,7 @@ export async function dispatch(r) {
       throw new Error('Operación de cuenta no disponible');
     }
     case 'personalView':return (await music('personal_view',{songs:[],setlists:[]},r)).result;
+    case 'variantView':return (await music('variant_view',{songs:[],setlists:[]},r)).result;
     case 'prepareSong':return (await music('prepare_song',{songs:[],setlists:[]},r)).result;
     default:throw new Error('Operación no disponible');
   }
