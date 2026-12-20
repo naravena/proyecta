@@ -1,6 +1,6 @@
 # SPEC-SONG — Cancionero, acordes y transposición
 
-Estado: ratificación S6 de autoridad editorial y variantes actualizada hasta el bloque 4; papelera ordinaria propuesta.
+Estado: decisiones S7.2 ratificadas salvo la granularidad y selección de tono en repertorio; implementación pendiente.
 
 **Alcance:** Desktop, Ensayo y API.
 
@@ -14,7 +14,7 @@ Estado: ratificación S6 de autoridad editorial y variantes actualizada hasta el
 | REQ-SONG-004 | confirmado | El administrador y el proyeccionista pueden crear canciones del catálogo de la iglesia y modificar su letra y estructura compartidas. Las canciones que crea el proyeccionista se dan de alta sin acordes. El proyeccionista no puede editar acordes ni tonalidades en ese rol. La biblioteca propia queda fuera de esta restricción. | — |
 | REQ-SONG-005 | confirmado | Ajustar el tono para intérpretes no cambia el tono base, la letra ni la salida pública. El ajuste es visible para los integrantes que lo usan y en la salida de escenario, no en la proyección pública. | — |
 | REQ-SONG-006 | confirmado | Se puede guardar un tono por cantante y canción sin sustituir el de otro cantante. Se puede consultar el historial de canciones, cantantes y tonos asociados. Una preferencia guardada no confirma por sí sola una interpretación. | QA-CAN-013 |
-| REQ-SONG-007 | propuesto | La administración ordinaria retira canciones a una papelera recuperable y puede restaurarlas; no ofrece purga de autoservicio. | — |
+| REQ-SONG-007 | observado | Se mantienen las reglas actuales de papelera, restauración y purga con las protecciones históricas existentes. La propuesta de cambiar la gestión ordinaria no fue aprobada. | QA-CAN-011 |
 | REQ-SONG-008 | confirmado | Las variantes de acordes y tonalidad coexisten por canción y miembro autor; ninguna es el arreglo oficial. Un integrante puede editar su variante musical y copiar voluntariamente la de otro a la suya sin modificar la variante de origen ni la letra o estructura compartidas. El rol proyeccionista no concede edición musical. | QA-CAN-012 |
 | REQ-SONG-009 | confirmado | El administrador puede tomar como base el trabajo musical de un integrante para actualizar la canción original. La decisión es expresa y no elimina ni reemplaza las versiones de miembro. | — |
 | REQ-SONG-010 | confirmado | El proyeccionista solo puede borrar canciones creadas por él y debe confirmar el borrado en un segundo paso. Solo el administrador puede borrar canciones creadas por el administrador. | — |
@@ -23,11 +23,20 @@ Estado: ratificación S6 de autoridad editorial y variantes actualizada hasta el
 
 [Núcleo musical](../../crates/core-engine/src/rehearsal.rs), [acciones de API](../../apps/api/src/sync/songbook.ts) y [contrato](../../contracts/README.md).
 
+## Ratificación S7.2
+
+- **Visibilidad y copia (1A):** el autor y los integrantes activos con grupo común pueden consultar la variante; un integrante autorizado puede copiarla a su propia variante. Un administrador sin grupo común necesita permiso explícito del autor. No se concede acceso entre iglesias ni edición de una variante ajena.
+- **Estructura (2A):** se puede publicar la letra aunque una línea con acordes cambie o desaparezca. Conservar el arreglo anterior y marcar los acordes afectados para recolocación explícita: nunca desplazarlos automáticamente a otra línea.
+- **Adopción (4A):** incorpora como conjunto acordes, ubicación y tonalidad; no toca letra, estructura, tempo ni compás. El administrador revisa los cambios y confirma expresamente; la variante fuente y los arreglos fijados se conservan.
+- **Tono por cantante (6C):** el cantante, el director de su grupo y el administrador de la iglesia pueden guardar su preferencia; registrar quién hizo el cambio. El cantante elige el tono en el repertorio (7); queda por precisar si el tono es por aparición o global y quién decide si coinciden varias voces. No se altera el tono histórico ni se registra una interpretación.
+- **Bajas y papelera (8A, 9B):** la canción de un antiguo integrante sigue en catálogo con autoría intacta y solo el administrador puede retirarla. Se mantiene la gestión ordinaria vigente de papelera, restauración y purga, respetando las protecciones de historial existentes.
+- **Propuestas anteriores (10A):** conservarlas consultables; una pendiente solo puede reutilizarse mediante acción explícita. No mantener su flujo anterior de aprobación ordinaria ni migrarlas automáticamente a variantes u originales.
+
 ## S7.2-A — Diseño técnico preliminar
 
 - Mantener `songs` como identidad estable por iglesia y `song_revisions` como formato histórico de lectura. Hoy cada revisión contiene un `Song` completo; repertorios fijados e interpretaciones ya referencian esas revisiones. No reescribirlas ni derivar el creador de una canción de quien firmó una revisión: dejar la autoría histórica sin determinar cuando no exista evidencia.
 - Propuesta técnica: versionar letra/estructura y composición original por separado; conservar la revisión completa compatible como proyección de ambas para lectores y referencias existentes. Una variante tiene identidad por iglesia, canción y miembro autor, historial inmutable y revisión de estructura explícita. Una copia guarda la referencia a la revisión fuente, no un enlace que se actualice. No incluir contenido privado en el feed general de la iglesia ni asumir que filtrar solo en la interfaz es suficiente.
-- El formato actual ya tiene UUID de diapositiva, pero el editor Rust vuelve a crearlos al construir las diapositivas. No permiten inferir correspondencia entre revisiones anteriores. Para nuevas escrituras, conservar UUID explícitos de sección y línea cuando haya identidad conocida; no emparejar por índice ni por coincidencia de texto en líneas repetidas. Mantener el arreglo anclado a su revisión original cuando no se pueda demostrar la correspondencia; el flujo de resolución queda pendiente de ratificación.
+- El formato actual ya tiene UUID de diapositiva, pero el editor Rust vuelve a crearlos al construir las diapositivas. No permiten inferir correspondencia entre revisiones anteriores. Para nuevas escrituras, conservar UUID explícitos de sección y línea cuando haya identidad conocida; no emparejar por índice ni por coincidencia de texto en líneas repetidas. Mantener el arreglo anclado a su revisión original cuando no se pueda demostrar la correspondencia.
 - Mantener seis valores independientes: tono del original, de variante, preferencia cantante/canción, tono temporal del lector, tono de aparición y tono histórico. El historial ya almacena un tono nullable por interpretación y participantes; falta verificar la identificación explícita del cantante y la consulta autorizada. No registrar interpretaciones a partir de una preferencia ni de la proyección. La autoría de una variante no identifica al cantante.
 - Antes de activar escrituras: migraciones aditivas con claves compuestas por iglesia, referencias inmutables e idempotencia existente; probar actualización interrumpida y lecturas antiguas. Mantener `Song` v1 para importaciones y biblioteca propia; evolucionar los contratos de colaboración sin cambiar el significado de `song.sync` para clientes instalados por accidente. La validación y transformación musical pertenece al núcleo Rust, con los adaptadores usando el mismo modelo.
 

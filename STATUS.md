@@ -4,13 +4,13 @@
 
 | Bloque | Estado | Evidencia o siguiente acción |
 | --- | --- | --- |
-| A · Dominio y contratos | en curso | [Diseño preliminar](docs/specs/song.md#s72-a--diseño-técnico-preliminar); falta ratificar estructura y cerrar persistencia y contrato. |
-| B · Autoridad editorial | pendiente | Falta decidir baja de autores, papelera y destino de propuestas. |
-| C · Variantes | pendiente | Falta decidir visibilidad y resolución de incompatibilidades. |
-| D · Copia y adopción | pendiente | Falta ratificar el alcance de adopción y visibilidad de la fuente. |
-| E · Tonalidades | pendiente | Falta decidir escritura delegada y elección para varias voces; confirmación histórica manual ya ratificada. |
-| F · Sincronización | pendiente | Reutilizar sesiones, idempotencia y cuarentena S7.1; falta protocolo de conflicto y publicación offline. |
-| G · Retirada de Turso directo | en curso | [Inventario inicial](docs/specs/sync.md#inventario-inicial-de-retirada-del-transporte-directo); falta recuperación sintética y retirada efectiva. |
+| A · Dominio y contratos | en curso | [Diseño preliminar](docs/specs/song.md#s72-a--diseño-técnico-preliminar) y política de estructura ratificada; falta persistencia y contrato. |
+| B · Autoridad editorial | pendiente | Baja de autores, gestión vigente de papelera y conservación de propuestas ratificadas. |
+| C · Variantes | pendiente | Visibilidad y resolución de incompatibilidades ratificadas. |
+| D · Copia y adopción | pendiente | Adopción explícita de acordes, ubicación y tonalidad ratificada. |
+| E · Tonalidades | pendiente | Escritura delegada ratificada; falta precisar granularidad del tono elegido por el cantante y resolución entre varias voces. |
+| F · Sincronización | pendiente | Conflicto y publicación offline ratificados; reutilizar sesiones, idempotencia y cuarentena S7.1. |
+| G · Retirada de Turso directo | en curso | [Inventario inicial](docs/specs/sync.md#inventario-inicial-de-retirada-del-transporte-directo) y recuperación local visible ratificada; falta implementación y verificación con datos sintéticos. |
 | H · Interfaz | pendiente | Depende de operaciones y permisos del contrato. |
 | I · Compatibilidad | pendiente | Aún no se han aplicado migraciones ni comprobado actualizaciones. |
 | J · Regresión y aceptación | pendiente | Base: 195 escenarios; ahora 197 (+2 pendientes, sin cambio en cobertura automatizada). `check-qa`, `bun run test:tools` (21/21) y `bun run --cwd apps/api check` correctos. Evidencia de línea base, no de implementación S7.2 ni de aceptación física. |

@@ -1,6 +1,6 @@
 # SPEC-SYNC — Sincronización y recuperación offline
 
-Estado: bloque 3 de S6; cambios ratificados y detalles de conflicto pendientes.
+Estado: política de conflicto, publicación offline y recuperación heredada ratificada en S7.2; implementación pendiente.
 
 **Alcance:** Desktop, Ensayo y API; compatibilidad directa Android separada.
 
@@ -26,7 +26,13 @@ Estado: bloque 3 de S6; cambios ratificados y detalles de conflicto pendientes.
 
 - [Persistencia heredada](../../crates/songbook-store/src/cloud.rs): `cloud_binding` identifica conexión y dispositivo, `cloud_config` contiene credencial y estado, y `cloud_songs` guarda revisión base, cambios pendientes, identificador de operación y conflicto. En la recuperación hay que considerar altas, ediciones y borrados pendientes, además de la biblioteca visible; exportar solo las canciones visibles no basta.
 - [Adaptador Android](../../apps/ensayo/src-tauri/src/lib.rs) tiene los comandos de conexión, sincronización y conflicto directo; [Ensayo web](../../apps/ensayo/web/connections.js) presenta ese flujo. El crate [turso-sync](../../crates/turso-sync/) también contiene cliente HTTPS y reconciliación usados por el almacén: retirar el transporte directo no equivale a eliminar el crate completo. Turso sigue siendo persistencia de la API.
-- Verificar con una base sintética actualizada que se conservan biblioteca, bases, operaciones pendientes y conflictos, también tras interrumpir y reintentar la actualización. Mantener la credencial privada fuera de recuperación/exportación, sin borrar datos reales, enviar colas heredadas a HTTPS ni buscar contenido remoto no disponible localmente. La forma de presentar la recuperación al usuario sigue pendiente de ratificación.
+- Verificar con una base sintética actualizada que se conservan biblioteca, bases, operaciones pendientes y conflictos, también tras interrumpir y reintentar la actualización. Mantener la credencial privada fuera de recuperación/exportación, sin borrar datos reales, enviar colas heredadas a HTTPS ni buscar contenido remoto no disponible localmente.
+
+## Ratificación S7.2
+
+- **Conflicto (3A):** conservar la edición local incompatible y la revisión remota. El autor puede aceptar la remota, reaplicar la local o editar sobre la revisión actual; comprobar de nuevo la revisión base antes de escribir.
+- **Publicación offline (5B):** una edición guardada expresamente para compartir se publica al reconectar si la revisión base sigue vigente y la operación continúa autorizada. No equivale a publicar borradores locales ni a reenviar una cola bloqueada al recuperar acceso.
+- **Turso directo (11A):** conservar biblioteca y mostrar los cambios y conflictos heredados en una recuperación local visible. No reenviar la cola ni publicar automáticamente; compartir después exige una nueva acción explícita.
 
 ## Ratificación S6 — bloque 3
 
