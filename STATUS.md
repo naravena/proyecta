@@ -15,9 +15,11 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | G · Sincronización multidispositivo | en curso | API local: repetición idempotente, conflicto de edición simultánea y baja probados con dos sesiones legadas. Faltan conflictos y colas de los consumidores con el vínculo nuevo. |
 | H · Superadministración | bloqueado | CRUD pendiente; el alcance de los controles del reset ampliado requiere decisión. |
 | I · Integración y experiencia | en curso | Paridad de incorporación individual y confirmaciones sobre fuentes compartidas; pendientes el resto de flujos y aceptación por plataforma. |
-| J · Regresión y aceptación | en curso | Regresión selectiva de cortes independientes; falta el flujo transversal completo y la aceptación física. |
+| J · Regresión y aceptación | en curso | Desktop WebView2, Ensayo con Rust/SQLite y PWA Chromium/WebKit verdes; falta el flujo transversal completo y la aceptación física. |
 
 ## Registro
+
+- Regresión selectiva S7.1: Desktop debug con Tauri/WebView2 y datos temporales 11/11 (incluye directo, privacidad y espacio integrado), Ensayo con UI Chromium y puente Rust/SQLite 8/8, PWA Chromium/WebKit 16/16. No acredita incorporación real en APK ni cambio de dispositivo mientras hay un servicio en directo. Sin empaquetado, push ni despliegue.
 
 - S7.1-G, QA-SIN-029 (parcial): dos sesiones del mismo integrante editan la misma revisión. workerd/libSQL local confirma una versión nueva y rechaza la edición incompatible con 409; ambas sesiones leen la versión confirmada. Caso dirigido 1/1. No se implementaron variantes ni otras funciones de S7.2.
 
