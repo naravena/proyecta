@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (220):** automatizada: 191, parcial: 21, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (222):** automatizada: 193, parcial: 21, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 83 requisitos, 218 escenarios vinculados, 2 sin requisito y 10 requisitos sin escenario.
+**SDD:** 12 especificaciones, 83 requisitos, 220 escenarios vinculados, 2 sin requisito y 9 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -158,6 +158,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-PST-029 | [Variantes personales sin canción original se archivan desvinculadas, re-enlazan y promueven sin duplicar](features/persistencia.feature) | P0 | integración | [`detached_variants_restore_without_base_song_relink_on_sync_and_promote_explicitly`](../../crates/songbook-store/src/backup.rs) | automatizada | Windows y Android; Rust/SQLite local, sin servicios externos | [REQ-DATA-005](../specs/data.md) |
 | QA-PST-030 | [Restauración transaccional con recursos externos relocalizables y recuperación sin envíos automáticos](features/persistencia.feature) | P0 | integración | [`transactional_restore_handles_media_relocation_rollback_and_zero_outbox_writes`](../../crates/songbook-store/src/backup.rs) | automatizada | Windows y Android; Rust/SQLite local con medios externos, sin servicios externos | [REQ-DATA-005](../specs/data.md) |
 | QA-PST-031 | [Recuperación de base dañada conserva original con marca temporal, distingue causas y recupera sin bucle ni reemplazo silencioso](features/persistencia.feature) | P0 | integración | [`damaged_database_preserves_original_distinguishes_causes_and_recovers_without_silent_reset`](../../crates/songbook-store/src/backup.rs)<br>[`desktop_open_or_diagnose_handles_corrupt_json_and_sqlite_without_losing_data`](../../apps/desktop/src-tauri/src/persistence.rs) | automatizada | Windows y Android; Rust/SQLite local, sin servicios externos | [REQ-DATA-006](../specs/data.md) |
+| QA-PST-032 | [Actualización local v2 a v3 crea copia pre-migración, conserva entidades y revierte ante fallo](features/persistencia.feature) | P0 | integración | [`sqlite_v2_to_v3_migration_preserves_all_entities_creates_premig_backup_and_rolls_back_on_error`](../../crates/songbook-store/src/lib.rs) | automatizada | Windows y Android; Rust/SQLite local, sin servicios externos | [REQ-DATA-002](../specs/data.md) |
+| QA-PST-033 | [Iglesias nuevas y legadas coexisten aisladas sin reasignar administradores ni aceptar identidades legadas en iglesias nuevas](features/persistencia.feature) | P0 | integración de sistemas | [`legacy vs single_admin churches preserve model, reject automatic admin reassignment, and isolate legacy identities`](../../tools/turso/test/ecosystem.test.mjs)<br>[`workerd: legacy vs single_admin churches enforce identity isolation and prevent legacy cross-tenant escalation`](../../apps/api/tests/runtime.test.mjs) | automatizada | Migrador central libSQL y API workerd locales con datos sintéticos; nunca iglesias reales | [REQ-DATA-007](../specs/data.md) |
 | QA-PRO-001 | [Separar letra en diapositivas](features/proyeccion.feature) | P0 | componente | [`blank_paragraphs_split_lyrics_and_ignore_empty_edges`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LIVE-002](../specs/live.md) |
 | QA-PRO-002 | [Repetir una canción en el servicio](features/proyeccion.feature) | P0 | componente | [`same_song_can_be_added_twice_as_distinct_service_entries`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LIVE-002](../specs/live.md) |
 | QA-PRO-003 | [Cambiar la vista previa sin alterar el directo](features/proyeccion.feature) | P0 | componente | [`preview_does_not_change_live_until_go_live`](../../crates/core-engine/src/lib.rs) | automatizada | Rust puro; dominio compartido por Windows, Android y WASM | [REQ-LIVE-001](../specs/live.md) |
@@ -243,12 +245,12 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-ADMIN-003](../specs/admin.md) | [QA-WEB-110](features/website.feature) |
 | [REQ-ADMIN-004](../specs/admin.md) | [QA-WEB-110](features/website.feature) |
 | [REQ-DATA-001](../specs/data.md) | [QA-PST-001](features/persistencia.feature), [QA-PST-003](features/persistencia.feature), [QA-PST-004](features/persistencia.feature), [QA-PST-005](features/persistencia.feature), [QA-PST-006](features/persistencia.feature) |
-| [REQ-DATA-002](../specs/data.md) | [QA-PST-007](features/persistencia.feature), [QA-PST-008](features/persistencia.feature), [QA-PST-009](features/persistencia.feature), [QA-PST-010](features/persistencia.feature), [QA-PST-011](features/persistencia.feature), [QA-PST-012](features/persistencia.feature), [QA-PST-013](features/persistencia.feature), [QA-PST-014](features/persistencia.feature), [QA-PST-015](features/persistencia.feature), [QA-PST-016](features/persistencia.feature), [QA-PST-017](features/persistencia.feature), [QA-PST-018](features/persistencia.feature), [QA-PST-019](features/persistencia.feature), [QA-PST-020](features/persistencia.feature), [QA-PST-023](features/persistencia.feature), [QA-OFF-007](features/offline.feature) |
+| [REQ-DATA-002](../specs/data.md) | [QA-PST-007](features/persistencia.feature), [QA-PST-008](features/persistencia.feature), [QA-PST-009](features/persistencia.feature), [QA-PST-010](features/persistencia.feature), [QA-PST-011](features/persistencia.feature), [QA-PST-012](features/persistencia.feature), [QA-PST-013](features/persistencia.feature), [QA-PST-014](features/persistencia.feature), [QA-PST-015](features/persistencia.feature), [QA-PST-016](features/persistencia.feature), [QA-PST-017](features/persistencia.feature), [QA-PST-018](features/persistencia.feature), [QA-PST-019](features/persistencia.feature), [QA-PST-020](features/persistencia.feature), [QA-PST-023](features/persistencia.feature), [QA-PST-032](features/persistencia.feature), [QA-OFF-007](features/offline.feature) |
 | [REQ-DATA-003](../specs/data.md) | [QA-IMP-001](features/importacion.feature), [QA-IMP-002](features/importacion.feature), [QA-IMP-004](features/importacion.feature), [QA-IMP-006](features/importacion.feature), [QA-IMP-007](features/importacion.feature), [QA-IMP-008](features/importacion.feature), [QA-IMP-009](features/importacion.feature) |
 | [REQ-DATA-004](../specs/data.md) | [QA-PST-024](features/persistencia.feature), [QA-PST-026](features/persistencia.feature), [QA-PST-027](features/persistencia.feature) |
 | [REQ-DATA-005](../specs/data.md) | [QA-PST-025](features/persistencia.feature), [QA-PST-028](features/persistencia.feature), [QA-PST-029](features/persistencia.feature), [QA-PST-030](features/persistencia.feature) |
 | [REQ-DATA-006](../specs/data.md) | [QA-PST-031](features/persistencia.feature) |
-| [REQ-DATA-007](../specs/data.md) | Sin escenario |
+| [REQ-DATA-007](../specs/data.md) | [QA-PST-033](features/persistencia.feature) |
 | [REQ-DISPLAY-001](../specs/display.md) | [QA-PRO-008](features/proyeccion.feature), [QA-PRO-010](features/proyeccion.feature), [QA-PRO-011](features/proyeccion.feature), [QA-PRO-012](features/proyeccion.feature), [QA-PRO-014](features/proyeccion.feature), [QA-PRO-015](features/proyeccion.feature) |
 | [REQ-DISPLAY-002](../specs/display.md) | [QA-MON-001](features/monitorizacion.feature), [QA-MON-002](features/monitorizacion.feature), [QA-MON-003](features/monitorizacion.feature), [QA-MON-004](features/monitorizacion.feature), [QA-MON-005](features/monitorizacion.feature) |
 | [REQ-DISPLAY-003](../specs/display.md) | [QA-PRO-008](features/proyeccion.feature), [QA-PRO-010](features/proyeccion.feature), [QA-PRO-012](features/proyeccion.feature), [QA-PRO-014](features/proyeccion.feature) |
@@ -322,7 +324,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LIVE-004, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LIVE-004, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

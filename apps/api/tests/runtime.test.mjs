@@ -1246,3 +1246,42 @@ test('workerd: church admin adds, renames, updates roles and deletes members whi
   assert.equal((await s.request(`/members/${foreign.body.userId}`,'DELETE',a.session)).status,404);
  }finally{await s.close();}
 });
+
+test('workerd: legacy vs single_admin churches enforce identity isolation and prevent legacy cross-tenant escalation',async()=>{
+  const s=await setup();
+  try{
+    const newChurch=await s.owner();
+    const newBand=await band(s,newChurch);
+    // Seed an existing legacy church directly with two admins and a general legacy invitation.
+    const legWs=crypto.randomUUID(),legAdmin1=crypto.randomUUID(),legAdmin2=crypto.randomUUID(),legDev=crypto.randomUUID();
+    const legToken=secret(),legSess=secret();
+    const exp=Date.now()+86_400_000;
+    await s.g.db.batch([
+      {sql:"INSERT INTO workspaces(id,name,identity_model) VALUES (?,?,'legacy')",args:[legWs,'Iglesia Legada']},
+      {sql:'INSERT INTO users(id,display_name) VALUES (?,?),(?,?)',args:[legAdmin1,'Legado Uno',legAdmin2,'Legado Dos']},
+      {sql:"INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'admin'),(?,?,'admin')",args:[legWs,legAdmin1,legWs,legAdmin2]},
+      {sql:'INSERT INTO workspace_owners VALUES (?,?)',args:[legWs,legAdmin1]},
+      {sql:'INSERT INTO devices(id,user_id,label) VALUES (?,?,?)',args:[legDev,legAdmin1,'PC Legado']},
+      {sql:'INSERT INTO sessions(token_hash,workspace_id,user_id,device_id,expires_at,reinforced_until) VALUES (?,?,?,?,?,?)',args:[sha(legSess),legWs,legAdmin1,legDev,exp,exp]},
+      {sql:'INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at) VALUES (?,?,?,?)',args:[sha(legToken),legWs,legAdmin1,exp]},
+    ],'write');
+
+    // Legacy church retains legacy model and both admins without auto-reassignment.
+    const legMembers=(await s.request('/members','GET',legSess)).body;
+    assert.equal(legMembers.singleAdmin,false);
+    assert.equal(legMembers.members.filter(m=>m.role==='admin').length,2);
+
+    // New church enforces single_admin and never offers general non-userId invitations as active onboarding.
+    const newMembers=(await s.request('/members','GET',newChurch.session)).body;
+    assert.equal(newMembers.singleAdmin,true);
+    const foreignMember=await createMember(s,newChurch);
+    assert.equal((await s.request(`/members/${foreignMember}`,'PATCH',newChurch.session,{role:'admin',expectedVersion:1})).status,409);
+
+    // Legacy session cannot read new church bands/snapshot, accept a single_admin invitation, or link into/out of a single_admin church.
+    assert.equal((await s.request('/sync/snapshot?bandId='+newBand,'GET',legSess)).status,403);
+    assert.equal((await s.request(`/members/${foreignMember}`,'PATCH',legSess,{displayName:'Intruso',expectedVersion:1})).status,404);
+    const newInv=await inviteMember(s,newChurch,foreignMember);
+    assert.equal((await s.request('/invitations/accept','POST',legSess,{token:newInv.token,displayName:'Intruso',deviceLabel:'Web',linkExisting:true})).status,403);
+    assert.equal((await s.request('/invitations/accept','POST',newChurch.session,{token:legToken,displayName:'Cruzado',deviceLabel:'Web',linkExisting:true})).status,403);
+  }finally{await s.close();}
+});

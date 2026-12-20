@@ -164,3 +164,42 @@ test('proposals and decisions are immutable, single-decision, workspace scoped; 
   await assert.rejects(db.execute('DELETE FROM audit_events'));
   await assert.rejects(db.execute("INSERT INTO audit_events(workspace_id,actor_user_id,action,subject_id) VALUES ('other','owner','x','p')"));
 });
+
+test('legacy vs single_admin churches preserve model, reject automatic admin reassignment, and isolate legacy identities',async t=>{
+  const db=await database(t,true);
+  const split='0010_administrator_succession.sql';
+  const before0010=migrations.filter(entry=>entry.name<split);
+  await applyMigrations(db,before0010);
+
+  // Existing legacy church before 0010 with two admins, one ordinary member and a general invitation.
+  await db.batch([
+    "INSERT INTO workspaces(id,name) VALUES ('w_legacy','Iglesia Legada')",
+    "INSERT INTO users(id,display_name) VALUES ('leg_admin1','Admin Uno'),('leg_admin2','Admin Dos'),('leg_member','Integrante')",
+    "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ('w_legacy','leg_admin1','admin'),('w_legacy','leg_admin2','admin'),('w_legacy','leg_member','viewer')",
+    "INSERT INTO workspace_owners VALUES ('w_legacy','leg_admin1')",
+    "INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at) VALUES (printf('%064d',77),'w_legacy','leg_admin1',999999)",
+  ],'write');
+
+  // Upgrade to latest schema (0010..latest).
+  await applyMigrations(db,migrations);
+  const legacyModel=(await db.execute("SELECT identity_model FROM workspaces WHERE id='w_legacy'")).rows[0].identity_model;
+  assert.equal(legacyModel,'legacy');
+  const legacyAdmins=(await db.execute("SELECT user_id FROM workspace_members WHERE workspace_id='w_legacy' AND role='admin' ORDER BY user_id")).rows.map(r=>r.user_id);
+  assert.deepEqual(legacyAdmins,['leg_admin1','leg_admin2']);
+  const legacyOwner=(await db.execute("SELECT user_id FROM workspace_owners WHERE workspace_id='w_legacy'")).rows[0].user_id;
+  assert.equal(legacyOwner,'leg_admin1');
+
+  // New church uses single_admin model and rejects adding or promoting a second administrator automatically.
+  await db.batch([
+    "INSERT INTO workspaces(id,name,identity_model) VALUES ('w_new','Iglesia Nueva','single_admin')",
+    "INSERT INTO users(id,display_name) VALUES ('new_owner','Titular Nuevo'),('new_member','Miembro Nuevo')",
+    "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ('w_new','new_owner','admin'),('w_new','new_member','viewer')",
+    "INSERT INTO workspace_owners VALUES ('w_new','new_owner')",
+  ],'write');
+  await assert.rejects(db.execute("UPDATE workspace_members SET role='admin' WHERE workspace_id='w_new' AND user_id='new_member'"));
+  await assert.rejects(db.execute("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ('w_new','leg_admin1','admin')"));
+  // Legacy identity cannot become owner or member in the new church unless explicitly invited; owner stays isolated.
+  await assert.rejects(db.execute("UPDATE workspace_owners SET user_id='leg_admin1' WHERE workspace_id='w_new'"));
+  await assert.rejects(db.execute("UPDATE workspace_owners SET user_id='new_owner' WHERE workspace_id='w_legacy'"));
+  assert.deepEqual((await db.execute('PRAGMA foreign_key_check')).rows,[]);
+});

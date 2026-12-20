@@ -251,5 +251,23 @@ Característica: Persistencia
     Cuando se diagnostica el arranque y se elige restaurar una copia verificada o iniciar un espacio local separado
     Entonces no confunde una base dañada con una instalación nueva, distingue la causa, conserva intacto el original en cuarentena e informa los límites de recuperación
 
+  @QA-PST-032 @P0 @integración @automatizada
+  Escenario: Actualización local v2 a v3 crea copia pre-migración, conserva entidades y revierte ante fallo
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/lib.rs :: sqlite_v2_to_v3_migration_preserves_all_entities_creates_premig_backup_and_rolls_back_on_error
+    Dada una base SQLite local en versión anterior con canciones, autorías, referencias, repertorios, variantes, borradores y recuperación Turso
+    Cuando falla la migración y luego se reintenta correctamente
+    Entonces crea copia pre-migración, el fallo revierte sin cambios parciales y al completar conserva intactos UUID, revisiones, relaciones y borradores
+
+  @QA-PST-033 @P0 @integración_de_sistemas @automatizada
+  Escenario: Iglesias nuevas y legadas coexisten aisladas sin reasignar administradores ni aceptar identidades legadas en iglesias nuevas
+    # Entorno: Migrador central libSQL y API workerd locales con datos sintéticos; nunca iglesias reales
+    # Prueba: tools/turso/test/ecosystem.test.mjs :: legacy vs single_admin churches preserve model, reject automatic admin reassignment, and isolate legacy identities
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd: legacy vs single_admin churches enforce identity isolation and prevent legacy cross-tenant escalation
+    Dadas una iglesia legada existente y una iglesia nueva con modelo de administrador único
+    Cuando se aplican las migraciones e intentan acceder identidades antiguas o promover segundos administradores
+    Entonces las iglesias nuevas exigen administrador único, las legadas conservan su modelo sin reasignación automática y el aislamiento entre iglesias bloquea accesos cruzados
+
+
 
 
