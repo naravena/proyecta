@@ -227,6 +227,727 @@ pub struct BackupMetadataArgs {
     pub platform_warnings: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RestoreCategories {
+    pub songs: bool,
+    pub setlists: bool,
+    pub personal_variants: bool,
+    pub detached_variants: bool,
+    pub singer_keys: bool,
+    pub service: bool,
+    pub media: bool,
+    pub preferences: bool,
+}
+
+impl Default for RestoreCategories {
+    fn default() -> Self {
+        Self {
+            songs: true,
+            setlists: true,
+            personal_variants: true,
+            detached_variants: true,
+            singer_keys: true,
+            service: true,
+            media: true,
+            preferences: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConflictResolution {
+    KeepLocal,
+    ReplaceWithBackup,
+    KeepBothNewUuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreConflictItem {
+    pub key: String,
+    pub kind: String,
+    pub id: Uuid,
+    pub title: String,
+    pub local_summary: String,
+    pub backup_summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreMediaStatus {
+    pub id: Uuid,
+    pub name: String,
+    pub relative_path: String,
+    pub sha256: String,
+    pub size_bytes: u64,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LocalRestoreState {
+    pub songs: Vec<Song>,
+    pub setlists: Vec<Setlist>,
+    pub personal_variants: Vec<BackupPersonalVariant>,
+    pub detached_variants: Vec<DetachedVariant>,
+    pub singer_keys: Vec<BackupSingerKey>,
+    pub known_base_song_ids: BTreeSet<Uuid>,
+    pub service: Option<BackupService>,
+    pub preferences: Option<BackupPreferences>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestorePreview {
+    pub manifest: BackupManifest,
+    pub target_platform: BackupPlatform,
+    pub songs_new: usize,
+    pub songs_identical: usize,
+    pub songs_conflicts: Vec<RestoreConflictItem>,
+    pub setlists_new: usize,
+    pub setlists_identical: usize,
+    pub setlists_conflicts: Vec<RestoreConflictItem>,
+    pub variants_matched_new: usize,
+    pub variants_identical: usize,
+    pub variants_conflicts: Vec<RestoreConflictItem>,
+    pub variants_detached_new: usize,
+    pub variants_detached_identical: usize,
+    pub singer_keys_new: usize,
+    pub singer_keys_identical: usize,
+    pub singer_keys_conflicts: Vec<RestoreConflictItem>,
+    pub service_status: String,
+    pub preferences_status: String,
+    pub media: Vec<RestoreMediaStatus>,
+    pub missing_dependencies: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+impl RestorePreview {
+    pub fn has_conflicts(&self) -> bool {
+        !self.songs_conflicts.is_empty()
+            || !self.setlists_conflicts.is_empty()
+            || !self.variants_conflicts.is_empty()
+            || !self.singer_keys_conflicts.is_empty()
+            || self.service_status == "conflict"
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RestoreApplyRequest {
+    pub categories: RestoreCategories,
+    pub resolutions: BTreeMap<String, ConflictResolution>,
+    pub batch_resolution: Option<ConflictResolution>,
+    pub now_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreApplyOutcome {
+    pub songs_added: usize,
+    pub songs_replaced: usize,
+    pub songs_duplicated: usize,
+    pub setlists_added: usize,
+    pub setlists_replaced: usize,
+    pub setlists_duplicated: usize,
+    pub variants_added: usize,
+    pub variants_replaced: usize,
+    pub detached_added: usize,
+    pub singer_keys_added: usize,
+    pub singer_keys_replaced: usize,
+    pub service_applied: bool,
+    pub preferences_applied: bool,
+    pub skipped_identical: usize,
+    pub kept_local_conflicts: usize,
+    pub warnings: Vec<String>,
+}
+
+fn resolve_conflict(
+    request: &RestoreApplyRequest,
+    key: &str,
+) -> Result<ConflictResolution, String> {
+    request
+        .resolutions
+        .get(key)
+        .copied()
+        .or(request.batch_resolution)
+        .ok_or_else(|| {
+            format!("Conflicto sin decisión explícita ({key}); revisa la previsualización")
+        })
+}
+
+fn same_variant_content(a: &BackupPersonalVariant, b: &BackupPersonalVariant) -> bool {
+    a.variant == b.variant
+        && a.local_edit_song == b.local_edit_song
+        && a.base_revision == b.base_revision
+}
+
+fn detached_matches_personal(d: &DetachedVariant, v: &BackupPersonalVariant) -> bool {
+    d.song_id == v.song_id
+        && d.variant == v.variant
+        && d.local_edit_song == v.local_edit_song
+        && d.base_revision == v.base_revision
+}
+
+fn detached_semantically_equal(a: &DetachedVariant, b: &DetachedVariant) -> bool {
+    a.id == b.id
+        || (a.song_id == b.song_id
+            && a.variant == b.variant
+            && a.local_edit_song == b.local_edit_song
+            && a.singer_key == b.singer_key)
+}
+
+fn effective_base_song_ids(
+    local: &LocalRestoreState,
+    payload: &BackupPayload,
+    include_backup_songs: bool,
+) -> BTreeSet<Uuid> {
+    let mut ids: BTreeSet<Uuid> = local.songs.iter().map(|s| s.id).collect();
+    ids.extend(local.known_base_song_ids.iter().copied());
+    if include_backup_songs {
+        ids.extend(payload.songs.iter().map(|s| s.id));
+    }
+    ids
+}
+
+pub fn build_restore_preview(
+    local: &LocalRestoreState,
+    loaded: &LoadedBackup,
+    target_platform: BackupPlatform,
+    categories: &RestoreCategories,
+    existing_media_sha256: &BTreeSet<String>,
+) -> RestorePreview {
+    let payload = &loaded.payload;
+    let mut preview = RestorePreview {
+        manifest: loaded.manifest.clone(),
+        target_platform,
+        songs_new: 0,
+        songs_identical: 0,
+        songs_conflicts: Vec::new(),
+        setlists_new: 0,
+        setlists_identical: 0,
+        setlists_conflicts: Vec::new(),
+        variants_matched_new: 0,
+        variants_identical: 0,
+        variants_conflicts: Vec::new(),
+        variants_detached_new: 0,
+        variants_detached_identical: 0,
+        singer_keys_new: 0,
+        singer_keys_identical: 0,
+        singer_keys_conflicts: Vec::new(),
+        service_status: "none".into(),
+        preferences_status: "none".into(),
+        media: Vec::new(),
+        missing_dependencies: Vec::new(),
+        warnings: loaded.manifest.platform_warnings.clone(),
+    };
+
+    let local_songs: BTreeMap<Uuid, &Song> = local.songs.iter().map(|s| (s.id, s)).collect();
+    if categories.songs {
+        for song in &payload.songs {
+            if let Some(existing) = local_songs.get(&song.id) {
+                if *existing == song {
+                    preview.songs_identical += 1;
+                } else {
+                    preview.songs_conflicts.push(RestoreConflictItem {
+                        key: format!("song:{}", song.id),
+                        kind: "song".into(),
+                        id: song.id,
+                        title: song.title.clone(),
+                        local_summary: format!("{} ({})", existing.title, existing.key),
+                        backup_summary: format!("{} ({})", song.title, song.key),
+                    });
+                }
+            } else {
+                preview.songs_new += 1;
+            }
+        }
+    }
+
+    let available_songs = effective_base_song_ids(local, payload, categories.songs);
+    let local_setlists: BTreeMap<Uuid, &Setlist> =
+        local.setlists.iter().map(|s| (s.id, s)).collect();
+    if categories.setlists {
+        for setlist in &payload.setlists {
+            for entry in &setlist.entries {
+                if !available_songs.contains(&entry.song_id) {
+                    preview.missing_dependencies.push(format!(
+                        "El repertorio '{}' referencia la canción {} no disponible en local",
+                        setlist.name, entry.song_id
+                    ));
+                }
+            }
+            if let Some(existing) = local_setlists.get(&setlist.id) {
+                if *existing == setlist {
+                    preview.setlists_identical += 1;
+                } else {
+                    preview.setlists_conflicts.push(RestoreConflictItem {
+                        key: format!("setlist:{}", setlist.id),
+                        kind: "setlist".into(),
+                        id: setlist.id,
+                        title: setlist.name.clone(),
+                        local_summary: format!(
+                            "{} ({} temas)",
+                            existing.name,
+                            existing.entries.len()
+                        ),
+                        backup_summary: format!(
+                            "{} ({} temas)",
+                            setlist.name,
+                            setlist.entries.len()
+                        ),
+                    });
+                }
+            } else {
+                preview.setlists_new += 1;
+            }
+        }
+    }
+
+    let local_variants: BTreeMap<Uuid, &BackupPersonalVariant> = local
+        .personal_variants
+        .iter()
+        .map(|v| (v.song_id, v))
+        .collect();
+    if categories.personal_variants {
+        for variant in &payload.personal_variants {
+            if available_songs.contains(&variant.song_id) {
+                if let Some(existing) = local_variants.get(&variant.song_id) {
+                    if same_variant_content(existing, variant) {
+                        preview.variants_identical += 1;
+                    } else {
+                        preview.variants_conflicts.push(RestoreConflictItem {
+                            key: format!("variant:{}", variant.song_id),
+                            kind: "variant".into(),
+                            id: variant.song_id,
+                            title: if variant.song_title.is_empty() {
+                                "Variante personal".into()
+                            } else {
+                                variant.song_title.clone()
+                            },
+                            local_summary: format!("Tono {}", existing.song_key),
+                            backup_summary: format!("Tono {}", variant.song_key),
+                        });
+                    }
+                } else {
+                    preview.variants_matched_new += 1;
+                }
+            } else if local
+                .detached_variants
+                .iter()
+                .any(|d| detached_matches_personal(d, variant))
+            {
+                preview.variants_detached_identical += 1;
+            } else {
+                preview.variants_detached_new += 1;
+            }
+        }
+    }
+
+    if categories.detached_variants {
+        for detached in &payload.detached_variants {
+            if local
+                .detached_variants
+                .iter()
+                .any(|d| detached_semantically_equal(d, detached))
+            {
+                preview.variants_detached_identical += 1;
+            } else {
+                preview.variants_detached_new += 1;
+            }
+        }
+    }
+
+    let local_keys: BTreeMap<Uuid, &BackupSingerKey> =
+        local.singer_keys.iter().map(|k| (k.song_id, k)).collect();
+    if categories.singer_keys {
+        for singer_key in &payload.singer_keys {
+            if !available_songs.contains(&singer_key.song_id) {
+                continue;
+            }
+            if let Some(existing) = local_keys.get(&singer_key.song_id) {
+                if existing.key == singer_key.key {
+                    preview.singer_keys_identical += 1;
+                } else {
+                    preview.singer_keys_conflicts.push(RestoreConflictItem {
+                        key: format!("key:{}", singer_key.song_id),
+                        kind: "singer-key".into(),
+                        id: singer_key.song_id,
+                        title: format!("Tono personal ({})", singer_key.song_id),
+                        local_summary: existing.key.clone(),
+                        backup_summary: singer_key.key.clone(),
+                    });
+                }
+            } else {
+                preview.singer_keys_new += 1;
+            }
+        }
+    }
+
+    if categories.service {
+        if let Some(svc) = &payload.service {
+            if target_platform != BackupPlatform::DesktopWindows {
+                preview.service_status = "platform-skipped".into();
+                preview.warnings.push(
+                    "El servicio de proyección de Desktop se omite en esta plataforma".into(),
+                );
+            } else if let Some(local_svc) = &local.service {
+                if local_svc == svc {
+                    preview.service_status = "identical".into();
+                } else if local_svc.entries.is_empty() && local_svc.service_name.is_empty() {
+                    preview.service_status = "new".into();
+                } else {
+                    preview.service_status = "conflict".into();
+                }
+            } else {
+                preview.service_status = "new".into();
+            }
+        }
+    }
+
+    if categories.preferences {
+        if let Some(prefs) = &payload.preferences {
+            let applicable = match target_platform {
+                BackupPlatform::DesktopWindows => {
+                    prefs.desktop_ui.is_some() || !prefs.display_profiles.is_empty()
+                }
+                BackupPlatform::EnsayoAndroid | BackupPlatform::EnsayoPwa => {
+                    prefs.ensayo_ui.is_some()
+                }
+            };
+            preview.preferences_status = if applicable {
+                "available".into()
+            } else {
+                "platform-skipped".into()
+            };
+        }
+    }
+
+    if categories.media {
+        for media_ref in &loaded.manifest.media {
+            let status = if target_platform != BackupPlatform::DesktopWindows {
+                "platform-skipped"
+            } else if existing_media_sha256.contains(&media_ref.sha256) {
+                "already-local"
+            } else if media_ref.embedded {
+                "ready-embedded"
+            } else {
+                "missing-relocatable"
+            };
+            preview.media.push(RestoreMediaStatus {
+                id: media_ref.id,
+                name: media_ref.name.clone(),
+                relative_path: media_ref.relative_path.clone(),
+                sha256: media_ref.sha256.clone(),
+                size_bytes: media_ref.size_bytes,
+                status: status.into(),
+            });
+        }
+    }
+
+    preview
+}
+
+pub fn apply_restore_to_state(
+    state: &mut LocalRestoreState,
+    loaded: &LoadedBackup,
+    target_platform: BackupPlatform,
+    request: &RestoreApplyRequest,
+    id_alloc: &mut dyn FnMut() -> Uuid,
+) -> Result<RestoreApplyOutcome, String> {
+    let preview = build_restore_preview(
+        state,
+        loaded,
+        target_platform,
+        &request.categories,
+        &BTreeSet::new(),
+    );
+    let mut next = state.clone();
+    let mut outcome = RestoreApplyOutcome {
+        warnings: preview.warnings,
+        ..RestoreApplyOutcome::default()
+    };
+    let payload = &loaded.payload;
+
+    if request.categories.songs {
+        for song in &payload.songs {
+            if let Some(pos) = next.songs.iter().position(|s| s.id == song.id) {
+                if next.songs[pos] == *song {
+                    outcome.skipped_identical += 1;
+                } else {
+                    match resolve_conflict(request, &format!("song:{}", song.id))? {
+                        ConflictResolution::KeepLocal => outcome.kept_local_conflicts += 1,
+                        ConflictResolution::ReplaceWithBackup => {
+                            next.songs[pos] = song.clone();
+                            outcome.songs_replaced += 1;
+                        }
+                        ConflictResolution::KeepBothNewUuid => {
+                            let mut copy = song.clone();
+                            copy.id = id_alloc();
+                            next.songs.push(copy);
+                            outcome.songs_duplicated += 1;
+                        }
+                    }
+                }
+            } else {
+                next.songs.push(song.clone());
+                outcome.songs_added += 1;
+            }
+        }
+    }
+
+    if request.categories.setlists {
+        for setlist in &payload.setlists {
+            if let Some(pos) = next.setlists.iter().position(|s| s.id == setlist.id) {
+                if next.setlists[pos] == *setlist {
+                    outcome.skipped_identical += 1;
+                } else {
+                    match resolve_conflict(request, &format!("setlist:{}", setlist.id))? {
+                        ConflictResolution::KeepLocal => outcome.kept_local_conflicts += 1,
+                        ConflictResolution::ReplaceWithBackup => {
+                            next.setlists[pos] = setlist.clone();
+                            outcome.setlists_replaced += 1;
+                        }
+                        ConflictResolution::KeepBothNewUuid => {
+                            let mut copy = setlist.clone();
+                            copy.id = id_alloc();
+                            for entry in &mut copy.entries {
+                                entry.id = id_alloc();
+                            }
+                            next.setlists.push(copy);
+                            outcome.setlists_duplicated += 1;
+                        }
+                    }
+                }
+            } else {
+                next.setlists.push(setlist.clone());
+                outcome.setlists_added += 1;
+            }
+        }
+    }
+
+    let available_songs = effective_base_song_ids(&next, payload, false);
+    let singer_by_song: BTreeMap<Uuid, String> = payload
+        .singer_keys
+        .iter()
+        .map(|k| (k.song_id, k.key.clone()))
+        .collect();
+
+    if request.categories.personal_variants {
+        for variant in &payload.personal_variants {
+            if available_songs.contains(&variant.song_id) {
+                if let Some(pos) = next
+                    .personal_variants
+                    .iter()
+                    .position(|v| v.song_id == variant.song_id)
+                {
+                    if same_variant_content(&next.personal_variants[pos], variant) {
+                        outcome.skipped_identical += 1;
+                    } else {
+                        match resolve_conflict(request, &format!("variant:{}", variant.song_id))? {
+                            ConflictResolution::KeepLocal => outcome.kept_local_conflicts += 1,
+                            ConflictResolution::ReplaceWithBackup
+                            | ConflictResolution::KeepBothNewUuid => {
+                                next.personal_variants[pos] = variant.clone();
+                                outcome.variants_replaced += 1;
+                            }
+                        }
+                    }
+                } else {
+                    next.personal_variants.push(variant.clone());
+                    outcome.variants_added += 1;
+                }
+            } else if next
+                .detached_variants
+                .iter()
+                .any(|d| detached_matches_personal(d, variant))
+            {
+                outcome.skipped_identical += 1;
+            } else {
+                next.detached_variants.push(DetachedVariant {
+                    id: id_alloc(),
+                    song_id: variant.song_id,
+                    song_title: variant.song_title.clone(),
+                    song_key: variant.song_key.clone(),
+                    variant: variant.variant.clone(),
+                    singer_key: singer_by_song.get(&variant.song_id).cloned(),
+                    base_revision: variant.base_revision,
+                    local_edit_song: variant.local_edit_song.clone(),
+                    detached_at_ms: request.now_ms,
+                    source_backup_id: loaded.manifest.backup_id,
+                });
+                outcome.detached_added += 1;
+            }
+        }
+    }
+
+    if request.categories.detached_variants {
+        for detached in &payload.detached_variants {
+            if next
+                .detached_variants
+                .iter()
+                .any(|d| detached_semantically_equal(d, detached))
+            {
+                outcome.skipped_identical += 1;
+            } else {
+                next.detached_variants.push(detached.clone());
+                outcome.detached_added += 1;
+            }
+        }
+    }
+
+    if request.categories.singer_keys {
+        for singer_key in &payload.singer_keys {
+            if !available_songs.contains(&singer_key.song_id) {
+                continue;
+            }
+            if let Some(pos) = next
+                .singer_keys
+                .iter()
+                .position(|k| k.song_id == singer_key.song_id)
+            {
+                if next.singer_keys[pos] == *singer_key {
+                    outcome.skipped_identical += 1;
+                } else {
+                    match resolve_conflict(request, &format!("key:{}", singer_key.song_id))? {
+                        ConflictResolution::KeepLocal => outcome.kept_local_conflicts += 1,
+                        ConflictResolution::ReplaceWithBackup
+                        | ConflictResolution::KeepBothNewUuid => {
+                            next.singer_keys[pos] = singer_key.clone();
+                            outcome.singer_keys_replaced += 1;
+                        }
+                    }
+                }
+            } else {
+                next.singer_keys.push(singer_key.clone());
+                outcome.singer_keys_added += 1;
+            }
+        }
+    }
+
+    if request.categories.service && target_platform == BackupPlatform::DesktopWindows {
+        if let Some(svc) = &payload.service {
+            match preview.service_status.as_str() {
+                "identical" => outcome.skipped_identical += 1,
+                "new" => {
+                    next.service = Some(svc.clone());
+                    outcome.service_applied = true;
+                }
+                "conflict" => match resolve_conflict(request, "service")? {
+                    ConflictResolution::KeepLocal => outcome.kept_local_conflicts += 1,
+                    ConflictResolution::ReplaceWithBackup | ConflictResolution::KeepBothNewUuid => {
+                        next.service = Some(svc.clone());
+                        outcome.service_applied = true;
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    if request.categories.preferences {
+        if let Some(prefs) = &payload.preferences {
+            let mut updated = next.preferences.clone().unwrap_or_default();
+            match target_platform {
+                BackupPlatform::DesktopWindows => {
+                    if let Some(ui) = &prefs.desktop_ui {
+                        updated.desktop_ui = Some(ui.clone());
+                        outcome.preferences_applied = true;
+                    }
+                    if !prefs.display_profiles.is_empty() {
+                        for (k, v) in &prefs.display_profiles {
+                            updated.display_profiles.insert(k.clone(), v.clone());
+                        }
+                        outcome.preferences_applied = true;
+                    }
+                }
+                BackupPlatform::EnsayoAndroid | BackupPlatform::EnsayoPwa => {
+                    if let Some(ui) = &prefs.ensayo_ui {
+                        updated.ensayo_ui = Some(ui.clone());
+                        outcome.preferences_applied = true;
+                    }
+                }
+            }
+            if outcome.preferences_applied {
+                next.preferences = Some(updated);
+            }
+        }
+    }
+
+    *state = next;
+    Ok(outcome)
+}
+
+pub fn promote_detached_variant_to_song(
+    songs: &mut Vec<Song>,
+    detached: &mut Vec<DetachedVariant>,
+    detached_id: Uuid,
+    new_song_id: Uuid,
+) -> Result<Song, String> {
+    let pos = detached
+        .iter()
+        .position(|d| d.id == detached_id)
+        .ok_or("La variante desvinculada no existe")?;
+    let item = detached.remove(pos);
+    let mut song = if let Some(mut edit) = item.local_edit_song {
+        edit.id = new_song_id;
+        edit
+    } else {
+        let title = if item.song_title.trim().is_empty() {
+            "Variante recuperada".to_string()
+        } else {
+            item.song_title.clone()
+        };
+        let key = item
+            .singer_key
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| item.song_key.clone());
+        let chords = item
+            .variant
+            .as_ref()
+            .and_then(|v| serde_json::to_string_pretty(v).ok())
+            .unwrap_or_default();
+        Song {
+            id: new_song_id,
+            title: title.clone(),
+            author: String::new(),
+            artist: String::new(),
+            key,
+            bpm: None,
+            time_signature: "4/4".into(),
+            notes: format!("Promovida desde variante personal de {}", item.song_id),
+            slides: vec![crate::Slide::text(title)],
+            chords,
+            source_id: None,
+            source_format: None,
+            source_metadata: None,
+        }
+    };
+    song.id = new_song_id;
+    songs.push(song.clone());
+    Ok(song)
+}
+
+pub fn relink_detached_variants(
+    detached: &mut Vec<DetachedVariant>,
+    available_song_ids: &BTreeSet<Uuid>,
+) -> Vec<DetachedVariant> {
+    let mut matched = Vec::new();
+    let mut remaining = Vec::with_capacity(detached.len());
+    for item in detached.drain(..) {
+        if available_song_ids.contains(&item.song_id) {
+            matched.push(item);
+        } else {
+            remaining.push(item);
+        }
+    }
+    *detached = remaining;
+    matched
+}
+
 const FORBIDDEN_SECRET_KEYS: &[&str] = &[
     "session",
     "sessiontoken",
@@ -1381,5 +2102,120 @@ mod tests {
         assert!(
             pack_backup_archive(sample_meta(), &clean_payload, &[bad_media], None, None).is_err()
         );
+    }
+
+    #[test]
+    fn restore_preview_and_apply_handles_conflicts_selectivity_and_idempotence() {
+        let payload = sample_payload();
+        let media = sample_media();
+        let archive = pack_backup_archive(
+            sample_meta(),
+            &payload,
+            std::slice::from_ref(&media),
+            None,
+            None,
+        )
+        .unwrap();
+        let loaded = unpack_backup_archive(&archive, None).unwrap();
+
+        let existing_id = payload.songs[0].id;
+        let mut local_song = payload.songs[0].clone();
+        local_song.title = "Sublime Gracia (Local Editada)".into();
+        let new_local_only = Song {
+            id: Uuid::new_v4(),
+            title: "Cancion Local Intacta".into(),
+            author: String::new(),
+            artist: String::new(),
+            key: "D".into(),
+            bpm: None,
+            time_signature: "4/4".into(),
+            notes: String::new(),
+            slides: vec![Slide::text("Letra local")],
+            chords: String::new(),
+            source_id: None,
+            source_format: None,
+            source_metadata: None,
+        };
+
+        let mut local_state = LocalRestoreState {
+            songs: vec![local_song.clone(), new_local_only.clone()],
+            ..LocalRestoreState::default()
+        };
+
+        let preview = build_restore_preview(
+            &local_state,
+            &loaded,
+            BackupPlatform::DesktopWindows,
+            &RestoreCategories::default(),
+            &BTreeSet::new(),
+        );
+        assert_eq!(preview.songs_conflicts.len(), 1);
+        assert_eq!(preview.setlists_new, 1);
+        assert!(preview.has_conflicts());
+
+        // Refuses to apply without conflict decision.
+        let unresolved = RestoreApplyRequest::default();
+        assert!(apply_restore_to_state(
+            &mut local_state,
+            &loaded,
+            BackupPlatform::DesktopWindows,
+            &unresolved,
+            &mut Uuid::new_v4,
+        )
+        .is_err());
+
+        // Resolve conflict by keeping both (new UUID), restore everything else.
+        let mut resolutions = BTreeMap::new();
+        resolutions.insert(
+            format!("song:{existing_id}"),
+            ConflictResolution::KeepBothNewUuid,
+        );
+        let req = RestoreApplyRequest {
+            categories: RestoreCategories::default(),
+            resolutions,
+            batch_resolution: None,
+            now_ms: 1_766_300_000_000,
+        };
+        let outcome = apply_restore_to_state(
+            &mut local_state,
+            &loaded,
+            BackupPlatform::DesktopWindows,
+            &req,
+            &mut Uuid::new_v4,
+        )
+        .expect("restore with explicit decision succeeds");
+        assert_eq!(outcome.songs_duplicated, 1);
+        assert_eq!(outcome.setlists_added, 1);
+        assert!(local_state.songs.iter().any(|s| s.id == new_local_only.id));
+        assert!(local_state
+            .songs
+            .iter()
+            .any(|s| s.id == existing_id && s.title == "Sublime Gracia (Local Editada)"));
+        assert_eq!(local_state.songs.len(), 3);
+        assert_eq!(local_state.setlists[0].entries.len(), 2);
+
+        // Now test identical-item idempotence when local matches backup directly.
+        let mut mirror_state = LocalRestoreState {
+            songs: payload.songs.clone(),
+            setlists: payload.setlists.clone(),
+            personal_variants: payload.personal_variants.clone(),
+            singer_keys: payload.singer_keys.clone(),
+            service: payload.service.clone(),
+            preferences: payload.preferences.clone(),
+            ..LocalRestoreState::default()
+        };
+        let second = apply_restore_to_state(
+            &mut mirror_state,
+            &loaded,
+            BackupPlatform::DesktopWindows,
+            &RestoreApplyRequest::default(),
+            &mut Uuid::new_v4,
+        )
+        .expect("identical restore must not trigger conflicts");
+        assert_eq!(second.songs_added, 0);
+        assert_eq!(second.setlists_added, 0);
+        assert!(second.skipped_identical >= 4);
+        assert_eq!(mirror_state.songs.len(), 1);
+        assert_eq!(mirror_state.setlists.len(), 1);
     }
 }

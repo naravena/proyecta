@@ -2,11 +2,15 @@
 use crate::{read_library, SongbookStore};
 use chacha20poly1305::aead::rand_core::{OsRng, RngCore};
 use lumenstage_core::backup::{
-    pack_backup_archive, sanitize_media_filename, sha256_hex, validate_safe_relative_path,
-    BackupEntropy, BackupKind, BackupManifest, BackupMediaRef, BackupMetadataArgs, BackupPayload,
-    BackupPersonalVariant, BackupPlatform, BackupPreferences, BackupService, BackupSingerKey,
-    DetachedVariant, MediaAssetInput, DEFAULT_MEDIA_THRESHOLD_BYTES, FORMAT_VERSION,
+    apply_restore_to_state, build_restore_preview, pack_backup_archive,
+    promote_detached_variant_to_song, relink_detached_variants, sanitize_media_filename,
+    sha256_hex, unpack_backup_archive, validate_safe_relative_path, BackupEntropy, BackupKind,
+    BackupManifest, BackupMediaRef, BackupMetadataArgs, BackupPayload, BackupPersonalVariant,
+    BackupPlatform, BackupPreferences, BackupService, BackupSingerKey, DetachedVariant,
+    LoadedBackup, LocalRestoreState, MediaAssetInput, RestoreApplyOutcome, RestoreApplyRequest,
+    RestoreCategories, RestorePreview, DEFAULT_MEDIA_THRESHOLD_BYTES, FORMAT_VERSION,
 };
+use lumenstage_core::rehearsal::RehearsalLibrary;
 use lumenstage_core::Song;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -847,6 +851,526 @@ pub fn create_pre_migration_backup(
     )
 }
 
+#[derive(Debug, Clone)]
+pub struct NativeRestorePaths<'a> {
+    pub data_dir: &'a Path,
+    pub db_path: &'a Path,
+    pub assets_dir: &'a Path,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct NativeCurrentState {
+    pub service: Option<BackupService>,
+    pub preferences: Option<BackupPreferences>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeRestoreOutcome {
+    pub outcome: RestoreApplyOutcome,
+    pub restored_service: Option<BackupService>,
+    pub restored_preferences: Option<BackupPreferences>,
+    pub missing_media_ids: Vec<Uuid>,
+    pub written_media_paths: BTreeMap<Uuid, PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveApiScope {
+    pub db_path: PathBuf,
+    pub scope: String,
+    pub user_id: String,
+}
+
+fn collect_remote_song_ids_and_active_scopes(
+    data_dir: &Path,
+) -> Result<(BTreeSet<Uuid>, Vec<ActiveApiScope>), String> {
+    let mut known_songs = BTreeSet::new();
+    let mut active_scopes = Vec::new();
+    let entries = match fs::read_dir(data_dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((known_songs, active_scopes))
+        }
+        Err(e) => return Err(format!("No se pudo leer el directorio local: {e}")),
+    };
+    let mut api_paths = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("api-") && name.ends_with(".sqlite3") && entry.path().is_file() {
+            api_paths.push(entry.path());
+        }
+    }
+    api_paths.sort();
+
+    for path in api_paths {
+        let conn = Connection::open(&path)
+            .map_err(|e| format!("No se pudo leer {} para restaurar: {e}", path.display()))?;
+        conn.busy_timeout(Duration::from_secs(3))
+            .map_err(|e| e.to_string())?;
+        for table in ["api_cache", "api_snapshot"] {
+            if !table_exists(&conn, table) {
+                continue;
+            }
+            let sql = format!("SELECT scope, id, document FROM {table} WHERE kind='song'");
+            let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            for (scope, id_str, raw) in rows {
+                if scope_cache_hidden(&conn, &scope) {
+                    continue;
+                }
+                if let Some(user_id) = scope.split(':').nth(2) {
+                    if !active_scopes
+                        .iter()
+                        .any(|s| s.db_path == path && s.scope == scope)
+                    {
+                        active_scopes.push(ActiveApiScope {
+                            db_path: path.clone(),
+                            scope: scope.clone(),
+                            user_id: user_id.to_string(),
+                        });
+                    }
+                }
+                if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                    if v["document"]["deleted"] != true {
+                        if let Ok(id) = Uuid::parse_str(&id_str) {
+                            known_songs.insert(id);
+                        }
+                    }
+                }
+            }
+        }
+        if table_exists(&conn, "api_cursors") {
+            let mut stmt = conn
+                .prepare("SELECT scope FROM api_cursors")
+                .map_err(|e| e.to_string())?;
+            let scopes = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            for scope in scopes {
+                if !scope_cache_hidden(&conn, &scope) {
+                    if let Some(user_id) = scope.split(':').nth(2).map(str::to_string) {
+                        if !active_scopes
+                            .iter()
+                            .any(|s| s.db_path == path && s.scope == scope)
+                        {
+                            active_scopes.push(ActiveApiScope {
+                                db_path: path.clone(),
+                                scope,
+                                user_id,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok((known_songs, active_scopes))
+}
+
+fn scan_media_sha256_in_dir(assets_dir: &Path) -> BTreeMap<String, PathBuf> {
+    let mut map = BTreeMap::new();
+    let Ok(entries) = fs::read_dir(assets_dir) else {
+        return map;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let p = entry.path();
+        if p.is_file() {
+            if let Ok(bytes) = fs::read(&p) {
+                map.entry(sha256_hex(&bytes)).or_insert(p);
+            }
+        }
+    }
+    map
+}
+
+pub fn load_local_restore_state(
+    data_dir: &Path,
+    db_path: &Path,
+    current: &NativeCurrentState,
+) -> Result<(LocalRestoreState, Vec<ActiveApiScope>), String> {
+    let store = SongbookStore::open(db_path)?;
+    let library = store.load()?;
+    let detached_variants = load_detached_variants(&store)?;
+    let (personal_variants, singer_keys) =
+        collect_personal_variants_from_api_dbs(data_dir, &library.songs)?;
+    let (known_base_song_ids, active_scopes) = collect_remote_song_ids_and_active_scopes(data_dir)?;
+    let state = LocalRestoreState {
+        songs: library.songs,
+        setlists: library.setlists,
+        personal_variants,
+        detached_variants,
+        singer_keys,
+        known_base_song_ids,
+        service: current.service.clone(),
+        preferences: current.preferences.clone(),
+    };
+    Ok((state, active_scopes))
+}
+
+pub fn preview_backup_archive_for_store(
+    paths: NativeRestorePaths<'_>,
+    archive_bytes: &[u8],
+    password: Option<&str>,
+    target_platform: BackupPlatform,
+    categories: &RestoreCategories,
+    current: &NativeCurrentState,
+) -> Result<(LoadedBackup, RestorePreview), String> {
+    let loaded = unpack_backup_archive(archive_bytes, password)?;
+    let (local_state, _) = load_local_restore_state(paths.data_dir, paths.db_path, current)?;
+    let existing_sha_map = scan_media_sha256_in_dir(paths.assets_dir);
+    let existing_shas: BTreeSet<String> = existing_sha_map.keys().cloned().collect();
+    let preview = build_restore_preview(
+        &local_state,
+        &loaded,
+        target_platform,
+        categories,
+        &existing_shas,
+    );
+    Ok((loaded, preview))
+}
+
+fn write_restored_variants_to_api_scope(
+    active_scopes: &[ActiveApiScope],
+    variants: &[BackupPersonalVariant],
+    singer_keys: &[BackupSingerKey],
+    known_base_song_ids: &BTreeSet<Uuid>,
+) -> Result<(), String> {
+    let Some(first) = active_scopes.first() else {
+        return Ok(());
+    };
+    let api_path = &first.db_path;
+    let scope = &first.scope;
+    let user_id = &first.user_id;
+    let mut conn = Connection::open(api_path).map_err(|e| {
+        format!(
+            "No se pudo abrir {} para restaurar variantes: {e}",
+            api_path.display()
+        )
+    })?;
+    conn.busy_timeout(Duration::from_secs(3))
+        .map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    for v in variants {
+        if !known_base_song_ids.contains(&v.song_id) {
+            continue;
+        }
+        if let Some(own) = &v.variant {
+            let key = format!("variants:{}", v.song_id);
+            let doc = serde_json::json!({ "variants": [], "own": own, "next": null }).to_string();
+            tx.execute(
+                "INSERT INTO api_private_catalog(scope,key,document) VALUES(?,?,?) ON CONFLICT(scope,key) DO UPDATE SET document=excluded.document",
+                params![scope, key, doc],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    for k in singer_keys {
+        if !known_base_song_ids.contains(&k.song_id) {
+            continue;
+        }
+        let key = format!("key:{}:{}", k.song_id, user_id);
+        let doc = serde_json::json!({ "key": k.key }).to_string();
+        tx.execute(
+            "INSERT INTO api_private_catalog(scope,key,document) VALUES(?,?,?) ON CONFLICT(scope,key) DO UPDATE SET document=excluded.document",
+            params![scope, key, doc],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn rewrite_service_media_paths(
+    service: &mut BackupService,
+    resolved_paths: &BTreeMap<Uuid, PathBuf>,
+    missing_ids: &BTreeSet<Uuid>,
+) {
+    let map_val = |val: &mut Option<String>| -> bool {
+        let Some(current) = val.as_ref() else {
+            return false;
+        };
+        let Some(id_str) = current.strip_prefix("asset:") else {
+            return false;
+        };
+        let Ok(id) = Uuid::parse_str(id_str) else {
+            return false;
+        };
+        if let Some(disk_path) = resolved_paths.get(&id) {
+            *val = Some(disk_path.to_string_lossy().into_owned());
+            false
+        } else {
+            missing_ids.contains(&id)
+        }
+    };
+    for entry in &mut service.entries {
+        let mut missing = map_val(&mut entry.background_image);
+        missing |= map_val(&mut entry.media_path);
+        for slide in &mut entry.slides {
+            missing |= map_val(&mut slide.image_path);
+        }
+        entry.media_missing = missing;
+    }
+}
+
+pub fn apply_backup_archive_to_store(
+    paths: NativeRestorePaths<'_>,
+    archive_bytes: &[u8],
+    password: Option<&str>,
+    target_platform: BackupPlatform,
+    request: &RestoreApplyRequest,
+    relocated_media: &BTreeMap<Uuid, PathBuf>,
+    current: &NativeCurrentState,
+) -> Result<NativeRestoreOutcome, String> {
+    let loaded = unpack_backup_archive(archive_bytes, password)?;
+    let (mut state, active_scopes) =
+        load_local_restore_state(paths.data_dir, paths.db_path, current)?;
+
+    let staging_dir = paths
+        .assets_dir
+        .join(format!(".restore-staging-{}", Uuid::new_v4()));
+    let mut staged_files: Vec<(Uuid, PathBuf, PathBuf)> = Vec::new();
+    let mut resolved_media_paths: BTreeMap<Uuid, PathBuf> = BTreeMap::new();
+    let mut missing_media_ids: BTreeSet<Uuid> = BTreeSet::new();
+
+    let stage_result = (|| -> Result<NativeRestoreOutcome, String> {
+        if request.categories.media && target_platform == BackupPlatform::DesktopWindows {
+            let existing_by_sha = scan_media_sha256_in_dir(paths.assets_dir);
+            for media_ref in &loaded.manifest.media {
+                if let Some(relocated) = relocated_media.get(&media_ref.id) {
+                    let bytes = fs::read(relocated).map_err(|e| {
+                        format!(
+                            "No se pudo leer el archivo relocalizado {}: {e}",
+                            relocated.display()
+                        )
+                    })?;
+                    if sha256_hex(&bytes) != media_ref.sha256 {
+                        return Err(format!(
+                            "El archivo seleccionado para {} no coincide con la huella SHA-256 original",
+                            media_ref.name
+                        ));
+                    }
+                    fs::create_dir_all(&staging_dir).map_err(|e| e.to_string())?;
+                    let safe_name = format!(
+                        "{}-{}",
+                        media_ref.id,
+                        sanitize_media_filename(&media_ref.name)
+                    );
+                    let stage_path = staging_dir.join(&safe_name);
+                    fs::write(&stage_path, &bytes).map_err(|e| e.to_string())?;
+                    staged_files.push((
+                        media_ref.id,
+                        stage_path,
+                        paths.assets_dir.join(&safe_name),
+                    ));
+                } else if let Some(existing) = existing_by_sha.get(&media_ref.sha256) {
+                    resolved_media_paths.insert(media_ref.id, existing.clone());
+                } else if media_ref.embedded {
+                    let bytes = loaded
+                        .media_bytes
+                        .get(&media_ref.id)
+                        .ok_or("Faltan bytes del recurso embebido")?;
+                    fs::create_dir_all(&staging_dir).map_err(|e| e.to_string())?;
+                    let safe_name = format!(
+                        "{}-{}",
+                        media_ref.id,
+                        sanitize_media_filename(&media_ref.name)
+                    );
+                    let stage_path = staging_dir.join(&safe_name);
+                    fs::write(&stage_path, bytes).map_err(|e| e.to_string())?;
+                    staged_files.push((
+                        media_ref.id,
+                        stage_path,
+                        paths.assets_dir.join(&safe_name),
+                    ));
+                } else {
+                    missing_media_ids.insert(media_ref.id);
+                }
+            }
+        }
+
+        let outcome = apply_restore_to_state(
+            &mut state,
+            &loaded,
+            target_platform,
+            request,
+            &mut Uuid::new_v4,
+        )?;
+
+        let mut store = SongbookStore::open(paths.db_path)?;
+        let tx = store.connection.transaction().map_err(|e| e.to_string())?;
+        let library = RehearsalLibrary {
+            songs: state.songs.clone(),
+            setlists: state.setlists.clone(),
+        };
+        let lib_json = serde_json::to_string(&library).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO rehearsal_state(id, document) VALUES(1, ?1) ON CONFLICT(id) DO UPDATE SET document=excluded.document",
+            [&lib_json],
+        )
+        .map_err(|e| format!("Error al restaurar canciones y repertorios: {e}"))?;
+        tx.execute("DELETE FROM local_detached_variants", [])
+            .map_err(|e| format!("Error al actualizar variantes desvinculadas: {e}"))?;
+        for d in &state.detached_variants {
+            let raw = serde_json::to_string(d).map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT INTO local_detached_variants(id, song_id, document) VALUES(?,?,?)",
+                params![d.id.to_string(), d.song_id.to_string(), raw],
+            )
+            .map_err(|e| format!("Error al guardar variante desvinculada: {e}"))?;
+        }
+        tx.commit()
+            .map_err(|e| format!("Error al confirmar la restauración en SQLite: {e}"))?;
+
+        write_restored_variants_to_api_scope(
+            &active_scopes,
+            &state.personal_variants,
+            &state.singer_keys,
+            &state.known_base_song_ids,
+        )?;
+
+        if !staged_files.is_empty() {
+            fs::create_dir_all(paths.assets_dir).map_err(|e| e.to_string())?;
+            for (id, from, to) in &staged_files {
+                fs::rename(from, to)
+                    .map_err(|e| format!("No se pudo mover recurso restaurado: {e}"))?;
+                resolved_media_paths.insert(*id, to.clone());
+            }
+        }
+        let _ = fs::remove_dir_all(&staging_dir);
+
+        let mut restored_service = if outcome.service_applied {
+            state.service.clone()
+        } else {
+            None
+        };
+        if let Some(svc) = restored_service.as_mut() {
+            rewrite_service_media_paths(svc, &resolved_media_paths, &missing_media_ids);
+        }
+        let restored_preferences = if outcome.preferences_applied {
+            state.preferences.clone()
+        } else {
+            None
+        };
+        Ok(NativeRestoreOutcome {
+            outcome,
+            restored_service,
+            restored_preferences,
+            missing_media_ids: missing_media_ids.into_iter().collect(),
+            written_media_paths: resolved_media_paths,
+        })
+    })();
+
+    if let Err(err) = stage_result {
+        let _ = fs::remove_dir_all(&staging_dir);
+        return Err(err);
+    }
+    stage_result
+}
+
+pub fn relink_detached_variants_in_store(
+    data_dir: &Path,
+    db_path: &Path,
+) -> Result<Vec<DetachedVariant>, String> {
+    let (known_remote, active_scopes) = collect_remote_song_ids_and_active_scopes(data_dir)?;
+    let mut store = SongbookStore::open(db_path)?;
+    let library = store.load()?;
+    let mut available = known_remote;
+    for s in &library.songs {
+        available.insert(s.id);
+    }
+    let mut detached = load_detached_variants(&store)?;
+    if detached.is_empty() {
+        return Ok(Vec::new());
+    }
+    let relinked = relink_detached_variants(&mut detached, &available);
+    if relinked.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let variants: Vec<BackupPersonalVariant> = relinked
+        .iter()
+        .filter(|d| d.variant.is_some() || d.local_edit_song.is_some())
+        .map(|d| BackupPersonalVariant {
+            song_id: d.song_id,
+            song_title: d.song_title.clone(),
+            song_key: d.song_key.clone(),
+            variant: d.variant.clone(),
+            base_revision: d.base_revision,
+            local_edit_song: d.local_edit_song.clone(),
+        })
+        .collect();
+    let singer_keys: Vec<BackupSingerKey> = relinked
+        .iter()
+        .filter_map(|d| {
+            d.singer_key.as_ref().map(|k| BackupSingerKey {
+                song_id: d.song_id,
+                key: k.clone(),
+            })
+        })
+        .collect();
+    write_restored_variants_to_api_scope(&active_scopes, &variants, &singer_keys, &available)?;
+
+    let tx = store.connection.transaction().map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM local_detached_variants", [])
+        .map_err(|e| e.to_string())?;
+    for item in &detached {
+        let raw = serde_json::to_string(item).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO local_detached_variants(id, song_id, document) VALUES(?,?,?)",
+            params![item.id.to_string(), item.song_id.to_string(), raw],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(relinked)
+}
+
+pub fn promote_detached_variant_in_store(
+    db_path: &Path,
+    detached_id: Uuid,
+) -> Result<Song, String> {
+    let mut store = SongbookStore::open(db_path)?;
+    let mut library = store.load()?;
+    let mut detached = load_detached_variants(&store)?;
+    let new_song = promote_detached_variant_to_song(
+        &mut library.songs,
+        &mut detached,
+        detached_id,
+        Uuid::new_v4(),
+    )?;
+    let tx = store.connection.transaction().map_err(|e| e.to_string())?;
+    let lib_json = serde_json::to_string(&library).map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO rehearsal_state(id, document) VALUES(1, ?1) ON CONFLICT(id) DO UPDATE SET document=excluded.document",
+        [&lib_json],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM local_detached_variants", [])
+        .map_err(|e| e.to_string())?;
+    for item in &detached {
+        let raw = serde_json::to_string(item).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO local_detached_variants(id, song_id, document) VALUES(?,?,?)",
+            params![item.id.to_string(), item.song_id.to_string(), raw],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(new_song)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1213,5 +1737,273 @@ mod tests {
         let _ = cancel.load(Ordering::Relaxed);
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn detached_variants_restore_without_base_song_relink_on_sync_and_promote_explicitly() {
+        let root_src = std::env::temp_dir().join(format!("proyecta-s75d-src-{}", Uuid::new_v4()));
+        let (db_src, _, remote_song_id) = seed_test_workspace(&root_src);
+        let backup_file = root_src.join("variants-only.proyectabackup");
+        let cancel = AtomicBool::new(false);
+        create_backup_to_file(
+            &root_src,
+            &db_src,
+            &backup_file,
+            &BackupCreateOptions::default(),
+            &BackupExtraInputs::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let archive_bytes = fs::read(&backup_file).unwrap();
+
+        let root_dst = std::env::temp_dir().join(format!("proyecta-s75d-dst-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root_dst).unwrap();
+        let db_dst = root_dst.join("songbook.sqlite3");
+        let assets_dst = root_dst.join("media");
+        let paths = NativeRestorePaths {
+            data_dir: &root_dst,
+            db_path: &db_dst,
+            assets_dir: &assets_dst,
+        };
+        let req = RestoreApplyRequest {
+            categories: RestoreCategories::default(),
+            resolutions: BTreeMap::new(),
+            batch_resolution: None,
+            now_ms: 1_766_300_100_000,
+        };
+        let first = apply_backup_archive_to_store(
+            paths.clone(),
+            &archive_bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &req,
+            &BTreeMap::new(),
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        assert_eq!(first.outcome.detached_added, 1);
+
+        let second = apply_backup_archive_to_store(
+            paths.clone(),
+            &archive_bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &req,
+            &BTreeMap::new(),
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        assert_eq!(second.outcome.detached_added, 0);
+        let store_dst = SongbookStore::open(&db_dst).unwrap();
+        let detached_before = load_detached_variants(&store_dst).unwrap();
+        assert_eq!(detached_before.len(), 1);
+        let detached_id = detached_before[0].id;
+        drop(store_dst);
+
+        let promoted = promote_detached_variant_in_store(&db_dst, detached_id).unwrap();
+        assert_ne!(promoted.id, remote_song_id);
+        let store_after_promote = SongbookStore::open(&db_dst).unwrap();
+        assert!(load_detached_variants(&store_after_promote)
+            .unwrap()
+            .is_empty());
+        assert!(store_after_promote
+            .load()
+            .unwrap()
+            .songs
+            .iter()
+            .any(|s| s.id == promoted.id));
+        drop(store_after_promote);
+
+        let _ = apply_backup_archive_to_store(
+            paths,
+            &archive_bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &req,
+            &BTreeMap::new(),
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        let api_profile = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        let api_dst = root_dst.join(format!("api-{api_profile}.sqlite3"));
+        let api_conn = SongbookStore::open(&api_dst).unwrap();
+        let scope = format!("{api_profile}:{}:{}", Uuid::new_v4(), user_id);
+        api_conn
+            .connection
+            .execute(
+                "INSERT INTO api_cache(scope,kind,id,document) VALUES(?,?,?,?)",
+                rusqlite::params![
+                    &scope,
+                    "song",
+                    remote_song_id.to_string(),
+                    json!({ "document": { "deleted": false, "song": { "id": remote_song_id, "title": "Sincronizada" } } }).to_string()
+                ],
+            )
+            .unwrap();
+        drop(api_conn);
+
+        let relinked = relink_detached_variants_in_store(&root_dst, &db_dst).unwrap();
+        assert_eq!(relinked.len(), 1);
+        assert_eq!(relinked[0].song_id, remote_song_id);
+        let store_relinked = SongbookStore::open(&db_dst).unwrap();
+        assert!(load_detached_variants(&store_relinked).unwrap().is_empty());
+        let (reloaded_variants, reloaded_keys) =
+            collect_personal_variants_from_api_dbs(&root_dst, &[]).unwrap();
+        assert_eq!(reloaded_variants.len(), 1);
+        assert_eq!(reloaded_keys.len(), 1);
+        assert_eq!(reloaded_keys[0].key, "Bb");
+
+        let _ = fs::remove_dir_all(root_src);
+        let _ = fs::remove_dir_all(root_dst);
+    }
+
+    #[test]
+    fn transactional_restore_handles_media_relocation_rollback_and_zero_outbox_writes() {
+        let root_src = std::env::temp_dir().join(format!("proyecta-s75d-txsrc-{}", Uuid::new_v4()));
+        let (db_src, local_song_id, _) = seed_test_workspace(&root_src);
+        let media_src_dir = root_src.join("media");
+        fs::create_dir_all(&media_src_dir).unwrap();
+        let img_src = media_src_dir.join("embebida.png");
+        let video_src = media_src_dir.join("grande.mp4");
+        fs::write(&img_src, b"EMBEDDED-PNG-BYTES").unwrap();
+        fs::write(&video_src, vec![b'M'; 256]).unwrap();
+
+        let img_id = Uuid::new_v4();
+        let vid_id = Uuid::new_v4();
+        let extras = BackupExtraInputs {
+            service: Some(BackupService {
+                service_name: "Servicio Con Medios".into(),
+                service_date: "2026-12-21".into(),
+                entries: vec![ServiceEntry {
+                    id: Uuid::new_v4(),
+                    source_id: Some(local_song_id),
+                    kind: lumenstage_core::ItemKind::Video,
+                    title: "Intro".into(),
+                    slides: vec![Slide::text("")],
+                    chords: String::new(),
+                    notes: String::new(),
+                    background_image: Some(img_src.to_string_lossy().into_owned()),
+                    media_path: Some(video_src.to_string_lossy().into_owned()),
+                    media_missing: false,
+                    artist: String::new(),
+                    key: String::new(),
+                    bpm: None,
+                    time_signature: String::new(),
+                }],
+                theme: PresentationTheme::default(),
+            }),
+            media_sources: vec![
+                BackupMediaSource {
+                    id: img_id,
+                    relative_path: "embebida.png".into(),
+                    disk_path: img_src,
+                    name: "embebida.png".into(),
+                    mime: "image/png".into(),
+                },
+                BackupMediaSource {
+                    id: vid_id,
+                    relative_path: "grande.mp4".into(),
+                    disk_path: video_src.clone(),
+                    name: "grande.mp4".into(),
+                    mime: "video/mp4".into(),
+                },
+            ],
+            preferences: None,
+        };
+        let archive_path = root_src.join("tx.proyectabackup");
+        let cancel = AtomicBool::new(false);
+        create_backup_to_file(
+            &root_src,
+            &db_src,
+            &archive_path,
+            &BackupCreateOptions {
+                media_max_bytes: 64,
+                ..BackupCreateOptions::default()
+            },
+            &extras,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let archive_bytes = fs::read(&archive_path).unwrap();
+
+        let root_dst = std::env::temp_dir().join(format!("proyecta-s75d-txdst-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root_dst).unwrap();
+        let db_dst = root_dst.join("songbook.sqlite3");
+        let assets_dst = root_dst.join("media");
+        fs::create_dir_all(&assets_dst).unwrap();
+        let api_dst = root_dst.join(format!("api-{}.sqlite3", Uuid::new_v4()));
+        let _ = SongbookStore::open(&api_dst).unwrap();
+
+        {
+            let store_fail = SongbookStore::open(&db_dst).unwrap();
+            store_fail
+                .connection
+                .execute_batch(
+                    "CREATE TRIGGER fail_restore BEFORE INSERT ON rehearsal_state BEGIN SELECT RAISE(ABORT, 'disco simulado'); END;",
+                )
+                .unwrap();
+        }
+        let paths = NativeRestorePaths {
+            data_dir: &root_dst,
+            db_path: &db_dst,
+            assets_dir: &assets_dst,
+        };
+        let mut relocated = BTreeMap::new();
+        relocated.insert(vid_id, video_src);
+        let req = RestoreApplyRequest::default();
+        assert!(apply_backup_archive_to_store(
+            paths.clone(),
+            &archive_bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &req,
+            &relocated,
+            &NativeCurrentState::default(),
+        )
+        .is_err());
+        assert_eq!(
+            SongbookStore::open(&db_dst)
+                .unwrap()
+                .load()
+                .unwrap()
+                .songs
+                .len(),
+            0
+        );
+        assert_eq!(fs::read_dir(&assets_dst).unwrap().count(), 0);
+
+        {
+            let store_ok = SongbookStore::open(&db_dst).unwrap();
+            store_ok
+                .connection
+                .execute_batch("DROP TRIGGER fail_restore;")
+                .unwrap();
+        }
+        let res = apply_backup_archive_to_store(
+            paths,
+            &archive_bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &req,
+            &relocated,
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        assert!(res.written_media_paths.contains_key(&img_id));
+        assert!(res.written_media_paths.contains_key(&vid_id));
+        let svc = res.restored_service.unwrap();
+        assert!(!svc.entries[0].media_missing);
+        let api_check = SongbookStore::open(&api_dst).unwrap();
+        let outbox_count: i64 = api_check
+            .connection
+            .query_row("SELECT COUNT(*) FROM api_outbox", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(outbox_count, 0);
+
+        let _ = fs::remove_dir_all(root_src);
+        let _ = fs::remove_dir_all(root_dst);
     }
 }

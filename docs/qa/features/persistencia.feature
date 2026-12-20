@@ -218,3 +218,28 @@ Característica: Persistencia
     Cuando rotan copias diarias o se cancela/interrumpe una creación nueva
     Entonces retiene como máximo siete copias diarias automáticas, la pre-migración permanece intacta y la copia previa no se daña ni queda incompleta
 
+  @QA-PST-028 @P0 @componente @automatizada
+  Escenario: Previsualización selectiva, resolución de conflictos e idempotencia sin duplicados ni envío a iglesia
+    # Entorno: Rust puro; dominio compartido por Windows, Android y WASM
+    # Prueba: crates/core-engine/src/backup.rs :: restore_preview_and_apply_handles_conflicts_selectivity_and_idempotence
+    Dado un espacio local con canciones, repertorios con múltiples apariciones y conflictos frente a una copia
+    Cuando se previsualiza, se resuelven conflictos con mantener, reemplazar o conservar ambas y se restaura dos veces seguidas
+    Entonces muestra nuevos, idénticos y conflictos, exige decisión ante conflicto, conserva todas las relaciones y la segunda restauración no duplica elementos
+
+  @QA-PST-029 @P0 @integración @automatizada
+  Escenario: Variantes personales sin canción original se archivan desvinculadas, re-enlazan y promueven sin duplicar
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/backup.rs :: detached_variants_restore_without_base_song_relink_on_sync_and_promote_explicitly
+    Dada una copia con una variante personal cuya canción compartida no está en local
+    Cuando se restaura, luego reaparece la canción en caché de iglesia y otra variante desvinculada se promueve manualmente
+    Entonces la variante restaurada no se pierde ni genera falsos duplicados, se re-enlaza por songId al volver la canción y puede convertirse en canción propia bajo demanda
+
+  @QA-PST-030 @P0 @integración @automatizada
+  Escenario: Restauración transaccional con recursos externos relocalizables y recuperación sin envíos automáticos
+    # Entorno: Windows y Android; Rust/SQLite local con medios externos, sin servicios externos
+    # Prueba: crates/songbook-store/src/backup.rs :: transactional_restore_handles_media_relocation_rollback_and_zero_outbox_writes
+    Dado un almacén local con caché/cola previa y una copia con recursos embebidos y grandes ausentes
+    Cuando se relocaliza un medio por SHA-256, se induce un fallo de escritura en SQLite y luego se restaura correctamente
+    Entonces el fallo revierte base y recursos externos sin cambios parciales y la restauración válida no añade operaciones a outbox ni sesiones
+
+
