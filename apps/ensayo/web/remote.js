@@ -58,7 +58,13 @@ export function remoteMarkup() {
   const isBlank = snapshot.blankMode === 'black';
   const totalSlides = liveEntry?.slides?.length ?? 0;
   const director = session.role === 'director';
-  const canNavigate = !director || snapshot.directorReady;
+  const offline = ['reconnecting', 'expired'].includes(state.remote.connectionState);
+  const canNavigate = !offline && (!director || snapshot.directorReady);
+  const statusLabel = state.remote.connectionState === 'expired'
+    ? 'Sesión caducada · escanea un nuevo QR'
+    : state.remote.connectionState === 'reconnecting'
+      ? (state.remote.failures >= 2 ? 'Conexión interrumpida · contenido posiblemente desactualizado' : 'Reconectando · contenido posiblemente desactualizado')
+      : 'Conectado';
   const future = liveEntry?.slides.slice((cursor?.slideIndex ?? -1)+1) || [];
   let repeatIndex=cursor?.slideIndex ?? 0;
   while (repeatIndex>0 && liveSlide?.label && liveEntry.slides[repeatIndex-1].label===liveSlide.label) repeatIndex--;
@@ -74,10 +80,10 @@ export function remoteMarkup() {
       </div>
     </div>
 
-    <p class="lan-live-status" data-lan-status role="status">${state.remote.connectionState === 'reconnecting' ? (state.remote.failures >= 2 ? 'Conexión interrumpida · contenido posiblemente desactualizado' : 'Reconectando · contenido posiblemente desactualizado') : 'Conectado'}</p>
+    <p class="lan-live-status" data-lan-status data-state="${esc(state.remote.connectionState || 'connected')}" role="status">${statusLabel}</p>
 
     ${state.remote.error && state.remote.connectionState !== 'reconnecting' ? `<p class="connection-error" role="alert">${esc(state.remote.error)}</p>` : ''}
-    ${director && !canNavigate ? '<p>Mando en pausa. Si el operador lo ha reactivado, vuelve a conectar.</p><button class="button" type="button" data-action="director-reconnect">Volver a conectar dirección</button>' : ''}
+    ${director && !offline && !snapshot.directorReady ? '<p>Mando en pausa. Si el operador lo ha reactivado, vuelve a conectar.</p><button class="button" type="button" data-action="director-reconnect">Volver a conectar dirección</button>' : ''}
 
     <fieldset class="remote-layout" ${!canNavigate ? 'disabled' : ''}>
       <div class="remote-primary">

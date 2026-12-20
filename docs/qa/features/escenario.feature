@@ -66,3 +66,25 @@ Característica: Escenario
     Dada una navegación confirmada por Desktop cuya respuesta se pierde y un cliente que solo tiene permiso de visor
     Cuando se interrumpe la red, el operador navega y el director vuelve a conectar
     Entonces el director recupera la posición vigente sin reenviar la orden, se rechazan comandos de la conexión anterior y el visor no puede navegar ni recibe datos musicales
+
+  @QA-ESC-009 @P0 @integración_de_sistemas @automatizada
+  Escenario: Mando, visor y dirección usan enlaces distintos y limitados a la sesión LAN abierta
+    # Entorno: Desktop Windows y clientes HTTP locales por loopback; sin red pública ni cuenta de iglesia
+    # Prueba: apps/desktop/src-tauri/src/lan.rs :: lan_endpoints_enforce_role_key_and_origin_separation
+    # Prueba: apps/desktop/src-tauri/src/lan.rs :: lan_serialized_payloads_never_leak_synthetic_private_markers
+    # Prueba: apps/desktop/tests/e2e.mjs :: Dirección LAN: permisos separados, privacidad sintética, desconexión y recuperación de mando web
+    Dado un servidor LAN abierto en Desktop sin sesión en la nube
+    Cuando se consultan los enlaces de mando, visor y dirección, se detiene la dirección y después se cierra y reabre LAN
+    Entonces cada rol accede solo a sus rutas sin filtrar marcadores privados, el cierre de dirección no detiene el mando general y los enlaces anteriores quedan invalidados
+
+  @QA-ESC-010 @P0 @integración_de_sistemas @parcial
+  Escenario: Deshabilitar órdenes sin conexión, evitar reenvíos atrasados y exigir nueva vinculación si la sesión caduca
+    # Entorno: WebKit PWA emulado, mando web Desktop y adaptador Rust Ensayo; falta desconexión Wi-Fi física
+    # Entorno de prueba: intercepción HTTP local, respuestas tardías y caducidad 403 sobre transporte simulado y loopback
+    # Prueba: apps/ensayo/tests/pwa-lan-acceptance.mjs :: iPhone WebKit: conexión interrumpida informa y recupera
+    # Prueba: apps/ensayo/tests/pwa-lan-acceptance.mjs :: iPhone WebKit: doble pulsación, respuesta fuera de orden y sesión caducada
+    # Prueba: apps/ensayo/src-tauri/src/lan.rs :: director_lost_response_and_expired_link_never_replay_or_silently_reconnect
+    # Prueba: apps/desktop/tests/e2e.mjs :: Dirección LAN: permisos separados, privacidad sintética, desconexión y recuperación de mando web
+    Dado un mando conectado con órdenes pendientes o en curso
+    Cuando cae la red, llegan respuestas fuera de orden o la sesión caduca con HTTP 403
+    Entonces se deshabilitan los controles sin reenviar órdenes atrasadas, la biblioteca local sigue operativa, la recuperación exige leer el estado vigente y una sesión caducada no reconecta a otra

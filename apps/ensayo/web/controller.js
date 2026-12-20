@@ -120,7 +120,17 @@ const actions = {
   'remote-toggle-blank': () => sendRemoteCommand({ type: 'set_blank', blank: state.remote.snapshot?.blankMode !== 'black' }, render),
   'remote-go-live': () => sendRemoteCommand({ type: 'go_live' }, render),
   'director-reconnect': async () => {
-    state.remote.snapshot=await invoke('reconnect_lan_director');
+    try {
+      state.remote.snapshot = await invoke('reconnect_lan_director');
+      state.remote.connectionState = 'connected';
+      state.remote.error = '';
+      state.remote.failures = 0;
+    } catch (error) {
+      const text = String(error).toLowerCase();
+      state.remote.connectionState = text.includes('caduc') ? 'expired' : 'reconnecting';
+      state.remote.error = String(error);
+      notify(state.remote.error);
+    }
     render();
   },
   'director-music': () => {

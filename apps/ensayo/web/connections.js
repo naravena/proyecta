@@ -278,7 +278,7 @@ async function refreshLanView(kind, { quiet = false } = {}, render) {
   const session = state.lanSession;
   const view = state[kind];
   const tab = kind === 'remote' ? 'live' : 'viewer';
-  if (!session?.connected || (kind === 'remote' && !['remote','director'].includes(session.role))) return;
+  if (!session?.connected || (kind === 'remote' && !['remote','director'].includes(session.role)) || view.connectionState === 'expired') return;
   if ((polls[kind]?.session === session && polls[kind]?.view === view && polls[kind]?.navigationEpoch === state.navigationEpoch) || (kind === 'remote' && view.pending)) return;
   const request = { session, view, navigationEpoch: state.navigationEpoch };
   polls[kind] = request;
@@ -296,22 +296,34 @@ async function refreshLanView(kind, { quiet = false } = {}, render) {
       : await lanWeb.refresh();
     if (!current()) return;
     const changed = previous !== (kind === 'remote' ? remoteSignature(snap) : viewerSignature(snap));
+    const wasDisconnected = view.connectionState !== 'connected';
     view.snapshot = snap;
     view.error = '';
     view.failures = 0;
     view.connectionState = 'connected';
     const status = document.querySelector('[data-lan-status]');
     if (status) { status.textContent = 'Conectado'; status.dataset.state = 'connected'; }
-    if (!quiet || changed) view.renderPending = true;
+    if (!quiet || changed || wasDisconnected) view.renderPending = true;
     if (view.renderPending && !document.activeElement?.closest('#remote-alert-form,#director-edit')) {
       view.renderPending = false;
       render();
     }
   } catch (error) {
     if (!current()) return;
+    const isExpired = error?.status === 403 || String(error).toLowerCase().includes('caduc');
+    if (isExpired) {
+      view.connectionState = 'expired';
+      view.error = hasTauri ? safeError(error, true) : 'El enlace ha caducado o no corresponde al rol indicado. Escanea de nuevo el QR del PC.';
+      const status = document.querySelector('[data-lan-status]');
+      if (status) { status.textContent = 'Sesión caducada · escanea un nuevo QR'; status.dataset.state = 'expired'; }
+      if (!quiet) notify(view.error);
+      render();
+      return;
+    }
     view.failures = (view.failures || 0) + 1;
     // One missed poll with an existing snapshot is not a disconnection.
     if (quiet && view.failures === 1 && view.snapshot) return;
+    const wasReconnecting = view.connectionState === 'reconnecting';
     view.connectionState = 'reconnecting';
     const status = document.querySelector('[data-lan-status]');
     if (status) { status.textContent = 'Reconectando · contenido posiblemente desactualizado'; status.dataset.state = 'reconnecting'; }
@@ -320,6 +332,7 @@ async function refreshLanView(kind, { quiet = false } = {}, render) {
       view.error = message;
       if (status) status.textContent = 'Conexión interrumpida · contenido posiblemente desactualizado';
       if (!quiet) { notify(message); render(); }
+      else if (!wasReconnecting) render();
     }
   } finally {
     if (polls[kind] === request) polls[kind] = null;
@@ -334,7 +347,7 @@ export function refreshRemoteState(options = {}, render) {
 export async function sendRemoteCommand(command, render, expectedRevision = null) {
   const session = state.lanSession;
   const remote = state.remote;
-  if (!session?.connected || !['remote','director'].includes(session.role) || remote.pending) return;
+  if (!session?.connected || !['remote','director'].includes(session.role) || remote.pending || ['reconnecting', 'expired'].includes(remote.connectionState)) return;
   remote.pending = true;
   remoteRevision++;
   remote.error = '';
@@ -346,11 +359,19 @@ export async function sendRemoteCommand(command, render, expectedRevision = null
       : await lanWeb.action(command);
     if (!current()) return;
     remote.snapshot = snap;
+    remote.connectionState = 'connected';
+    remote.failures = 0;
     haptic(feedback);
     if (state.tab === 'live' && !state.reader) render();
   } catch (error) {
     if (!current()) return;
-    remote.error = hasTauri ? safeError(error, true) : 'No se pudo enviar la orden. No se volverá a enviar automáticamente.';
+    const text = String(error).toLowerCase();
+    if (error?.status === 403 || text.includes('caduc')) {
+      remote.connectionState = 'expired';
+    } else if (!text.includes('revisa la posición') && !text.includes('no es válida') && !text.includes('aviso') && !text.includes('paso')) {
+      remote.connectionState = 'reconnecting';
+    }
+    remote.error = hasTauri ? safeError(error, true) : (error?.status === 403 ? 'El enlace ha caducado o no corresponde al rol indicado.' : 'No se pudo enviar la orden. No se volverá a enviar automáticamente.');
     haptic('error');
     notify(remote.error);
     if (state.tab === 'live' && !state.reader) render();

@@ -359,16 +359,27 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
     })
 }
 
-fn route(
-    request: Request,
-    app: &AppHandle,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LanEndpoint {
+    ControlHtml,
+    StageHtml,
+    DirectorHtml,
+    State { stage: bool },
+    Songbook,
+    Action,
+    DirectorSession,
+    DirectorState,
+    DirectorAction,
+}
+
+fn authorize_endpoint(
+    request: &Request,
     control_key: &str,
     stage_key: &str,
     director_key: &str,
-    direction: &Mutex<DirectionSession>,
-) -> (u16, &'static str, Vec<u8>) {
-    if !origin_matches_host(&request) {
-        return text_response(403, "Origin is not allowed");
+) -> Result<LanEndpoint, (u16, &'static str)> {
+    if !origin_matches_host(request) {
+        return Err((403, "Origin is not allowed"));
     }
     let path = request.target.split('?').next().unwrap_or("/");
     let role = query_value(&request.target, "role").unwrap_or_default();
@@ -378,12 +389,46 @@ fn route(
     let is_director = role == "director" && key == director_key;
 
     match (request.method.as_str(), path) {
-        ("GET", "/") if is_director => {
-            html_response(include_str!("../../web/director-remote.html"))
+        ("GET", "/") if is_director => Ok(LanEndpoint::DirectorHtml),
+        ("POST", "/api/director/session") if is_director => Ok(LanEndpoint::DirectorSession),
+        ("GET", "/api/director/state") if is_director => Ok(LanEndpoint::DirectorState),
+        ("POST", "/api/director/action") if is_director => Ok(LanEndpoint::DirectorAction),
+        ("GET", "/") if is_control => Ok(LanEndpoint::ControlHtml),
+        ("GET", "/") if is_stage => Ok(LanEndpoint::StageHtml),
+        ("GET", "/api/state") if is_control || is_stage => {
+            Ok(LanEndpoint::State { stage: is_stage })
         }
-        ("POST", "/api/director/session") if is_director => director_state(app, direction, true),
-        ("GET", "/api/director/state") if is_director => director_state(app, direction, false),
-        ("POST", "/api/director/action") if is_director => {
+        ("GET", "/api/songbook") if is_stage => Ok(LanEndpoint::Songbook),
+        ("POST", "/api/action") if is_control => Ok(LanEndpoint::Action),
+        ("GET", "/")
+        | ("GET", "/api/state")
+        | ("GET", "/api/songbook")
+        | ("POST", "/api/action")
+        | (_, "/api/director/session" | "/api/director/state" | "/api/director/action") => {
+            Err((403, "Invalid access key or role"))
+        }
+        _ => Err((404, "Not found")),
+    }
+}
+
+fn route(
+    request: Request,
+    app: &AppHandle,
+    control_key: &str,
+    stage_key: &str,
+    director_key: &str,
+    direction: &Mutex<DirectionSession>,
+) -> (u16, &'static str, Vec<u8>) {
+    let endpoint = match authorize_endpoint(&request, control_key, stage_key, director_key) {
+        Ok(endpoint) => endpoint,
+        Err((status, message)) => return text_response(status, message),
+    };
+
+    match endpoint {
+        LanEndpoint::DirectorHtml => html_response(include_str!("../../web/director-remote.html")),
+        LanEndpoint::DirectorSession => director_state(app, direction, true),
+        LanEndpoint::DirectorState => director_state(app, direction, false),
+        LanEndpoint::DirectorAction => {
             if !request
                 .headers
                 .get("content-type")
@@ -396,13 +441,13 @@ fn route(
                 Err(_) => text_response(400, "Orden de dirección no válida"),
             }
         }
-        ("GET", "/") if is_control => html_response(include_str!("../../web/remote.html")),
-        ("GET", "/") if is_stage => html_response(include_str!("../../web/stage-remote.html")),
-        ("GET", "/api/state") if is_control || is_stage => match current_state(app, is_stage) {
+        LanEndpoint::ControlHtml => html_response(include_str!("../../web/remote.html")),
+        LanEndpoint::StageHtml => html_response(include_str!("../../web/stage-remote.html")),
+        LanEndpoint::State { stage } => match current_state(app, stage) {
             Ok(snapshot) => json_response(200, &snapshot),
             Err(error) => text_response(500, &error),
         },
-        ("GET", "/api/songbook") if is_stage => {
+        LanEndpoint::Songbook => {
             let store = app.state::<AppStore>();
             let response = match (store.snapshot.lock(), store.collaboration.lock()) {
                 (Ok(snapshot), Ok(shared)) => {
@@ -415,7 +460,7 @@ fn route(
             };
             response
         }
-        ("POST", "/api/action") if is_control => {
+        LanEndpoint::Action => {
             let content_type = request
                 .headers
                 .get("content-type")
@@ -432,14 +477,6 @@ fn route(
                 Err(error) => text_response(400, &format!("Invalid action: {error}")),
             }
         }
-        ("GET", "/")
-        | ("GET", "/api/state")
-        | ("GET", "/api/songbook")
-        | ("POST", "/api/action")
-        | (_, "/api/director/session" | "/api/director/state" | "/api/director/action") => {
-            text_response(403, "Invalid access key or role")
-        }
-        _ => text_response(404, "Not found"),
     }
 }
 
@@ -538,16 +575,34 @@ fn current_state(app: &AppHandle, stage: bool) -> Result<AppSnapshot, String> {
     Ok(state_for_role(snapshot, stage))
 }
 
+fn sanitize_lan_entry(entry: &mut lumenstage_core::ServiceEntry, stage: bool) {
+    entry.background_image = None;
+    entry.media_path = None;
+    entry.media_missing = false;
+    for slide in &mut entry.slides {
+        slide.image_path = None;
+    }
+    if !stage {
+        entry.notes.clear();
+        entry.chords.clear();
+        entry.key.clear();
+        entry.bpm = None;
+        entry.time_signature.clear();
+        for slide in &mut entry.slides {
+            slide.chords_body.clear();
+        }
+    }
+}
+
 fn state_for_role(mut snapshot: AppSnapshot, stage: bool) -> AppSnapshot {
     snapshot.songs.clear();
     snapshot.bible_modules.clear();
     snapshot.projection_history.clear();
     for entry in &mut snapshot.service {
-        entry.background_image = None;
-        entry.media_path = None;
-        for slide in &mut entry.slides {
-            slide.image_path = None;
-        }
+        sanitize_lan_entry(entry, stage);
+    }
+    if let Some(entry) = snapshot.bible_live.as_mut() {
+        sanitize_lan_entry(entry, stage);
     }
     if stage {
         if snapshot
@@ -559,16 +614,6 @@ fn state_for_role(mut snapshot: AppSnapshot, stage: bool) -> AppSnapshot {
         }
     } else {
         snapshot.last_navigator = None;
-        for entry in &mut snapshot.service {
-            entry.notes.clear();
-            entry.chords.clear();
-            entry.key.clear();
-            entry.bpm = None;
-            entry.time_signature.clear();
-            for slide in &mut entry.slides {
-                slide.chords_body.clear();
-            }
-        }
         if snapshot
             .alert
             .as_ref()
@@ -789,5 +834,198 @@ mod tests {
         assert!(remote.service[0].background_image.is_none());
         assert!(remote.service[0].media_path.is_none());
         assert!(remote.service[0].slides[0].image_path.is_none());
+    }
+
+    #[test]
+    fn lan_endpoints_enforce_role_key_and_origin_separation() {
+        let control_key = "11111111111111111111111111111111";
+        let stage_key = "22222222222222222222222222222222";
+        let director_key = "33333333333333333333333333333333";
+        let req = |method: &str, target: &str| Request {
+            method: method.into(),
+            target: target.into(),
+            headers: HashMap::from([("host".into(), "192.168.1.5:8080".into())]),
+            body: Vec::new(),
+        };
+
+        assert_eq!(
+            authorize_endpoint(
+                &req("GET", &format!("/?role=remote&key={control_key}")),
+                control_key,
+                stage_key,
+                director_key
+            ),
+            Ok(LanEndpoint::ControlHtml)
+        );
+        assert_eq!(
+            authorize_endpoint(
+                &req("GET", &format!("/api/state?role=remote&key={control_key}")),
+                control_key,
+                stage_key,
+                director_key
+            ),
+            Ok(LanEndpoint::State { stage: false })
+        );
+        assert_eq!(
+            authorize_endpoint(
+                &req("POST", &format!("/api/action?role=remote&key={control_key}")),
+                control_key,
+                stage_key,
+                director_key
+            ),
+            Ok(LanEndpoint::Action)
+        );
+        assert_eq!(
+            authorize_endpoint(
+                &req("GET", &format!("/api/songbook?role=stage&key={stage_key}")),
+                control_key,
+                stage_key,
+                director_key
+            ),
+            Ok(LanEndpoint::Songbook)
+        );
+        assert_eq!(
+            authorize_endpoint(
+                &req(
+                    "POST",
+                    &format!("/api/director/action?role=director&key={director_key}")
+                ),
+                control_key,
+                stage_key,
+                director_key
+            ),
+            Ok(LanEndpoint::DirectorAction)
+        );
+
+        for (method, path) in [
+            ("POST", format!("/api/action?role=stage&key={stage_key}")),
+            (
+                "POST",
+                format!("/api/action?role=director&key={director_key}"),
+            ),
+            (
+                "GET",
+                format!("/api/songbook?role=remote&key={control_key}"),
+            ),
+            (
+                "GET",
+                format!("/api/songbook?role=director&key={director_key}"),
+            ),
+            (
+                "GET",
+                format!("/api/state?role=director&key={director_key}"),
+            ),
+            (
+                "POST",
+                format!("/api/director/session?role=remote&key={control_key}"),
+            ),
+            (
+                "GET",
+                format!("/api/director/state?role=stage&key={stage_key}"),
+            ),
+            (
+                "POST",
+                format!("/api/director/action?role=remote&key={control_key}"),
+            ),
+            // Key rotated / reopened session rejects previous keys.
+            ("GET", format!("/api/state?role=remote&key=old{control_key}")),
+            ("GET", format!("/?role=stage&key={control_key}")),
+        ] {
+            assert_eq!(
+                authorize_endpoint(&req(method, &path), control_key, stage_key, director_key),
+                Err((403, "Invalid access key or role")),
+                "expected 403 for {method} {path}"
+            );
+        }
+
+        let cross_origin = Request {
+            method: "GET".into(),
+            target: format!("/api/state?role=remote&key={control_key}"),
+            headers: HashMap::from([
+                ("host".into(), "192.168.1.5:8080".into()),
+                ("origin".into(), "https://evil.example".into()),
+            ]),
+            body: Vec::new(),
+        };
+        assert_eq!(
+            authorize_endpoint(&cross_origin, control_key, stage_key, director_key),
+            Err((403, "Origin is not allowed"))
+        );
+    }
+
+    #[test]
+    fn lan_serialized_payloads_never_leak_synthetic_private_markers() {
+        let mut snapshot = snapshot_with_private_note();
+        snapshot.service[0].notes = "MARCADOR_NOTA_PRIVADA".into();
+        snapshot.service[0].chords = "MARCADOR_ACORDE_PRIVADO".into();
+        snapshot.service[0].key = "MARCADOR_TONO".into();
+        snapshot.service[0].bpm = Some(128.0);
+        snapshot.service[0].time_signature = "6/8".into();
+        snapshot.service[0].slides[0].chords_body = "[MARCADOR_CHORDPRO]Verso".into();
+        snapshot.service[0].media_path = Some("C:\\MARCADOR_RUTA_PRIVADA\\audio.mp3".into());
+        snapshot.service[0].background_image = Some("C:\\MARCADOR_FONDO\\bg.png".into());
+        snapshot.service[0].media_missing = true;
+        snapshot.last_navigator = Some(lumenstage_core::direction::Navigator::Director);
+        snapshot.projection_history.push(lumenstage_core::ProjectionRecord {
+            timestamp_ms: 1,
+            song_id: snapshot.songs[0].id,
+            title: "MARCADOR_HISTORIAL".into(),
+        });
+        snapshot.songs[0].title = "MARCADOR_BIBLIOTECA".into();
+        snapshot.songs[0].source_metadata = Some(serde_json::json!({"path":"MARCADOR_META"}));
+        snapshot.alert = Some(AlertMessage {
+            id: Uuid::new_v4(),
+            text: "MARCADOR_AVISO_ESCENARIO".into(),
+            destination: AlertDestination::Stage,
+        });
+
+        let remote_json = serde_json::to_string(&state_for_role(snapshot.clone(), false)).unwrap();
+        for forbidden in [
+            "MARCADOR_NOTA_PRIVADA",
+            "MARCADOR_ACORDE_PRIVADO",
+            "MARCADOR_TONO",
+            "MARCADOR_CHORDPRO",
+            "MARCADOR_RUTA_PRIVADA",
+            "MARCADOR_FONDO",
+            "MARCADOR_HISTORIAL",
+            "MARCADOR_BIBLIOTECA",
+            "MARCADOR_META",
+            "MARCADOR_AVISO_ESCENARIO",
+            "lastNavigator",
+            "\"mediaMissing\":true",
+        ] {
+            assert!(
+                !remote_json.contains(forbidden),
+                "remote payload leaked {forbidden}: {remote_json}"
+            );
+        }
+
+        let mut stage_input = snapshot.clone();
+        stage_input.alert = Some(AlertMessage {
+            id: Uuid::new_v4(),
+            text: "MARCADOR_AVISO_PROYECTOR".into(),
+            destination: AlertDestination::Projector,
+        });
+        let stage_json = serde_json::to_string(&state_for_role(stage_input, true)).unwrap();
+        assert!(stage_json.contains("MARCADOR_NOTA_PRIVADA"));
+        assert!(stage_json.contains("MARCADOR_CHORDPRO"));
+        for forbidden in [
+            "MARCADOR_AVISO_PROYECTOR",
+            "MARCADOR_RUTA_PRIVADA",
+            "MARCADOR_FONDO",
+            "MARCADOR_HISTORIAL",
+            "MARCADOR_BIBLIOTECA",
+            "\"mediaMissing\":true",
+        ] {
+            assert!(
+                !stage_json.contains(forbidden),
+                "stage payload leaked {forbidden}: {stage_json}"
+            );
+        }
+
+        let songbook_json = serde_json::to_string(&portable_songbook(&snapshot.songs)).unwrap();
+        for forbidden in ["MARCADOR_META", "MARCADOR_HISTORIAL", "MARCADOR_RUTA_PRIVADA"] {
+            assert!(!songbook_json.contains(forbidden));
+        }
     }
 }

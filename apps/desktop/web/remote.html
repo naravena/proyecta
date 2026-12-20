@@ -20,10 +20,81 @@
 <script>
 const query=new URLSearchParams(location.search);const key=query.get("key");
 const qs=(selector)=>document.querySelector(selector);const esc=(value="")=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function api(path,body){const url=`${path}?role=remote&key=${encodeURIComponent(key||"")}`;const response=await fetch(url,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});if(!response.ok)throw new Error(await response.text());return response.json()}
-async function action(type,fields={}){try{await api("/api/action",{type,...fields});await refresh()}catch(error){qs("#connection").textContent=error.message}}
-function render(state){const cursor=state.live;const entry=cursor&&(state.bibleLive||state.service.find(item=>item.id===cursor.entryId));const slide=entry?.slides?.[cursor.slideIndex];qs("#live").textContent=state.blankMode==="black"?"Pantalla negra":(slide?.body||"Sin diapositiva en directo");qs("#live-title").textContent=entry?.title||"";qs("#connection").textContent="Conectado · solo red local";qs("#service").innerHTML=state.service.map(item=>`<div class="entry"><div class="entry-label"><div class="entry-title">${esc(item.title)}</div><div class="entry-sub">${item.slides.length} diapositivas</div></div><button data-entry="${item.id}">Enviar</button></div>`).join("")||"<p class=hint>El servicio está vacío.</p>";qs("#service").querySelectorAll("button[data-entry]").forEach(button=>button.onclick=()=>action("select_preview",{entry_id:button.dataset.entry,slide_index:0}).then(()=>action("go_live")))}
-async function refresh(){try{render(await api("/api/state"))}catch(error){qs("#connection").textContent="Sin conexión · "+error.message}}
+let connected=false,expired=false,pending=false,latestSeq=0,pollTimer=null,lastState=null;
+function setControlsDisabled(disabled){
+  ["#previous","#next","#go-live","#black","#restore","#send-alert","#alert-text","#alert-destination"].forEach(sel=>{const el=qs(sel);if(el)el.disabled=disabled;});
+  document.querySelectorAll("#service button[data-entry]").forEach(btn=>{btn.disabled=disabled;});
+}
+function syncAvailability(){
+  setControlsDisabled(!connected||expired||pending);
+}
+async function api(path,body){
+  const url=`${path}?role=remote&key=${encodeURIComponent(key||"")}`;
+  const response=await fetch(url,{
+    ...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{}),
+    cache:"no-store",
+    signal:AbortSignal.timeout(3000),
+  });
+  if(response.status===403){
+    const err=new Error("Sesión caducada o enlace no válido. Escanea el nuevo QR del PC.");
+    err.status=403;
+    throw err;
+  }
+  if(!response.ok)throw new Error(await response.text());
+  return response.json();
+}
+function handleError(error,prefix="Sin conexión"){
+  connected=false;
+  if(error?.status===403){
+    expired=true;
+    if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
+    qs("#connection").textContent=error.message;
+  }else{
+    qs("#connection").textContent=`${prefix} · controles deshabilitados hasta recuperar el estado`;
+  }
+  syncAvailability();
+}
+async function action(type,fields={}){
+  if(!connected||expired||pending)return;
+  pending=true;
+  const seq=++latestSeq;
+  syncAvailability();
+  try{
+    const updated=await api("/api/action",{type,...fields});
+    latestSeq=Math.max(latestSeq,seq);
+    connected=true;
+    render(updated);
+  }catch(error){
+    handleError(error,"Sin conexión");
+  }finally{
+    pending=false;
+    syncAvailability();
+  }
+}
+function render(state){
+  lastState=state;
+  const cursor=state.live;const entry=cursor&&(state.bibleLive||state.service.find(item=>item.id===cursor.entryId));const slide=entry?.slides?.[cursor.slideIndex];
+  qs("#live").textContent=state.blankMode==="black"?"Pantalla negra":(slide?.body||"Sin diapositiva en directo");
+  qs("#live-title").textContent=entry?.title||"";
+  qs("#connection").textContent="Conectado · solo red local";
+  qs("#service").innerHTML=state.service.map(item=>`<div class="entry"><div class="entry-label"><div class="entry-title">${esc(item.title)}</div><div class="entry-sub">${item.slides.length} diapositivas</div></div><button data-entry="${item.id}">Enviar</button></div>`).join("")||"<p class=hint>El servicio está vacío.</p>";
+  qs("#service").querySelectorAll("button[data-entry]").forEach(button=>button.onclick=()=>action("select_preview",{entry_id:button.dataset.entry,slide_index:0}).then(()=>connected&&!expired?action("go_live"):undefined));
+  syncAvailability();
+}
+async function refresh(){
+  if(expired||pending)return;
+  const seq=++latestSeq;
+  try{
+    const next=await api("/api/state");
+    if(seq!==latestSeq||pending||expired)return;
+    connected=true;
+    render(next);
+  }catch(error){
+    if(seq!==latestSeq&&connected)return;
+    handleError(error,"Sin conexión");
+  }
+}
 qs("#previous").onclick=()=>action("step_live",{delta:-1});qs("#next").onclick=()=>action("step_live",{delta:1});qs("#go-live").onclick=()=>action("go_live");qs("#black").onclick=()=>action("set_blank",{blank:true});qs("#restore").onclick=()=>action("set_blank",{blank:false});qs("#send-alert").onclick=()=>{const text=qs("#alert-text").value.trim();const destination=qs("#alert-destination").value;if(text)action("send_alert",{text,destination})};
-refresh();setInterval(refresh,500);
+syncAvailability();
+refresh();pollTimer=setInterval(refresh,500);
 </script></body></html>

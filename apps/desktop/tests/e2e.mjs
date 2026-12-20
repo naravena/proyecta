@@ -1054,6 +1054,115 @@ const desktopCases = smokeOnly ? [{
         assert.equal(await ws.count(), 0);
       }),
   },
+  {
+    name: 'Dirección LAN: permisos separados, privacidad sintética, desconexión y recuperación de mando web',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ startApp }) => {
+        const { operator } = await startApp();
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
+        await operator.locator('[data-action="new-song"]').click();
+        await operator.locator('#song-title').fill('Canción LAN A/B');
+        await operator.locator('#song-lyrics').fill('Primera estrofa\n\nSegunda estrofa');
+        await operator.locator('#song-chords').fill('MARCADOR_ACORDE_GENERAL');
+        await operator.locator('#save-song').click();
+        const card = operator.locator('.song-card', { hasText: 'Canción LAN A/B' });
+        await card.locator('[data-action="add-song"]').click();
+        await operator.locator('.service-card').first().locator('[data-action="edit-notes"]').click();
+        await operator.locator('#entry-notes').fill('MARCADOR_NOTA_PRIVADA');
+        await operator.locator('#save-notes').click();
+        await operator.locator('#save-notes').waitFor({ state: 'hidden' });
+        await operator.locator('.service-card').first().locator('.service-title').click();
+        await operator.locator('.preview-card [data-action="go-live"]').click();
+        await operator.locator('[data-action="stage-cue"]').click();
+        await operator.locator('#alert-text').fill('MARCADOR_AVISO_SOLO_ESCENARIO');
+        await operator.locator('#send-alert').click();
+        await operator.locator('.alerts-card').getByText('MARCADOR_AVISO_SOLO_ESCENARIO', { exact: true }).waitFor();
+
+        const lan = await desktopInvoke(operator, 'start_lan');
+        const remoteUrl = new URL(lan.controlUrls[0]); remoteUrl.hostname = '127.0.0.1';
+        const stageUrl = new URL(lan.stageUrls[0]); stageUrl.hostname = '127.0.0.1';
+        const directorUrl = new URL(lan.directorUrls[0]); directorUrl.hostname = '127.0.0.1';
+
+        const rKey = remoteUrl.searchParams.get('key');
+        const sKey = stageUrl.searchParams.get('key');
+        const dKey = directorUrl.searchParams.get('key');
+        assert(rKey && sKey && dKey && new Set([rKey, sKey, dKey]).size === 3);
+
+        // Capability separation across roles over real HTTP.
+        assert.equal((await fetch(new URL('/api/action' + stageUrl.search, stageUrl), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"type":"go_live"}' })).status, 403);
+        assert.equal((await fetch(new URL('/api/songbook' + remoteUrl.search, remoteUrl))).status, 403);
+        assert.equal((await fetch(new URL('/api/state' + directorUrl.search, directorUrl))).status, 403);
+        assert.equal((await fetch(new URL('/api/director/state' + remoteUrl.search, remoteUrl))).status, 403);
+
+        // Privacy markers absence in serialized remote/stage/songbook HTTP JSON.
+        const remoteJson = await (await fetch(new URL('/api/state' + remoteUrl.search, remoteUrl))).text();
+        for (const forbidden of ['MARCADOR_NOTA_PRIVADA', 'MARCADOR_ACORDE_GENERAL', 'MARCADOR_AVISO_SOLO_ESCENARIO', 'lastNavigator']) {
+          assert(!remoteJson.includes(forbidden), `Remote filtró ${forbidden}`);
+        }
+        const stageJson = await (await fetch(new URL('/api/state' + stageUrl.search, stageUrl))).text();
+        assert(stageJson.includes('MARCADOR_NOTA_PRIVADA'));
+        assert(stageJson.includes('MARCADOR_AVISO_SOLO_ESCENARIO'));
+        const songbookJson = await (await fetch(new URL('/api/songbook' + stageUrl.search, stageUrl))).text();
+        assert(!songbookJson.includes('MARCADOR_NOTA_PRIVADA'));
+        assert(!songbookJson.includes('projectionHistory'));
+
+        // Stopping director does not stop general control/stage LAN.
+        await desktopInvoke(operator, 'set_director_stopped', { stopped: true });
+        assert.equal((await fetch(new URL('/api/state' + remoteUrl.search, remoteUrl))).status, 200);
+        await desktopInvoke(operator, 'set_director_stopped', { stopped: false });
+
+        // Web remote & director-remote UI behavior on network drop, lost response, and session expiry.
+        const webBrowser = await chromium.launch();
+        try {
+          const context = await webBrowser.newContext();
+          const remotePage = await context.newPage();
+          let dropRemote = false;
+          await remotePage.route('**/*', async (route) => {
+            if (dropRemote) return route.abort('failed');
+            return route.continue();
+          });
+          await remotePage.goto(remoteUrl.toString());
+          await remotePage.locator('#live').filter({ hasText: 'Primera estrofa' }).waitFor();
+          assert.equal(await remotePage.locator('#next').isDisabled(), false);
+
+          dropRemote = true;
+          await remotePage.locator('#connection').filter({ hasText: /Sin conexión/i }).waitFor({ timeout: 6000 });
+          assert.equal(await remotePage.locator('#next').isDisabled(), true);
+          assert.equal(await remotePage.locator('#black').isDisabled(), true);
+
+          dropRemote = false;
+          await remotePage.locator('#connection').filter({ hasText: /Conectado/i }).waitFor({ timeout: 6000 });
+          assert.equal(await remotePage.locator('#next').isDisabled(), false);
+
+          const dirPage = await context.newPage();
+          let dropDirector = false;
+          await dirPage.route('**/*', async (route) => {
+            if (dropDirector) return route.abort('failed');
+            return route.continue();
+          });
+          await dirPage.goto(directorUrl.toString());
+          await dirPage.locator('#active').filter({ hasText: 'Canción LAN A/B' }).waitFor();
+          assert.equal(await dirPage.locator('#jump').isDisabled(), false);
+          dropDirector = true;
+          await dirPage.locator('#status').filter({ hasText: /Conexión perdida|Sin conexión/i }).waitFor({ timeout: 6000 });
+          assert.equal(await dirPage.locator('#jump').isDisabled(), true);
+          dropDirector = false;
+          await dirPage.locator('#reconnect').click();
+          await dirPage.locator('#status').filter({ hasText: /Conectado por LAN/i }).waitFor({ timeout: 6000 });
+          assert.equal(await dirPage.locator('#jump').isDisabled(), false);
+
+          // Stop & reopen LAN: old remote link must become expired (403) on reopened port or fail on old port.
+          await desktopInvoke(operator, 'stop_lan');
+          const lanReopened = await desktopInvoke(operator, 'start_lan');
+          const newRemoteUrl = new URL(lanReopened.controlUrls[0]); newRemoteUrl.hostname = '127.0.0.1';
+          assert.notEqual(newRemoteUrl.searchParams.get('key'), rKey);
+          const staleProbe = await fetch(new URL('/api/state' + remoteUrl.search, newRemoteUrl));
+          assert.equal(staleProbe.status, 403);
+        } finally {
+          await webBrowser.close();
+        }
+      }),
+  },
 ];
 await runSuite(suiteName, desktopCases.filter(test => !process.argv.includes('--director-lan') || test.name.startsWith('Dirección LAN:')), {
   async setup() {

@@ -1,6 +1,7 @@
 // El enlace y su clave permanecen exclusivamente en memoria, fuera del estado y del DOM.
 let session = null;
 let generation = 0;
+let seq = 0;
 
 function parseLink(value) {
   const url = new URL(value);
@@ -24,6 +25,11 @@ async function request(current, path, command) {
   url.searchParams.set('key', current.key);
   const response = await fetch(url, { method: command ? 'POST' : 'GET', headers: command ? { 'content-type': 'application/json' } : {},
     body: command ? JSON.stringify(command) : undefined, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  if (response.status === 403) {
+    const err = new Error('El enlace ha caducado o no corresponde al rol indicado.');
+    err.status = 403;
+    throw err;
+  }
   if (!response.ok) throw new Error('No se pudo acceder al PC. Revisa el enlace y la conexión.');
   return response.json();
 }
@@ -31,8 +37,10 @@ async function request(current, path, command) {
 export async function connect(value) {
   const current = parseLink(value);
   const revision = ++generation;
+  const order = ++seq;
   const snapshot = await request(current, '/api/state');
   if (generation !== revision) throw new Error('La conexión fue cancelada.');
+  seq = Math.max(seq, order);
   session = current;
   return { session: { connected: true, role: current.role, hostLabel: current.hostLabel }, snapshot: normalize(snapshot, current) };
 }
@@ -44,15 +52,18 @@ function normalize(snapshot, current) {
 export async function refresh() {
   const current = session;
   if (!current) throw new Error('No hay conexión activa.');
+  const order = ++seq;
   const result = await request(current, '/api/state');
-  if (session !== current) throw new Error('La conexión cambió.');
+  if (session !== current || order !== seq) throw new Error('La respuesta quedó obsoleta.');
   return normalize(result, current);
 }
 export async function action(command) {
   const current = session;
   if (!current || current.role !== 'remote') throw new Error('Escenario es solo lectura.');
+  const order = ++seq;
   const result = await request(current, '/api/action', command);
   if (session !== current) throw new Error('La conexión cambió.');
+  seq = Math.max(seq, order);
   return normalize(result, current);
 }
-export function disconnect() { generation++; session = null; }
+export function disconnect() { generation++; seq++; session = null; }

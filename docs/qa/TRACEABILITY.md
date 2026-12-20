@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (208):** automatizada: 181, parcial: 19, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (210):** automatizada: 182, parcial: 20, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 83 requisitos, 206 escenarios vinculados, 2 sin requisito y 16 requisitos sin escenario.
+**SDD:** 12 especificaciones, 83 requisitos, 208 escenarios vinculados, 2 sin requisito y 14 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -77,6 +77,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-ESC-006 | [LAN en un segundo dispositivo sin Internet](features/escenario.feature) | P0 | aceptación | [`remote_state_does_not_contain_stage_notes_or_stage_only_alerts`](../../apps/desktop/src-tauri/src/lan.rs) | parcial | Windows y segundo dispositivo físico (aceptación pendiente)<br>Prueba: componente Rust Desktop; valida filtrado del payload LAN | [REQ-LAN-002](../specs/lan.md) |
 | QA-ESC-007 | [Emitir estados públicos sin campos privados y conservar escenario durante el negro global](features/escenario.feature) | P0 | componente | [`public_snapshot_never_serializes_stage_fields_and_stage_ignores_global_black`](../../apps/desktop/src-tauri/src/lib.rs) | automatizada | serialización de payload del adaptador Desktop; Rust local | [REQ-LAN-001](../specs/lan.md) |
 | QA-ESC-008 | [Reconexión del director sin reproducir órdenes pendientes](features/escenario.feature) | P0 | integración de sistemas | [`Dirección LAN: salto en directo, carrera de revisión, negro y reconexión`](../../apps/desktop/tests/e2e.mjs)<br>[`director_uses_distinct_route_and_sends_the_observed_revision`](../../apps/ensayo/src-tauri/src/lan.rs) | parcial | LAN aislada y sin Internet, con corte de red, director autorizado y visor de solo lectura<br>Prueba: sesión HTTP local, rotación de conexión y denegación de credencial ajena; falta pérdida de Wi-Fi real. | [REQ-LAN-006](../specs/lan.md), [REQ-LAN-007](../specs/lan.md) |
+| QA-ESC-009 | [Mando, visor y dirección usan enlaces distintos y limitados a la sesión LAN abierta](features/escenario.feature) | P0 | integración de sistemas | [`lan_endpoints_enforce_role_key_and_origin_separation`](../../apps/desktop/src-tauri/src/lan.rs)<br>[`lan_serialized_payloads_never_leak_synthetic_private_markers`](../../apps/desktop/src-tauri/src/lan.rs)<br>[`Dirección LAN: permisos separados, privacidad sintética, desconexión y recuperación de mando web`](../../apps/desktop/tests/e2e.mjs) | automatizada | Desktop Windows y clientes HTTP locales por loopback; sin red pública ni cuenta de iglesia | [REQ-LAN-004](../specs/lan.md) |
+| QA-ESC-010 | [Deshabilitar órdenes sin conexión, evitar reenvíos atrasados y exigir nueva vinculación si la sesión caduca](features/escenario.feature) | P0 | integración de sistemas | [`iPhone WebKit: conexión interrumpida informa y recupera`](../../apps/ensayo/tests/pwa-lan-acceptance.mjs)<br>[`iPhone WebKit: doble pulsación, respuesta fuera de orden y sesión caducada`](../../apps/ensayo/tests/pwa-lan-acceptance.mjs)<br>[`director_lost_response_and_expired_link_never_replay_or_silently_reconnect`](../../apps/ensayo/src-tauri/src/lan.rs)<br>[`Dirección LAN: permisos separados, privacidad sintética, desconexión y recuperación de mando web`](../../apps/desktop/tests/e2e.mjs) | parcial | WebKit PWA emulado, mando web Desktop y adaptador Rust Ensayo; falta desconexión Wi-Fi física<br>Prueba: intercepción HTTP local, respuestas tardías y caducidad 403 sobre transporte simulado y loopback | [REQ-LAN-005](../specs/lan.md) |
 | QA-GRU-003 | [El administrador dirige todos los grupos de su iglesia](features/grupos.feature) | P0 | integración de sistemas | [`workerd: church administrator directs groups without a band membership`](../../apps/api/tests/runtime.test.mjs)<br>[`workerd: appointed directors gain and lose authority across linked devices`](../../apps/api/tests/runtime.test.mjs) | parcial | workerd/libSQL locales; verifica autorización ya existente, no el nuevo modelo ni el relevo | [REQ-ID-008](../specs/id.md) |
 | QA-GRU-001 | [No referenciar canciones, eventos o personas de otro grupo](features/grupos.feature) | P0 | integración | [`cross-group songs, events, people and revisions cannot be linked`](../../tools/turso/test/schema.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-ID-001](../specs/id.md), [REQ-REP-003](../specs/rep.md) |
 | QA-GRU-002 | [Separar grupos, dispositivos y revisiones fijadas](features/grupos.feature) | P0 | integración | [`band isolation, device ownership and published pinned revisions are enforced`](../../tools/turso/test/ecosystem.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-ID-001](../specs/id.md), [REQ-REP-003](../specs/rep.md) |
@@ -264,8 +266,8 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-LAN-001](../specs/lan.md) | [QA-ESC-001](features/escenario.feature), [QA-ESC-002](features/escenario.feature), [QA-ESC-003](features/escenario.feature), [QA-ESC-004](features/escenario.feature), [QA-ESC-005](features/escenario.feature), [QA-ESC-007](features/escenario.feature) |
 | [REQ-LAN-002](../specs/lan.md) | [QA-ESC-006](features/escenario.feature), [QA-IMP-005](features/importacion.feature), [QA-OFF-011](features/offline.feature), [QA-OFF-012](features/offline.feature) |
 | [REQ-LAN-003](../specs/lan.md) | [QA-IMP-003](features/importacion.feature) |
-| [REQ-LAN-004](../specs/lan.md) | Sin escenario |
-| [REQ-LAN-005](../specs/lan.md) | Sin escenario |
+| [REQ-LAN-004](../specs/lan.md) | [QA-ESC-009](features/escenario.feature) |
+| [REQ-LAN-005](../specs/lan.md) | [QA-ESC-010](features/escenario.feature) |
 | [REQ-LAN-006](../specs/lan.md) | [QA-ESC-008](features/escenario.feature) |
 | [REQ-LAN-007](../specs/lan.md) | [QA-PRO-022](features/proyeccion.feature), [QA-ESC-008](features/escenario.feature) |
 | [REQ-LIVE-001](../specs/live.md) | [QA-PRO-003](features/proyeccion.feature), [QA-PST-002](features/persistencia.feature), [QA-SIN-027](features/sincronizacion.feature), [QA-REP-002](features/repertorios.feature), [QA-PRO-020](features/proyeccion.feature) |
@@ -310,7 +312,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-MEDIA-005, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LIVE-004, REQ-MEDIA-005, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

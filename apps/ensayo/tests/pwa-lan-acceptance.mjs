@@ -142,15 +142,94 @@ const cases = [
   }) },
   {
     name: 'iPhone WebKit: conexión interrumpida informa y recupera',
-    fn: () => scenario('remote', async ({ page, disconnect, reconnect }) => {
+    fn: () => scenario('remote', async ({ page, disconnect, reconnect, actions }) => {
     await page.locator('[data-tab="live"]').click();
     await page.locator('.remote-stage-screen').filter({ hasText: 'Primera línea' }).waitFor();
     disconnect();
     await page.locator('[data-lan-status]').filter({ hasText: /interrumpida|reconectando/i }).waitFor({ timeout: 15000 });
+    await page.waitForFunction(() => Boolean(document.querySelector('fieldset.remote-layout')?.disabled));
+    assert.equal(await page.locator('[data-action="remote-next"]').isDisabled(), true);
+    // Local library remains usable while LAN is disconnected.
+    await page.locator('[data-tab="library"]').click();
+    await page.locator('#search').waitFor();
+    await page.locator('[data-tab="live"]').click();
     reconnect();
     await page.locator('[data-lan-status]').filter({ hasText: /conectado/i }).waitFor({ timeout: 15000 });
+    await page.waitForFunction(() => document.querySelector('fieldset.remote-layout')?.disabled === false);
+    assert.equal(await page.locator('[data-action="remote-next"]').isDisabled(), false);
+    assert.deepEqual(actions, []);
     await page.locator('.remote-stage-screen').filter({ hasText: 'Primera línea' }).waitFor();
   }) },
+  {
+    name: 'iPhone WebKit: doble pulsación, respuesta fuera de orden y sesión caducada',
+    fn: async () => {
+    await withCleanup(async (defer) => {
+      const server = await startPwaServer(webRoot, () => 0); defer(() => server.close());
+      const browser = await webkit.launch(); defer(() => browser.close());
+      const context = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' }); defer(() => context.close());
+      const page = await context.newPage(); page.setDefaultTimeout(5000);
+      const state = snapshot();
+      let actionCount = 0;
+      let expired = false;
+      let releaseSlowPoll = null;
+      let holdNextPoll = true;
+      let pollCount = 0;
+      await page.route(`${host}/**`, async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        if (expired) {
+          pollCount++;
+          return route.fulfill({ status: 403, headers });
+        }
+        if (url.pathname === '/api/action') {
+          actionCount++;
+          await new Promise(resolve => setTimeout(resolve, 120));
+          const body = request.postDataJSON();
+          if (body.type === 'step_live') state.live.slideIndex = Math.min(1, state.live.slideIndex + body.delta);
+          state.version++;
+        } else if (url.pathname === '/api/state' && holdNextPoll && state.version === 1) {
+          const isInitial = pollCount === 0;
+          pollCount++;
+          if (!isInitial) {
+            holdNextPoll = false;
+            const stale = structuredClone(state);
+            await new Promise(resolve => { releaseSlowPoll = resolve; });
+            stale.service.forEach(entry => { entry.notes = ''; });
+            return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(stale) });
+          }
+        }
+        const response = structuredClone(state);
+        response.service.forEach(entry => { entry.notes = ''; });
+        return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(response) });
+      });
+      await page.goto(server.baseUrl);
+      await page.waitForFunction(() => !document.querySelector('.startup'));
+      await page.locator('[data-tab="connect"]').click();
+      await page.locator('#lan-url').fill(`${host}/?role=remote&key=${key}`);
+      await page.locator('[data-action="connect-lan"]').click();
+      await page.locator('.remote-stage-screen').filter({ hasText: 'Primera línea' }).waitFor();
+      // Wait until the slow poll is held in flight, then double-click Next.
+      await page.waitForFunction(() => true);
+      await new Promise(resolve => setTimeout(resolve, 750));
+      const nextBtn = page.locator('[data-action="remote-next"]');
+      await nextBtn.evaluate(btn => { btn.click(); btn.click(); });
+      await page.locator('.remote-stage-screen').filter({ hasText: 'Segunda línea' }).waitFor();
+      assert.equal(actionCount, 1, 'La doble pulsación solo debe enviar una orden');
+      if (releaseSlowPoll) releaseSlowPoll();
+      await new Promise(resolve => setTimeout(resolve, 150));
+      await page.locator('.remote-stage-screen').filter({ hasText: 'Segunda línea' }).waitFor();
+      // Expire the session (403): controls disable and polling stops.
+      pollCount = 0;
+      expired = true;
+      await page.locator('[data-lan-status]').filter({ hasText: /caducada/i }).waitFor({ timeout: 5000 });
+      assert.equal(await page.locator('[data-action="remote-next"]').isDisabled(), true);
+      const countAtExpire = pollCount;
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      assert.equal(pollCount, countAtExpire, 'No debe seguir reconectando tras 403');
+    });
+  } },
 ];
 
 await runSuite('Ensayo PWA LAN — aceptación TDD pendiente', cases, { concurrency: 1 });

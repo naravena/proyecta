@@ -369,6 +369,7 @@ fn output_snapshot(snapshot: &AppSnapshot, public: bool) -> AppSnapshot {
             entry.artist.clear();
             entry.bpm = None;
             entry.time_signature.clear();
+            entry.media_missing = false;
             for slide in &mut entry.slides {
                 slide.chords_body.clear();
             }

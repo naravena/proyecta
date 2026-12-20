@@ -424,9 +424,13 @@ pub async fn fetch_director(link: &ParsedLanLink, connect: bool) -> Result<Direc
     let mut response = response
         .send()
         .await
-        .map_err(|_| "Se perdió la conexión de dirección LAN")?
-        .error_for_status()
-        .map_err(|_| "La sesión de dirección no está disponible")?;
+        .map_err(|_| "Se perdió la conexión de dirección LAN")?;
+    if response.status().as_u16() == 403 {
+        return Err("El enlace de dirección ha caducado o no corresponde al rol indicado".into());
+    }
+    if !response.status().is_success() {
+        return Err("La sesión de dirección no está disponible".into());
+    }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
@@ -520,6 +524,9 @@ pub async fn navigate_director(
             }
             .into(),
         );
+    }
+    if response.status().as_u16() == 403 {
+        return Err("El enlace de dirección ha caducado o no corresponde al rol indicado".into());
     }
     response
         .error_for_status()
@@ -779,6 +786,52 @@ mod tests {
         assert_eq!(order.entry_id, entry_id);
         assert_eq!(order.expected_revision, state.revision);
         assert_eq!(Some(order.connection_epoch), state.connection_epoch);
+    }
+
+    #[test]
+    fn director_lost_response_and_expired_link_never_replay_or_silently_reconnect() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let key = "0123456789abcdef0123456789abcdef";
+        let link = parse_lan_link(&format!("http://{addr}/?role=director&key={key}")).unwrap();
+        let entry_id = EntityId::new_v4();
+        let state = DirectorState {
+            session_id: EntityId::new_v4(),
+            connection_epoch: Some(EntityId::new_v4()),
+            revision: "42".into(),
+            stopped: false,
+            snapshot: AppSnapshot::default(),
+        };
+
+        let server = std::thread::spawn(move || {
+            // 1) First request drops connection without replying (lost response).
+            let (mut s1, _) = listener.accept().unwrap();
+            let mut buf = [0; 2048];
+            let _ = s1.read(&mut buf);
+            drop(s1);
+            // 2) Second request simulates expired key returning 403.
+            let (mut s2, _) = listener.accept().unwrap();
+            let _ = s2.read(&mut buf);
+            write!(s2, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+
+        let lost_err = tauri::async_runtime::block_on(navigate_director(
+            &link,
+            &state,
+            RemoteControlCommand::SendEntryLive {
+                entry_id,
+                slide_index: 1,
+            },
+            &state.revision,
+        ))
+        .unwrap_err();
+        assert!(lost_err.contains("Se perdió la conexión"), "{lost_err}");
+
+        let expired_err = tauri::async_runtime::block_on(fetch_director(&link, true)).unwrap_err();
+        assert!(expired_err.contains("caducado"), "{expired_err}");
+        server.join().unwrap();
     }
 
     // A real loopback HTTP listener exercises reqwest and the production LAN protocol.

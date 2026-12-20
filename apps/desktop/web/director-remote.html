@@ -26,7 +26,7 @@ pre{white-space:pre-wrap;font:1rem ui-monospace,monospace}
 </div>
 <script>
 const node = id => document.getElementById(id);
-let state, epoch, pending = false;
+let state, epoch, pending = false, expired = false, latestSeq = 0;
 const params = new URLSearchParams(location.search);
 const access = new URLSearchParams({role:"director",key:params.get("key") || ""});
 const call = async (path, method, body) => {
@@ -35,6 +35,7 @@ const call = async (path, method, body) => {
     headers:body?{"Content-Type":"application/json"}:{},
     body:body?JSON.stringify(body):undefined,
   });
+  if(response.status===403){const err=Error("Sesión caducada o enlace no válido. Escanea un nuevo enlace.");err.status=403;throw err;}
   if(response.status===409)return response.json();
   if(!response.ok)throw Error("La sesión de dirección no está disponible.");
   return response.json();
@@ -42,10 +43,10 @@ const call = async (path, method, body) => {
 function render(){
   const frame=state?.snapshot;
   const stopped=state?.stopped;
-  const available=Boolean(epoch && frame?.live && !stopped && !pending);
+  const available=Boolean(epoch && frame?.live && !stopped && !pending && !expired);
   node("repeat").disabled=!available;
   node("jump").disabled=!available || !node("destination").value;
-  node("reconnect").disabled=pending;
+  node("reconnect").disabled=pending || expired;
   node("reconnect").hidden=Boolean(epoch && !stopped);
   const live=frame?.live;
   const entry=frame?.service.find(item=>item.id===live?.entryId);
@@ -69,26 +70,36 @@ function accept(next) {
   render();
 }
 async function connect(){
-  if(pending)return;
-  pending=true;render();
+  if(pending || expired)return;
+  pending=true;const seq=++latestSeq;render();
   try{
     const next=await call("session","POST");
+    latestSeq=Math.max(latestSeq,seq);
     accept(next);epoch=next.connectionEpoch;
     node("status").textContent=next.stopped?"Mando detenido por el operador.":"Conectado por LAN.";
-  }catch{epoch=null;node("status").textContent="Sin conexión. No se enviará ninguna orden atrasada.";}
+  }catch(error){
+    epoch=null;
+    if(error?.status===403)expired=true;
+    node("status").textContent=expired?error.message:"Sin conexión. No se enviará ninguna orden atrasada.";
+  }
   finally{pending=false;render();}
 }
 async function navigate(entryId,slideIndex){
-  if(!epoch || !state?.snapshot?.live || state.stopped || pending)return;
-  pending=true;render();
+  if(!epoch || !state?.snapshot?.live || state.stopped || pending || expired)return;
+  pending=true;const seq=++latestSeq;render();
   try{
     const result=await call("action","POST",{sessionId:state.sessionId,connectionEpoch:epoch,
       commandId:crypto.randomUUID?.() || ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)),
       expectedRevision:state.revision,entryId,slideIndex});
+    latestSeq=Math.max(latestSeq,seq);
     if(result.code==="inactiveSession" || result.code==="stopped")epoch=null;
     accept(await call("state","GET"));
     node("status").textContent=result.code==="stale"?"El directo cambió. Revisa la posición y elige de nuevo.":result.code?"Orden no aplicada.":"Orden aplicada.";
-  }catch{epoch=null;node("status").textContent="Conexión perdida. Comprueba el estado antes de dar otra orden.";}
+  }catch(error){
+    epoch=null;
+    if(error?.status===403)expired=true;
+    node("status").textContent=expired?error.message:"Conexión perdida. Comprueba el estado antes de dar otra orden.";
+  }
   finally{pending=false;render();}
 }
 node("reconnect").onclick=connect;
@@ -103,9 +114,17 @@ node("repeat").onclick=()=>{
 };
 node("jump").onclick=()=>{const [id,i]=node("destination").value.split(":");navigate(id,Number(i));};
 setInterval(async()=>{
-  if(pending || !epoch)return;
-  pending=true;
-  try{accept(await call("state","GET"));}catch{epoch=null;node("status").textContent="Conexión perdida. Conecta de nuevo.";}
+  if(pending || !epoch || expired)return;
+  pending=true;const seq=++latestSeq;
+  try{
+    const next=await call("state","GET");
+    if(seq!==latestSeq || expired)return;
+    accept(next);
+  }catch(error){
+    epoch=null;
+    if(error?.status===403)expired=true;
+    node("status").textContent=expired?error.message:"Conexión perdida. Conecta de nuevo.";
+  }
   finally{pending=false;render();}
 },750);
 connect();
