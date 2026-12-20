@@ -541,6 +541,31 @@ test('workerd sync: page watermark rejects mixed snapshots, no proposal data cro
  }finally{await s.close();}
 });
 function action(action,entityId,baseVersion,document={}){return {id:crypto.randomUUID(),action,entityId,baseVersion,document};}
+test('workerd: church administrator directs groups without a band membership',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),assignedBand=await band(s,owner),unassignedBand=crypto.randomUUID();
+    await s.g.db.execute({sql:'INSERT INTO bands(workspace_id,id,name) VALUES (?,?,?)',
+      args:[owner.workspaceId,unassignedBand,'Grupo sin asignación explícita']});
+    const director=(await accept(s,await invite(s,owner,assignedBand))).body;
+    const role=await s.request(`/bands/${assignedBand}/members/${director.userId}`,'PATCH',owner.session,{role:'director',expectedVersion:1});
+    assert.equal(role.status,200);
+    const foreign=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Foreign',displayName:'Foreign owner',password});
+    assert.equal(foreign.status,200);
+    const songId=await official(s,owner);
+    const operation=action('setlist.write',crypto.randomUUID(),0,{
+      bandId:unassignedBand,name:'Repertorio de prueba',date:'',
+      entries:[{id:crypto.randomUUID(),songId,revision:1,proposalId:null,targetKey:'G'}],
+    });
+    for (const actor of [director,foreign.body]){
+      assert.equal((await s.request('/sync/snapshot?bandId='+unassignedBand,'GET',actor.session)).status,403);
+      assert.equal((await operations(s,actor,[operation])).status,403);
+    }
+    assert.equal((await s.request('/sync/snapshot?bandId='+unassignedBand,'GET',owner.session)).status,200);
+    assert.equal((await operations(s,owner,[operation])).status,200);
+    assert.equal(await policy(s,director.session,'key.write',assignedBand),200);
+  }finally{await s.close();}
+});
 async function approve(s,a,op,autoApprove=true){return operations(s,a,[action('proposal.decide',op.entityId,1,{decision:'approve',autoApprove})]);}
 async function official(s,a){const op=proposal();assert.equal((await operations(s,a,[op])).status,200);assert.equal((await approve(s,a,op)).status,200);return op.document.song.id;}
 

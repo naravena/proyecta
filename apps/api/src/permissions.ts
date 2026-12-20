@@ -23,7 +23,10 @@ export async function authorizeMusic(db:DB,a:Identity,action:MusicAction,band?:s
   if(action==='approve'){admin(a,false);return;} // Explicit audited action may approve own proposal.
   if(action==='propose')return;
   ensure(band,403,'FORBIDDEN');
-  if(a.role==='admin'){admin(a,false);return;}
+  if(a.role==='admin'){
+    ensure(await row(db,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',a.workspace,band),403,'FORBIDDEN');
+    return;
+  }
   const member=await bandMember(db,a,band);
   if(action==='key.write') ensure(member.role==='director',403,'FORBIDDEN');
 }

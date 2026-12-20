@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (191):** automatizada: 174, parcial: 9, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (192):** automatizada: 174, parcial: 10, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 78 requisitos, 189 escenarios vinculados, 2 sin requisito y 34 requisitos sin escenario.
+**SDD:** 12 especificaciones, 79 requisitos, 190 escenarios vinculados, 2 sin requisito y 34 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -70,6 +70,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-ESC-005 | [Notas y avisos de escenario no aparecen en proyección](features/escenario.feature) | P0 | sistema | [`Notas privadas e indicación privada aparecen en Escenario y nunca en Proyección`](../../apps/desktop/tests/e2e.mjs) | automatizada | Windows interactivo; Tauri y WebView2 reales por CDP, local o CI con integridad Medium | [REQ-LAN-001](../specs/lan.md) |
 | QA-ESC-006 | [LAN en un segundo dispositivo sin Internet](features/escenario.feature) | P0 | aceptación | [`remote_state_does_not_contain_stage_notes_or_stage_only_alerts`](../../apps/desktop/src-tauri/src/lan.rs) | parcial | Windows y segundo dispositivo físico (aceptación pendiente)<br>Prueba: componente Rust Desktop; valida filtrado del payload LAN | [REQ-LAN-002](../specs/lan.md) |
 | QA-ESC-007 | [Emitir estados públicos sin campos privados y conservar escenario durante el negro global](features/escenario.feature) | P0 | componente | [`public_snapshot_never_serializes_stage_fields_and_stage_ignores_global_black`](../../apps/desktop/src-tauri/src/lib.rs) | automatizada | serialización de payload del adaptador Desktop; Rust local | [REQ-LAN-001](../specs/lan.md) |
+| QA-GRU-003 | [El administrador dirige todos los grupos de su iglesia](features/grupos.feature) | P0 | integración de sistemas | [`workerd: church administrator directs groups without a band membership`](../../apps/api/tests/runtime.test.mjs) | parcial | workerd/libSQL locales; verifica autorización ya existente, no el nuevo modelo ni el relevo | [REQ-ID-008](../specs/id.md) |
 | QA-GRU-001 | [No referenciar canciones, eventos o personas de otro grupo](features/grupos.feature) | P0 | integración | [`cross-group songs, events, people and revisions cannot be linked`](../../tools/turso/test/schema.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-ID-001](../specs/id.md), [REQ-REP-003](../specs/rep.md) |
 | QA-GRU-002 | [Separar grupos, dispositivos y revisiones fijadas](features/grupos.feature) | P0 | integración | [`band isolation, device ownership and published pinned revisions are enforced`](../../tools/turso/test/ecosystem.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-ID-001](../specs/id.md), [REQ-REP-003](../specs/rep.md) |
 | QA-IGL-001 | [Cambiar de perfil aísla borradores y rechaza guardados obsoletos](features/iglesias.feature) | P0 | integración | [`switching_profiles_rejects_stale_saves_and_preserves_isolated_pending_drafts_after_restart`](../../crates/songbook-store/src/collaboration.rs) | automatizada | Windows y Android; Rust/SQLite local, sin servicios externos | [REQ-ID-001](../specs/id.md) |
@@ -238,11 +239,12 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-ID-005](../specs/id.md) | [QA-AUT-001](features/autenticacion.feature), [QA-AUT-008](features/autenticacion.feature), [QA-AUT-009](features/autenticacion.feature), [QA-AUT-015](features/autenticacion.feature), [QA-AUT-016](features/autenticacion.feature), [QA-AUT-017](features/autenticacion.feature), [QA-AUT-018](features/autenticacion.feature), [QA-AUT-019](features/autenticacion.feature), [QA-AUT-020](features/autenticacion.feature), [QA-AUT-021](features/autenticacion.feature), [QA-AUT-022](features/autenticacion.feature), [QA-AUT-027](features/autenticacion.feature) |
 | [REQ-ID-006](../specs/id.md) | [QA-INT-004](features/integrantes.feature), [QA-INT-005](features/integrantes.feature), [QA-INT-006](features/integrantes.feature) |
 | [REQ-ID-007](../specs/id.md) | [QA-PER-005](features/permisos.feature) |
-| [REQ-ID-008](../specs/id.md) | Sin escenario |
+| [REQ-ID-008](../specs/id.md) | [QA-GRU-003](features/grupos.feature) |
 | [REQ-ID-009](../specs/id.md) | Sin escenario |
 | [REQ-ID-010](../specs/id.md) | Sin escenario |
 | [REQ-ID-011](../specs/id.md) | Sin escenario |
 | [REQ-ID-012](../specs/id.md) | [QA-AUT-030](features/autenticacion.feature), [QA-AUT-031](features/autenticacion.feature) |
+| [REQ-ID-013](../specs/id.md) | Sin escenario |
 | [REQ-LAN-001](../specs/lan.md) | [QA-ESC-001](features/escenario.feature), [QA-ESC-002](features/escenario.feature), [QA-ESC-003](features/escenario.feature), [QA-ESC-004](features/escenario.feature), [QA-ESC-005](features/escenario.feature), [QA-ESC-007](features/escenario.feature) |
 | [REQ-LAN-002](../specs/lan.md) | [QA-ESC-006](features/escenario.feature), [QA-IMP-005](features/importacion.feature), [QA-OFF-011](features/offline.feature), [QA-OFF-012](features/offline.feature) |
 | [REQ-LAN-003](../specs/lan.md) | [QA-IMP-003](features/importacion.feature) |
@@ -288,7 +290,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-ADMIN-003, REQ-ADMIN-004, REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-008, REQ-ID-009, REQ-ID-010, REQ-ID-011, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-ADMIN-003, REQ-ADMIN-004, REQ-DATA-004, REQ-DATA-005, REQ-DATA-006, REQ-DATA-007, REQ-HIST-002, REQ-HIST-004, REQ-HIST-005, REQ-HIST-007, REQ-ID-009, REQ-ID-010, REQ-ID-011, REQ-ID-013, REQ-LAN-004, REQ-LAN-005, REQ-LIVE-004, REQ-LIVE-005, REQ-LIVE-006, REQ-MEDIA-005, REQ-REP-004, REQ-REP-005, REQ-REP-006, REQ-SONG-004, REQ-SONG-005, REQ-SONG-006, REQ-SONG-007, REQ-SONG-008, REQ-SONG-009, REQ-SONG-010, REQ-SYNC-006, REQ-SYNC-008, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

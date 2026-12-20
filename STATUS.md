@@ -9,7 +9,7 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 | A · Incorporación individual | implementado | Entrega privada manual, registro al consumir y fin de emisión general; se respetan enlaces anteriores vigentes. App Links/APK física pendientes. |
 | B · Multidispositivo | implementado | Vínculo de un uso sin segunda aprobación y soporte separado para revocar sesiones perdidas. Escaneo y aceptación física pendientes. |
 | C · Autorización y aislamiento | en curso | QA-PER-006 cubre ACL vigente, baja y bloqueo de reintentos en dos sesiones por el vínculo nuevo. Falta coexistencia de modelos. |
-| D · Administradores y roles | bloqueado | Falta definir relevo y ámbito de dirección; mantener la coexistencia de modelos. |
+| D · Administradores y roles | en curso | Ratificado: relevo por el titular, sustitución excepcional por plataforma y dirección de todos los grupos propios. Verificado el alcance de dirección en API; faltan el relevo y el modelo único sin convertir iglesias legadas. |
 | E · Operaciones sensibles | implementado | Confirmación nominal de roles, dirección y bajas sin pedir contraseña. Cancelación y orden única comprobadas en Desktop simulado; faltan aceptación cruzada y cobertura de cambios de dirección con el modelo final. |
 | F · Acceso local y offline | bloqueado | Falta decidir quién selecciona modo local y el tratamiento de la caché, borradores y colas. |
 | G · Sincronización multidispositivo | en curso | API local: repetición idempotente, conflicto concurrente y baja con el vínculo nuevo. Faltan conflictos y colas en los consumidores. |
@@ -19,7 +19,9 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado** (falta ver
 
 ## Registro
 
-- Ratificación A/B aplicada: entrega manual privada, registro al aceptar y sin nuevas invitaciones generales. QR temporal de un uso para dispositivos adicionales, sin segunda aprobación; el emisor debe mantener autorización, la nueva sesión conserva restricciones y no hereda refuerzo. Migración aditiva `0009`. Soporte de dispositivos perdidos con credenciales web separadas, lista acotada al integrante/iglesia y revocación auditada. QA-AUT-031: tres sesiones independientes en API, QR WASM y dos navegadores PWA; sin escaneo físico. No se consultó ni modificó Atelier.
+- S7.1-D: se registró REQ-ID-013 para el relevo ratificado. QA-GRU-003 comprueba dirección en un grupo propio sin membresía explícita y rechazo de director ajeno al grupo o administrador de otra iglesia. El permiso de dirección del administrador ahora comprueba grupo activo y pertenencia a su iglesia antes de aplicar la operación. API 33/33. No se modificaron propietarios legados ni se habilitó un relevo parcial; falta cerrar la transición de credenciales y el rol posterior del titular.
+
+- Ratificación A/B aplicada: entrega manual privada, registro al aceptar y sin nuevas invitaciones generales. QR temporal de un uso para dispositivos adicionales, sin segunda aprobación; el emisor debe mantener autorización, la nueva sesión conserva restricciones y no hereda refuerzo. Migración aditiva `0009`. Soporte de dispositivos perdidos con credenciales web separadas, lista acotada al integrante/iglesia y revocación auditada. QA-AUT-031: tres sesiones independientes en API, QR WASM y dos navegadores PWA; sin escaneo físico. PWA/API 3/3, Website 9/9, clientes 14/14, songbook-store 41/41, contratos/herramientas 21/21, TypeScript y trazabilidad correctos. No se consultó ni modificó Atelier.
 
 - Regresión selectiva S7.1: Desktop debug con Tauri/WebView2 y datos temporales 11/11 (incluye directo, privacidad y espacio integrado), Ensayo con UI Chromium y puente Rust/SQLite 8/8, PWA Chromium/WebKit 16/16. No acredita incorporación real en APK ni cambio de dispositivo mientras hay un servicio en directo. Sin empaquetado, push ni despliegue.
 
