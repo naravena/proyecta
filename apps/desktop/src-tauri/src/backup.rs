@@ -500,9 +500,7 @@ pub fn backup_restore(
     let bytes = read_backup_bytes(&args.path)?;
     {
         let snap = store.snapshot.lock().map_err(|_| "Estado bloqueado")?;
-        if args.request.categories.service && snap.live.is_some() {
-            return Err("Hay una proyección en directo activa; detén o termina el directo antes de sustituir el servicio local".into());
-        }
+        guard_live_projection_before_restore(snap.live.is_some(), &args.request)?;
     }
     let extras = build_desktop_extras(&store, &displays, None)?;
     let db_path = store.data_dir.join("songbook.sqlite3");
@@ -598,8 +596,134 @@ pub fn backup_promote_detached(
     Ok(song)
 }
 
+pub(crate) fn guard_live_projection_before_restore(
+    live_active: bool,
+    request: &RestoreApplyRequest,
+) -> Result<(), String> {
+    if request.categories.service && live_active {
+        return Err("Hay una proyección en directo activa; detén o termina el directo antes de sustituir el servicio local".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn backup_relink_detached(store: State<'_, AppStore>) -> Result<Vec<DetachedVariant>, String> {
     let db_path = store.data_dir.join("songbook.sqlite3");
     relink_detached_variants_in_store(&store.data_dir, &db_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumenstage_core::backup::{
+        pack_backup_archive, BackupMetadataArgs, BackupPayload, FORMAT_VERSION,
+    };
+    use lumenstage_core::{AppSnapshot, ServiceEntry, Slide, Song};
+
+    #[test]
+    fn desktop_restore_during_live_projection_keeps_live_service_isolated_and_untouched() {
+        let root = std::env::temp_dir().join(format!("proyecta-s75g-desk-{}", Uuid::new_v4()));
+        let data_file = root.join("library.json");
+        let db_path = root.join("songbook.sqlite3");
+        let assets_dir = root.join("media");
+        fs::create_dir_all(&assets_dir).unwrap();
+
+        let (mut pers, mut snap) = DesktopPersistence::open_or_diagnose(&data_file).unwrap();
+        let entry_id = snap
+            .add_custom_text("En Directo".into(), "Texto proyectándose ahora".into())
+            .unwrap();
+        snap.select_preview(entry_id, 0).unwrap();
+        snap.go_live().unwrap();
+        pers.save(&snap).unwrap();
+        let live_before = snap.live.clone();
+        let service_before = snap.service.clone();
+        drop(pers);
+
+        let backup_song = Song {
+            id: Uuid::new_v4(),
+            title: "Nueva desde copia".into(),
+            author: String::new(),
+            artist: String::new(),
+            key: "G".into(),
+            bpm: None,
+            time_signature: "4/4".into(),
+            notes: String::new(),
+            slides: vec![Slide::text("Letra restaurada")],
+            chords: String::new(),
+            source_id: None,
+            source_format: None,
+            source_metadata: None,
+        };
+        let bytes = pack_backup_archive(
+            BackupMetadataArgs {
+                backup_id: Uuid::new_v4(),
+                app_version: "0.2.0".into(),
+                created_at_ms: 1_766_300_600_000,
+                created_at_iso: "2026-12-21T00:00:00Z".into(),
+                source_platform: BackupPlatform::DesktopWindows,
+                kind: BackupKind::Manual,
+                platform_warnings: Vec::new(),
+            },
+            &BackupPayload {
+                format_version: FORMAT_VERSION,
+                songs: vec![backup_song.clone()],
+                service: Some(BackupService {
+                    service_name: "Otro Servicio".into(),
+                    service_date: "2026-12-22".into(),
+                    entries: vec![ServiceEntry::default()],
+                    theme: lumenstage_core::PresentationTheme::default(),
+                }),
+                ..BackupPayload::default()
+            },
+            &[],
+            None,
+            None,
+        )
+        .unwrap();
+
+        // Attempting to restore service during active live is explicitly denied.
+        let req_with_service = RestoreApplyRequest::default();
+        assert!(
+            guard_live_projection_before_restore(snap.live.is_some(), &req_with_service).is_err()
+        );
+
+        // Library-only restore during live projection succeeds without altering live or active service.
+        let req_library_only = RestoreApplyRequest {
+            categories: RestoreCategories {
+                service: false,
+                media: false,
+                ..RestoreCategories::default()
+            },
+            ..RestoreApplyRequest::default()
+        };
+        assert!(
+            guard_live_projection_before_restore(snap.live.is_some(), &req_library_only).is_ok()
+        );
+        let outcome = apply_backup_archive_to_store(
+            NativeRestorePaths {
+                data_dir: &root,
+                db_path: &db_path,
+                assets_dir: &assets_dir,
+            },
+            &bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &req_library_only,
+            &BTreeMap::new(),
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        assert_eq!(outcome.outcome.songs_added, 1);
+        assert!(outcome.restored_service.is_none());
+
+        let (_, reopened_snap) = DesktopPersistence::open_or_diagnose(&data_file).unwrap();
+        assert_eq!(
+            serde_json::to_value(&reopened_snap.live).unwrap(),
+            serde_json::to_value(&live_before).unwrap()
+        );
+        assert_eq!(reopened_snap.service, service_before);
+        assert!(reopened_snap.songs.iter().any(|s| s.id == backup_song.id));
+        let _ = AppSnapshot::default();
+        let _ = fs::remove_dir_all(root);
+    }
 }

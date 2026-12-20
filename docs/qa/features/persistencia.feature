@@ -268,6 +268,16 @@ Característica: Persistencia
     Cuando se aplican las migraciones e intentan acceder identidades antiguas o promover segundos administradores
     Entonces las iglesias nuevas exigen administrador único, las legadas conservan su modelo sin reasignación automática y el aislamiento entre iglesias bloquea accesos cruzados
 
+  @QA-PST-034 @P0 @integración @automatizada
+  Escenario: Restauración local mantiene independencia de sincronización, revocaciones, colas bloqueadas y directo activo
+    # Entorno: Windows y Android; Rust/SQLite local, sin servicios externos
+    # Prueba: crates/songbook-store/src/backup.rs :: restore_preserves_sync_independence_revocations_blocked_queues_and_never_reactivates_credentials
+    # Prueba: apps/desktop/src-tauri/src/backup.rs :: desktop_restore_during_live_projection_keeps_live_service_isolated_and_untouched
+    Dado un entorno con sesión revocada, cola bloqueada, credenciales retiradas y una proyección en directo activa
+    Cuando se restaura una copia local de biblioteca o se intenta sustituir el servicio en directo
+    Entonces no envía operaciones ni restaura sesiones ni credenciales, respeta revocaciones/colas bloqueadas y el servicio en directo no se altera
+
+
 
 
 

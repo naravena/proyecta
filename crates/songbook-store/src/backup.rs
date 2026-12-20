@@ -2509,4 +2509,170 @@ mod tests {
 
         let _ = fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn restore_preserves_sync_independence_revocations_blocked_queues_and_never_reactivates_credentials(
+    ) {
+        let root_src = std::env::temp_dir().join(format!("proyecta-s75g-src-{}", Uuid::new_v4()));
+        let (db_src, _, remote_song_id) = seed_test_workspace(&root_src);
+        let backup_path = root_src.join("sync-indep.proyectabackup");
+        let cancel = AtomicBool::new(false);
+        create_backup_to_file(
+            &root_src,
+            &db_src,
+            &backup_path,
+            &BackupCreateOptions::default(),
+            &BackupExtraInputs::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let archive_bytes = fs::read(&backup_path).unwrap();
+
+        // Destination device has: revoked scope, blocked op in queue, empty/locked session vault, retired Turso credentials.
+        let root_dst = std::env::temp_dir().join(format!("proyecta-s75g-dst-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root_dst).unwrap();
+        let db_dst = root_dst.join("songbook.sqlite3");
+        {
+            let mut store = SongbookStore::open(&db_dst).unwrap();
+            store
+                .connection
+                .execute_batch(
+                    "INSERT INTO cloud_binding(id,url,workspace_id,device_id) VALUES(1,'https://turso.retired.test','ws-old','dev-old');
+                     INSERT INTO cloud_config(id,token,write_enabled) VALUES(1,'OLD_TURSO_TOKEN',1);",
+                )
+                .unwrap();
+            store.retire_direct_transport().unwrap();
+        }
+
+        let profile_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        let band_id = Uuid::new_v4();
+        let revoked_scope = format!("{profile_id}:{ws_id}:{user_id}:{band_id}");
+        let api_dst = root_dst.join(format!("api-{profile_id}.sqlite3"));
+        let blocked_op_id = Uuid::new_v4().to_string();
+        {
+            let api_store = SongbookStore::open(&api_dst).unwrap();
+            api_store
+                .connection
+                .execute(
+                    "INSERT INTO api_revocation(id,queued_through) VALUES(1, 5)",
+                    [],
+                )
+                .unwrap();
+            api_store
+                .connection
+                .execute(
+                    "INSERT INTO api_cursors(scope,cursor,snapshot) VALUES(?,?,1)",
+                    rusqlite::params![&revoked_scope, "cur-5"],
+                )
+                .unwrap();
+            api_store
+                .connection
+                .execute(
+                    "INSERT INTO api_outbox(scope,id,operation,draft) VALUES(?,?,?,?)",
+                    rusqlite::params![
+                        &revoked_scope,
+                        &blocked_op_id,
+                        r#"{"action":"song.sync"}"#,
+                        r#"{"blocked":true}"#
+                    ],
+                )
+                .unwrap();
+            api_store
+                .connection
+                .execute(
+                    "INSERT INTO api_blocked_operations(id) VALUES(?)",
+                    [&blocked_op_id],
+                )
+                .unwrap();
+        }
+        let vault_path = root_dst.join("profiles.vault");
+        {
+            let mut v = Vault::open(&vault_path, Zeroizing::new("ClaveNueva123!".into())).unwrap();
+            v.profiles.push(Profile {
+                id: profile_id,
+                base: "https://api.example.test".into(),
+                user_id,
+                workspace_id: ws_id,
+                workspace_name: "Iglesia Revocada".into(),
+                display_name: "Miembro".into(),
+                session: "".into(),
+                bands: Vec::new(),
+            });
+            v.save().unwrap();
+        }
+        let vault_before = fs::read(&vault_path).unwrap();
+
+        let paths = NativeRestorePaths {
+            data_dir: &root_dst,
+            db_path: &db_dst,
+            assets_dir: &root_dst.join("media"),
+        };
+        let outcome = apply_backup_archive_to_store(
+            paths,
+            &archive_bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &RestoreApplyRequest::default(),
+            &BTreeMap::new(),
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        assert_eq!(outcome.outcome.songs_added, 1);
+
+        // 1. Vault & sessions must stay byte-identical (never restored or reactivated).
+        assert_eq!(fs::read(&vault_path).unwrap(), vault_before);
+        // 2. Revocation marker & blocked queue preserved intact; ZERO new outbox operations queued.
+        let api_after = SongbookStore::open(&api_dst).unwrap();
+        let outbox_ids: Vec<String> = {
+            let mut st = api_after
+                .connection
+                .prepare("SELECT id FROM api_outbox")
+                .unwrap();
+            st.query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(outbox_ids, vec![blocked_op_id.clone()]);
+        let blocked_cnt: i64 = api_after
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM api_blocked_operations WHERE id=?",
+                [&blocked_op_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(blocked_cnt, 1);
+        let rev_cnt: i64 = api_after
+            .connection
+            .query_row("SELECT COUNT(*) FROM api_revocation", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rev_cnt, 1);
+        // 3. Variant belonging to remote_song_id was NOT injected into the revoked scope.
+        let priv_cnt: i64 = api_after
+            .connection
+            .query_row("SELECT COUNT(*) FROM api_private_catalog", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(priv_cnt, 0);
+        // 4. Legacy retired Turso credential remains retired and inactive.
+        let db_after = SongbookStore::open(&db_dst).unwrap();
+        let retired: i64 = db_after
+            .connection
+            .query_row("SELECT COUNT(*) FROM legacy_cloud_retired", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(retired, 1);
+        assert_eq!(load_detached_variants(&db_after).unwrap().len(), 1);
+        assert_eq!(
+            load_detached_variants(&db_after).unwrap()[0].song_id,
+            remote_song_id
+        );
+
+        let _ = fs::remove_dir_all(root_src);
+        let _ = fs::remove_dir_all(root_dst);
+    }
 }
