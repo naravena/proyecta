@@ -1,5 +1,6 @@
 // Material Design 3 / responsive shared web panel for S7.6 Confirmed Musical History & Statistics.
 import {
+  HISTORY_LOCAL_PAGE_SIZE,
   INSTRUMENT_SUGGESTIONS,
   buildCatalogSummary,
   buildPlannedAppearances,
@@ -10,6 +11,7 @@ import {
   formatKeyLabel,
   mergeConfirmedAndPending,
   parseKeyChangesInput,
+  toHistoryReferenceDate,
   toLocalDatetimeInputValue,
 } from "./history-model.js";
 
@@ -287,6 +289,8 @@ export async function renderWebHistoryPanel({
   let serverItems = null;
   let serverCursor = null;
 
+  let localOffset = 0;
+  let renderVersion = 0;
   const getFilter = () => ({
     scope: scopeSel?.value || "band",
     bandId: (scopeSel?.value || "band") === "band" ? state.active.bandId || null : null,
@@ -299,16 +303,18 @@ export async function renderWebHistoryPanel({
     fromLocalDate: fromFilter.value.trim() || null,
     toLocalDate: toFilter.value.trim() || null,
     includePending: statusFilter.value !== "voided-only",
-    offset: 0,
-    limit: 100,
+    offset: localOffset,
+    limit: HISTORY_LOCAL_PAGE_SIZE,
   });
 
-  const drawResults = async () => {
+  const drawResults = async (focusPage = false) => {
+    const version = ++renderVersion;
     const f = getFilter();
     const [paged, stats] = await Promise.all([
       send({ action: "historyQuery", records: merged, filter: f }),
-      send({ action: "historyStats", records: merged, catalog, planned, filter: f, referenceLocalDate: new Date().toISOString().slice(0, 10) }),
+      send({ action: "historyStats", records: merged, catalog, planned, filter: f, referenceLocalDate: toHistoryReferenceDate() }),
     ]);
+    if (version !== renderVersion) return;
     const list = serverItems ?? paged.items;
     rowsHost.replaceChildren();
     text(rowsHost, `${serverItems ? "Servidor paginado" : "Local + cola"}: ${list.length} registro(s)`);
@@ -337,6 +343,27 @@ export async function renderWebHistoryPanel({
           openManualConfirm(targetEvent, item);
         });
       }
+    }
+    if (!serverItems && paged.totalMatched > HISTORY_LOCAL_PAGE_SIZE) {
+      const pager = document.createElement("div");
+      pager.setAttribute("role", "group");
+      pager.setAttribute("aria-label", "Paginación local");
+      rowsHost.append(pager);
+      const move = async (offset) => {
+        localOffset = offset;
+        await drawResults(true);
+      };
+      button(pager, "Página anterior", () => move(f.offset - HISTORY_LOCAL_PAGE_SIZE));
+      const summary = document.createElement("span");
+      summary.setAttribute("role", "status");
+      summary.tabIndex = -1;
+      summary.textContent = `Registros ${f.offset + 1}–${f.offset + list.length} de ${paged.totalMatched}`;
+      pager.append(summary);
+      button(pager, "Página siguiente", () => move(paged.nextOffset));
+      const [previous, next] = pager.querySelectorAll("button");
+      previous.disabled = f.offset === 0;
+      next.disabled = paged.nextOffset == null;
+      if (focusPage) summary.focus();
     }
     if (serverCursor) {
       button(rowsHost, "Ver más resultados", async () => {
@@ -372,6 +399,7 @@ export async function renderWebHistoryPanel({
   });
 
   const onFilterChange = () => {
+    localOffset = 0;
     serverItems = null;
     serverCursor = null;
     void drawResults();

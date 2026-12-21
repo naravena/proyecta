@@ -1,5 +1,24 @@
 # Estado
 
+## Checklist S7.7 · Accesibilidad, Biblia y administración
+
+| Bloque | Estado | Evidencia y siguiente acción |
+|---|---|---|
+| A · Historial S7.6 | implementado | Los dos clientes locales fijaban `offset: 0`; desde 101 filas la cola de resultados quedaba inaccesible sin conexión. Usaban UTC para «hoy»; Madrid podía quedar un día por delante. Paginación y fecha civil corregidas; 4 pruebas Rust de historial, 9 instantes Bun y 15 integraciones de clientes correctas. |
+| B · Desktop teclado | pendiente | Revisar foco, diálogos y atajos. |
+| C · Ensayo accesible | pendiente | Revisar zoom y lectura. |
+| D · Directo | pendiente | Comprobar navegación y privacidad. |
+| E · Biblia offline | pendiente | Verificar servicio, negro y navegación. |
+| F · OSIS | pendiente | Ampliar sintéticos; edición real requiere fixture autorizado. |
+| G · Portal y backoffice | pendiente | Validar límites entre ámbitos. |
+| H · Recuperación | pendiente | Validar ciclo temporal contra API local. |
+| I · Cobertura | en curso | QA-HIST-011/012 incorporados. |
+| J · Aceptación | pendiente | Distinguir simulación, integración y aceptación física. |
+
+Deuda para S8 (no iniciada): medir el coste de transportar la instantánea
+del historial completo para cada consulta local y evaluar paginación en
+persistencia sin divergir del motor ni romper las colas offline.
+
 ## Checklist S7.6 · Historial musical, interpretaciones y estadísticas
 
 Estados: **pendiente**, **en curso**, **bloqueado**, **implementado**, **verificado**.

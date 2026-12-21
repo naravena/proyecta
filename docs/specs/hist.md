@@ -14,9 +14,15 @@ Estado: S7.6-A ratificado (`1B–9B`) y bloque 6 de S6 ampliado.
 | REQ-HIST-004 | confirmado | Las interpretaciones se registran manualmente, una por aparición real (individual o por lotes manuales tras revisar apariciones). Proyectar, avanzar diapositivas o publicar nunca genera ni precarga confirmaciones. | QA-HIST-001, QA-HIST-002, QA-HIST-009 |
 | REQ-HIST-005 | confirmado | Cada interpretación registra cantantes explícitos y el tono realmente usado (`performedKey` + `keyChanges` opcionales); si no se conoce, se muestra como desconocido. Cambios posteriores de preferencias, catálogo, nombres o bajas no reescriben el historial ni estadísticas pasadas. | QA-CAN-017, QA-HIST-001, QA-HIST-002, QA-HIST-005, QA-HIST-009, QA-HIST-010 |
 | REQ-HIST-006 | confirmado | Un integrante autorizado del grupo puede confirmar interpretaciones. Puede anular (y emitir corrección vinculada `supersedesPerformanceId`) el autor que registró, o un director o administrador autorizado; la anulación conserva el registro original con motivo y autor. | QA-REP-010, QA-HIST-003, QA-HIST-006 |
-| REQ-HIST-007 | confirmado | El historial confirmado se consulta paginado dentro de la iglesia/grupo (con vista consolidada de iglesia exclusiva para `admin`), separado del historial local de proyección, con filtros combinables, distinción explícita de pendientes offline y estadísticas deterministas sin IA ni exportación ni caducidad automática. | QA-HIST-001, QA-HIST-004, QA-HIST-005, QA-HIST-006, QA-HIST-007, QA-HIST-008, QA-HIST-009, QA-HIST-010 |
+| REQ-HIST-007 | confirmado | El historial confirmado se consulta paginado dentro de la iglesia/grupo (con vista consolidada de iglesia exclusiva para `admin`), separado del historial local de proyección, con filtros combinables, distinción explícita de pendientes offline y estadísticas deterministas sin IA ni exportación ni caducidad automática. | QA-HIST-001, QA-HIST-004, QA-HIST-005, QA-HIST-006, QA-HIST-007, QA-HIST-008, QA-HIST-009, QA-HIST-010, QA-HIST-011, QA-HIST-012 |
 
 ## Evidencia y límites
+
+La paginación también recorre toda la caché autorizada y la cola visible sin
+conexión. Cambiar los filtros vuelve a la primera página; las estadísticas
+abarcan todo el periodo filtrado, no solo la página visible. En «días desde
+la última», «hoy» es la fecha civil del dispositivo que consulta; la fecha
+histórica de cada actuación conserva la zona sellada del evento.
 
 [Dominio de historial](../../crates/core-engine/src/history.rs), [Store SQLite](../../crates/songbook-store/src/api.rs), [API `collaboration.ts`](../../apps/api/src/sync/collaboration.ts), [UI compartida](../../apps/shared-web/collaboration.js) y [contratos](../../contracts/README.md).
 

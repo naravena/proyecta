@@ -82,3 +82,19 @@ Característica: Historial musical compartido, interpretaciones reales y estadí
     Dado un integrante conectado en Ensayo PWA que pasa a modo sin conexión y confirma una interpretación no proyectada
     Cuando reconecta al recuperar red y consulta /sync/history y estadísticas WASM
     Entonces la confirmación pendiente pasa a sellada en el servidor conservando modulaciones, tono desconocido y estado sincronizado
+
+  @QA-HIST-011 @P1 @componente @automatizada
+  Escenario: Límites de paginación local con orden estable
+    # Entorno: Rust puro (lumenstage-core::history)
+    # Prueba: crates/core-engine/src/history.rs :: local_page_boundaries_preserve_order_filters_and_totals
+    Dada una caché sintética de 99, 100, 101 o 1400 interpretaciones
+    Cuando se recorren las páginas locales de 100 registros y se filtra por canción
+    Entonces cada resultado aparece una vez en orden descendente y los totales no dependen de la página
+
+  @QA-HIST-012 @P1 @componente @automatizada
+  Escenario: Fecha civil del dispositivo como referencia de las estadísticas
+    # Entorno: Bun con zona horaria Europe/Madrid
+    # Prueba: apps/ensayo/tests/history-model.test.ts :: fecha civil de Madrid cerca de medianoche y del cambio de hora
+    Dada una consulta con zona local Europe/Madrid
+    Cuando se consulta cerca de medianoche, un cambio de mes, año u horario de verano
+    Entonces la referencia es el día civil local, no la fecha UTC

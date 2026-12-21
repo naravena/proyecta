@@ -1120,6 +1120,66 @@ fn build_period_comparisons(
 mod tests {
     use super::*;
 
+    #[test]
+    fn local_page_boundaries_preserve_order_filters_and_totals() {
+        for count in [99, 100, 101, 1400] {
+            let records: Vec<_> = (0..count)
+                .map(|index| {
+                    let mut row = mk_perf(
+                        &format!("{index:04}"),
+                        "event",
+                        if index % 2 == 0 { "even" } else { "odd" },
+                        Some("C"),
+                        "2026-03-29T22:30:00Z",
+                        "Europe/Madrid",
+                    );
+                    row.voided = index % 11 == 0;
+                    row
+                })
+                .collect();
+            for song in [None, Some("even")] {
+                let mut filter = HistoryFilter {
+                    song_id: song.map(str::to_string),
+                    limit: Some(100),
+                    ..HistoryFilter::default()
+                };
+                let expected: Vec<_> = records
+                    .iter()
+                    .rev()
+                    .filter(|row| song.is_none_or(|id| row.song_id == id))
+                    .collect();
+                let mut ids = Vec::new();
+                loop {
+                    let page = query_confirmed_history(&records, &filter);
+                    assert_eq!(page.total_matched, expected.len());
+                    assert_eq!(page.items.len(), (expected.len() - filter.offset).min(100));
+                    ids.extend(page.items.into_iter().map(|row| row.id));
+                    assert_eq!(
+                        page.next_offset,
+                        (ids.len() < expected.len()).then_some(ids.len())
+                    );
+                    let Some(next) = page.next_offset else { break };
+                    filter.offset = next;
+                }
+                assert!(ids
+                    .iter()
+                    .map(String::as_str)
+                    .eq(expected.iter().map(|row| row.id.as_str())));
+                let stats =
+                    compute_history_statistics(&records, &[], &[], &filter, Some("2026-03-31"));
+                assert_eq!(
+                    stats.total_voided,
+                    expected.iter().filter(|row| row.voided).count()
+                );
+                assert_eq!(stats.total_confirmed, expected.len() - stats.total_voided);
+                assert!(stats
+                    .song_usage
+                    .iter()
+                    .all(|song| song.days_since_last == Some(1)));
+            }
+        }
+    }
+
     fn mk_perf(
         id: &str,
         event_id: &str,

@@ -1,5 +1,6 @@
 // Desktop Fluent 2 modular panel for S7.6 Confirmed Musical History & Statistics.
 import {
+  HISTORY_LOCAL_PAGE_SIZE,
   INSTRUMENT_SUGGESTIONS,
   buildCatalogSummary,
   buildPlannedAppearances,
@@ -10,6 +11,7 @@ import {
   formatKeyLabel,
   mergeConfirmedAndPending,
   parseKeyChangesInput,
+  toHistoryReferenceDate,
   toLocalDatetimeInputValue,
 } from "./history-model.js";
 
@@ -53,13 +55,14 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
       toLocalDate: filters.toLocalDate || null,
       includePending: filters.status !== "voided-only",
       offset: 0,
-      limit: 100,
+      limit: HISTORY_LOCAL_PAGE_SIZE,
     };
+    const queryPage = (offset) => send({ action: "historyQuery", records: merged, filter: { ...filterPayload, offset } });
     const [paged, stats] = await Promise.all([
-      send({ action: "historyQuery", records: merged, filter: filterPayload }),
-      send({ action: "historyStats", records: merged, catalog, planned, filter: filterPayload, referenceLocalDate: new Date().toISOString().slice(0, 10) }),
+      queryPage(0),
+      send({ action: "historyStats", records: merged, catalog, planned, filter: filterPayload, referenceLocalDate: toHistoryReferenceDate() }),
     ]);
-    return { merged, paged, stats };
+    return { paged, stats, queryPage };
   }
 
   function render({ contentEl, state, songs, publications, setlists, events, performances, perfVoids, drafts, rosterCache, setSaveAvailability }) {
@@ -114,9 +117,9 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
     });
 
     const host = contentEl.querySelector("#hist-body");
-    void computeLocalView({ state, songs, publications, events, performances, perfVoids, drafts, bandMembers }).then(({ merged, paged, stats }) => {
+    void computeLocalView({ state, songs, publications, events, performances, perfVoids, drafts, bandMembers }).then(({ paged, stats, queryPage }) => {
       if (!host.isConnected) return;
-      if (subTab === "list") renderList(host, { state, songs, events, paged, merged, peopleOptions, isAdmin, actor, activeBandRole: bandMemberRole });
+      if (subTab === "list") renderList(host, { state, songs, events, paged, queryPage, offset: 0, peopleOptions, isAdmin, actor, activeBandRole: bandMemberRole });
       else if (subTab === "confirm") renderConfirm(host, { state, songs, events, publications, bandMembers, rerender: () => (requestRender ? requestRender() : render({ contentEl, state, songs, publications, setlists, events, performances, perfVoids, drafts, rosterCache, setSaveAvailability })) });
       else if (subTab === "stats") renderStats(host, stats);
       else if (subTab === "events") renderEvents(host, { state, events, setlists, publications, bandMembers, rerender: () => (requestRender ? requestRender() : render({ contentEl, state, songs, publications, setlists, events, performances, perfVoids, drafts, rosterCache, setSaveAvailability })) });
@@ -125,7 +128,8 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
     });
   }
 
-  function renderList(host, { state, songs, events, paged, peopleOptions, isAdmin, actor, activeBandRole }) {
+  function renderList(host, view) {
+    const { state, songs, events, paged, queryPage, offset, peopleOptions, isAdmin, actor, activeBandRole } = view;
     const items = remotePage ? [...remotePage.items, ...extraRemoteItems] : paged.items;
     const pendingCount = paged.items.filter((i) => i.pending).length;
     const songChoices = songs.map((s) => `<option value="${esc(s.id)}" ${filters.songId === s.id ? "selected" : ""}>${esc(s.song?.title || s.id)}${s.deleted ? " (retirada)" : ""}</option>`).join("");
@@ -193,6 +197,11 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
         }).join("") : `<div class="win-empty">Sin interpretaciones confirmadas para los filtros actuales.</div>`}
       </div>
       ${remotePage?.nextCursor ? `<div class="win-actions-row"><button type="button" class="btn" id="hist-load-more">Ver más resultados</button></div>` : ""}
+      ${!remotePage && paged.totalMatched > HISTORY_LOCAL_PAGE_SIZE ? `<div class="win-actions-row" aria-label="Paginación local" role="group">
+        <button type="button" class="small-btn" id="hist-prev" ${offset === 0 ? "disabled" : ""}>Página anterior</button>
+        <span tabindex="-1" id="hist-page" role="status">Registros ${offset + 1}–${offset + items.length} de ${paged.totalMatched}</span>
+        <button type="button" class="small-btn" id="hist-next" ${paged.nextOffset == null ? "disabled" : ""}>Página siguiente</button>
+      </div>` : ""}
     `;
 
     const form = host.querySelector("#hist-filter-form");
@@ -219,13 +228,24 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
       host.closest(".win-card")?.parentElement?.querySelector('[data-hist-tab="list"]')?.click();
     };
 
+    for (const [selector, target] of [["#hist-prev", offset - HISTORY_LOCAL_PAGE_SIZE], ["#hist-next", paged.nextOffset]]) {
+      const link = host.querySelector(selector);
+      if (!link || target == null || target < 0) continue;
+      link.onclick = runSafe(async () => {
+        const page = await queryPage(target);
+        if (!link.isConnected) return;
+        renderList(host, { ...view, paged: page, offset: target });
+        host.querySelector(selector + ":enabled, #hist-page")?.focus();
+      });
+    }
+
     host.querySelector("#hist-query-remote").onclick = runSafe(async () => {
       const query = buildRemoteHistoryQuery(filters, state.active?.bandId || "", null, 25);
       const res = await send({ action: "historyRemote", query });
       remotePage = res;
       extraRemoteItems = [];
       setStatus(`Historial consultado en servidor: ${res.items.length} registro(s).`);
-      renderList(host, { state, songs, events, paged, peopleOptions, isAdmin, actor, activeBandRole });
+      renderList(host, view);
     });
 
     host.querySelector("#hist-load-more")?.addEventListener("click", runSafe(async () => {
@@ -233,7 +253,7 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
       const res = await send({ action: "historyRemote", query });
       extraRemoteItems.push(...res.items);
       remotePage = { ...remotePage, nextCursor: res.nextCursor };
-      renderList(host, { state, songs, events, paged, peopleOptions, isAdmin, actor, activeBandRole });
+      renderList(host, view);
     }));
 
     host.querySelectorAll("[data-h-void]").forEach((btn) => {

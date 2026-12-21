@@ -2,6 +2,7 @@
 // No DOM, secrets, or persistence side-effects.
 
 export const INSTRUMENT_SUGGESTIONS = ["Voz", "Guitarra", "Bajo", "Batería", "Teclado", "Sonido"];
+export const HISTORY_LOCAL_PAGE_SIZE = 100;
 
 export const EVENT_KIND_LABELS = {
   service: "Culto",
@@ -34,6 +35,10 @@ export function toLocalDatetimeInputValue(isoOrDate) {
   if (!Number.isFinite(d.getTime())) return "";
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function toHistoryReferenceDate(now = new Date()) {
+  return toLocalDatetimeInputValue(now).slice(0, 10);
 }
 
 export function extractPendingHistoryOps(drafts = []) {
