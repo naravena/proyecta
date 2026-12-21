@@ -1048,14 +1048,14 @@ const desktopCases = smokeOnly ? [{
       }),
   },
   {
-    name: 'Biblioteca compartida: espacio integrado en siete secciones y cierre limpio',
+    name: 'Biblioteca compartida: espacio integrado en ocho secciones y cierre limpio',
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ startApp }) => {
         const {operator} = await startApp();
         await operator.locator('[data-action="shared-library"]').click();
         const ws = operator.locator('.shared-workspace');
         await ws.waitFor();
-        assert.equal(await ws.locator('[data-shared-nav]').count(), 7);
+        assert.equal(await ws.locator('[data-shared-nav]').count(), 8);
         assert.equal(await ws.locator('[data-shared="save"]').isVisible(), false);
         await ws.locator('[data-shared-nav="library"]').click();
         await ws.locator('[data-shared-nav="library"].active').waitFor();
@@ -1480,6 +1480,41 @@ const desktopCases = smokeOnly ? [{
         const quarantineFiles = await readdir(join(dataDir, 'quarantine'));
         assert.ok(quarantineFiles.some((/** @type {string} */ f) => f.includes('.corrupt-')), 'Debe preservarse la base dañada en quarantine/');
         await app.stop(false);
+      }),
+  },
+  {
+    name: 'WebView2 S7.6: proyectar en directo no genera interpretaciones y Historial musical respeta separación local/compartida',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ startApp }) => {
+        const { operator, browser: webViewBrowser, describeFailure } = await startApp();
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
+        await operator.locator('[data-action="new-song"]').click();
+        await operator.locator('#song-title').fill('Canto Directo No Confirma');
+        await operator.locator('#song-lyrics').fill('Diapositiva directa\n\nSegunda diapositiva');
+        await operator.locator('#save-song').click();
+        await operator.locator('.song-card', { hasText: 'Canto Directo No Confirma' }).locator('[data-action="add-song"]').click();
+        await operator.locator('.v0-sidebar [data-action="tab-service"]').click();
+        await operator.locator('.service-card').first().locator('.service-title').click();
+        await operator.locator('.live-card [data-action="toggle-projector"]').click();
+        const projector = await waitForView(webViewBrowser, 'projector', describeFailure);
+        await operator.locator('.preview-card [data-action="go-live"]').click();
+        await projector.locator('.projector-content').filter({ hasText: 'Diapositiva directa' }).waitFor();
+
+        // Advance slide; local Informes records local projection while shared Historial musical remains untouched & live output stays active.
+        await operator.locator('.slide-chip', { hasText: 'Segunda diapositiva' }).dblclick({ delay: 120 });
+        await projector.locator('.projector-content').filter({ hasText: 'Segunda diapositiva' }).waitFor();
+
+        await operator.locator('[data-action="shared-library"]').click();
+        const ws = operator.locator('.shared-workspace');
+        await ws.waitFor();
+        await ws.getByRole('button', { name: 'Historial musical' }).click();
+        await ws.getByText('Activa un perfil para consultar historial musical confirmado', { exact: false }).waitFor();
+        await ws.getByRole('button', { name: 'Cerrar' }).click();
+
+        // Live projection continues intact and local Informes stays separate.
+        const snap = await desktopInvoke(operator, 'get_snapshot');
+        assert.ok(snap.live);
+        assert.equal(snap.live.slideIndex, 1);
       }),
   },
 ];

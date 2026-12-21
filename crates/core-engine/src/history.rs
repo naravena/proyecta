@@ -318,7 +318,10 @@ pub fn normalize_instrument_part(raw: &str) -> String {
     match collapsed.as_str() {
         "teclado" | "teclado/piano" | "piano" => "teclado".to_string(),
         "bateria" | "batería" => "batería".to_string(),
-        "guitarra" | "guitarra acústica" | "guitarra acustica" | "guitarra eléctrica"
+        "guitarra"
+        | "guitarra acústica"
+        | "guitarra acustica"
+        | "guitarra eléctrica"
         | "guitarra electrica" => collapsed,
         other => other.to_string(),
     }
@@ -553,11 +556,7 @@ pub fn matches_filter(item: &ConfirmedPerformance, filter: &HistoryFilter) -> bo
             return false;
         }
     }
-    if let Some(singer) = filter
-        .singer_person_id
-        .as_deref()
-        .filter(|v| !v.is_empty())
-    {
+    if let Some(singer) = filter.singer_person_id.as_deref().filter(|v| !v.is_empty()) {
         if !item.singers.iter().any(|s| s.person_id == singer) {
             return false;
         }
@@ -567,11 +566,7 @@ pub fn matches_filter(item: &ConfirmedPerformance, filter: &HistoryFilter) -> bo
         .as_deref()
         .filter(|v| !v.is_empty())
     {
-        if !item
-            .participants
-            .iter()
-            .any(|p| p.person_id == participant)
-        {
+        if !item.participants.iter().any(|p| p.person_id == participant) {
             return false;
         }
     }
@@ -634,11 +629,7 @@ pub fn matches_filter(item: &ConfirmedPerformance, filter: &HistoryFilter) -> bo
         }
     }
     let local_date = item.effective_local_date();
-    if let Some(from) = filter
-        .from_local_date
-        .as_deref()
-        .filter(|v| !v.is_empty())
-    {
+    if let Some(from) = filter.from_local_date.as_deref().filter(|v| !v.is_empty()) {
         if local_date.as_str() < from {
             return false;
         }
@@ -1319,5 +1310,157 @@ mod tests {
         assert_eq!(stats.planned_vs_actual[0].improvised_count, 1);
         assert_eq!(stats.planned_vs_actual[0].key_differences.len(), 1);
         assert_eq!(stats.song_usage[0].days_since_last, Some(12));
+    }
+
+    #[test]
+    fn multi_year_synthetic_history_volume_scales_deterministically() {
+        let mut records = Vec::with_capacity(1400);
+        let keys = ["C", "D", "E", "F", "G", "A", "Bb"];
+        let catalog: Vec<CatalogSongSummary> = (0..52)
+            .map(|s| CatalogSongSummary {
+                id: format!("song-{s:02}"),
+                title: format!("Himno Sintético {s:02}"),
+                deleted: false,
+            })
+            .collect();
+
+        // 5 years (260 weeks * 5 songs = 1300 active) + 100 voided records across 12 musicians.
+        for week in 0..260usize {
+            let year = 2021 + (week / 52);
+            let month = ((week % 52) * 12 / 52) + 1;
+            let day = (week % 28) + 1;
+            let ev_id = format!("ev-{week:03}");
+            let ev_date = format!("{year:04}-{month:02}-{day:02}T10:00:00Z");
+            for slot in 0..5usize {
+                let song_idx = (week * 5 + slot) % 50; // leave song-50 & song-51 never performed
+                let singer_idx = (week + slot) % 6;
+                let performed_key = if (week + slot) % 13 == 0 {
+                    None
+                } else {
+                    Some(keys[(week + slot) % keys.len()].to_string())
+                };
+                records.push(ConfirmedPerformance {
+                    id: format!("p-{week:03}-{slot}"),
+                    band_id: Some("band-1".into()),
+                    event_id: ev_id.clone(),
+                    event_name: format!("Culto #{week}"),
+                    event_kind: if week % 3 == 0 {
+                        EventKind::Service
+                    } else if week % 3 == 1 {
+                        EventKind::Rehearsal
+                    } else {
+                        EventKind::Meeting
+                    },
+                    timezone: "Europe/Madrid".into(),
+                    song_id: format!("song-{song_idx:02}"),
+                    revision: 1,
+                    song_title: format!("Himno Sintético {song_idx:02}"),
+                    setlist_id: None,
+                    setlist_revision: None,
+                    setlist_entry_id: None,
+                    improvised: slot == 4,
+                    planned_key: None,
+                    performed_key,
+                    key_changes: vec![],
+                    performed_at: ev_date.clone(),
+                    local_date: None,
+                    recorded_by: Some("user-1".into()),
+                    director: None,
+                    participants: vec![
+                        HistoricalParticipant {
+                            person_id: format!("m-{singer_idx}"),
+                            display_name: format!("Cantante {singer_idx}"),
+                            part: "Voz".into(),
+                        },
+                        HistoricalParticipant {
+                            person_id: format!("g-{}", slot % 4),
+                            display_name: format!("Músico {}", slot % 4),
+                            part: "Guitarra".into(),
+                        },
+                        HistoricalParticipant {
+                            person_id: "t-0".into(),
+                            display_name: "Pianista 0".into(),
+                            part: "Teclado".into(),
+                        },
+                    ],
+                    singers: vec![HistoricalPerson {
+                        person_id: format!("m-{singer_idx}"),
+                        display_name: format!("Cantante {singer_idx}"),
+                    }],
+                    voided: false,
+                    void_reason: None,
+                    voided_by: None,
+                    supersedes_performance_id: None,
+                    pending: false,
+                });
+            }
+        }
+        for v in 0..100usize {
+            records.push(ConfirmedPerformance {
+                id: format!("v-{v:03}"),
+                band_id: Some("band-1".into()),
+                event_id: "ev-void".into(),
+                event_name: "Culto anulado".into(),
+                event_kind: EventKind::Service,
+                timezone: "Europe/Madrid".into(),
+                song_id: "song-50".into(),
+                revision: 1,
+                song_title: "Himno Sintético 50".into(),
+                setlist_id: None,
+                setlist_revision: None,
+                setlist_entry_id: None,
+                improvised: true,
+                planned_key: None,
+                performed_key: Some("C".into()),
+                key_changes: vec![],
+                performed_at: "2025-12-01T10:00:00Z".into(),
+                local_date: None,
+                recorded_by: Some("user-1".into()),
+                director: None,
+                participants: vec![],
+                singers: vec![],
+                voided: true,
+                void_reason: Some("Anulada sintética".into()),
+                voided_by: Some("user-1".into()),
+                supersedes_performance_id: None,
+                pending: false,
+            });
+        }
+
+        let t0 = std::time::Instant::now();
+        let page = query_confirmed_history(
+            &records,
+            &HistoryFilter {
+                status: RecordStatusFilter::ActiveOnly,
+                limit: Some(50),
+                ..HistoryFilter::default()
+            },
+        );
+        let query_ms = t0.elapsed().as_millis();
+
+        let t1 = std::time::Instant::now();
+        let stats = compute_history_statistics(
+            &records,
+            &catalog,
+            &[],
+            &HistoryFilter::default(),
+            Some("2026-01-01"),
+        );
+        let stats_ms = t1.elapsed().as_millis();
+        eprintln!(
+            "S7.6-J synthetic 5y benchmark (1400 records): query_ms={query_ms}, stats_ms={stats_ms}"
+        );
+
+        assert_eq!(page.total_matched, 1300);
+        assert_eq!(page.items.len(), 50);
+        assert_eq!(stats.total_confirmed, 1300);
+        assert_eq!(stats.total_voided, 100);
+        assert_eq!(stats.distinct_songs_performed, 50);
+        assert_eq!(stats.never_performed.len(), 2);
+        // 3 instruments each participated in all 1300 active performances (not 3900).
+        assert!(stats
+            .instrument_participation
+            .iter()
+            .all(|i| i.performance_count == 1300));
     }
 }

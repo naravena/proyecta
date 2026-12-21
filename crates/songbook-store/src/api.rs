@@ -1078,7 +1078,9 @@ impl ApiSync {
                     store.acknowledge_api_results(&scope, &operations, results)?;
                 }
                 Err(ApiFailure::Conflict) => {
-                    if operations.len() == 1 && must_quarantine_rejected_write(&operations[0].action) {
+                    if operations.len() == 1
+                        && must_quarantine_rejected_write(&operations[0].action)
+                    {
                         store.block_api_operation(operations[0].id)?;
                     }
                     conflict = true;
@@ -1756,7 +1758,11 @@ mod product_batch_tests {
             .queue_api(&scope_a, &void_op, &serde_json::json!({"kind": "void"}))
             .unwrap();
         store
-            .queue_api(&scope_a, &confirm_op, &serde_json::json!({"kind": "confirm"}))
+            .queue_api(
+                &scope_a,
+                &confirm_op,
+                &serde_json::json!({"kind": "confirm"}),
+            )
             .unwrap();
 
         let first_batch = store.api_operations(&scope_a, false).unwrap();
@@ -1807,7 +1813,10 @@ mod product_batch_tests {
         assert!(store.api_operations(&scope_a, false).unwrap().is_empty());
         assert_eq!(store.api_pending(&scope_a).unwrap().len(), 1);
         assert_eq!(store.api_drafts(&scope_a, "").unwrap().len(), 2);
-        assert!(store.read_api_documents(&scope_a, "performance", "", 50).unwrap().is_empty());
+        assert!(store
+            .read_api_documents(&scope_a, "performance", "", 50)
+            .unwrap()
+            .is_empty());
 
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);

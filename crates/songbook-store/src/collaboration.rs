@@ -1492,12 +1492,10 @@ pub async fn dispatch(
                     state.signal(SyncSignal::Reconnect);
                     state.status()
                 }
-                Command::HistoryQuery { records, filter } => {
-                    serde_json::to_value(lumenstage_core::history::query_confirmed_history(
-                        &records, &filter,
-                    ))
-                    .map_err(|_| "No se pudo consultar el historial".into())
-                }
+                Command::HistoryQuery { records, filter } => serde_json::to_value(
+                    lumenstage_core::history::query_confirmed_history(&records, &filter),
+                )
+                .map_err(|_| "No se pudo consultar el historial".into()),
                 Command::HistoryStats {
                     records,
                     catalog,

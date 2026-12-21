@@ -313,7 +313,9 @@ pub fn history_stats(
         &catalog,
         &planned,
         &filter,
-        reference_local_date.as_deref().filter(|d| !d.trim().is_empty()),
+        reference_local_date
+            .as_deref()
+            .filter(|d| !d.trim().is_empty()),
     );
     serde_json::to_string(&stats).map_err(|e| JsError::new(&e.to_string()))
 }

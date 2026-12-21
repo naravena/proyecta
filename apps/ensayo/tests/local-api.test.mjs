@@ -23,15 +23,15 @@ async function withPwaApiHarness(prefix, run) {
     mf=new Miniflare(convertV4MiniflareOptions({modules:true,routes:['api.synthetic.test/*'],script:await readFile(join(scratch,'entry.js'),'utf8'),compatibilityDate:'2026-12-09',compatibilityFlags:['nodejs_compat'],bindings:{TURSO_DATABASE_URL:'https://synthetic.turso.io',TURSO_AUTH_TOKEN:secret(),BOOTSTRAP_TOKEN:bootstrap,RATE_LIMIT_KEY:secret(),ALLOWED_ORIGIN:'https://proyecta.test',RP_ID:'proyecta.test'},outboundService:req=>g.fetch(req)}));
     const worker=await mf.getWorker();let nextIp=1;
     async function api(path,method='GET',token,body){
-      const response=await worker.fetch('https://api.synthetic.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${nextIp++}`,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{}),...(path==='/members' && method==='POST'?{'Idempotency-Key':crypto.randomUUID()}:{})},body:body?JSON.stringify(body):undefined});
+      const response=await worker.fetch('https://api.synthetic.test/v1'+path,{method,headers:{'CF-Connecting-IP':`192.0.2.${nextIp++}`,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{}),...((path==='/members'||path==='/bands') && method==='POST'?{'Idempotency-Key':crypto.randomUUID()}:{})},body:body?JSON.stringify(body):undefined});
       return {status:response.status,body:await response.json()};
     }
     server=await startPwaServer(resolve('apps/ensayo/web'),()=>0);
-    async function legacyInvite(owner){
+    async function legacyInvite(owner,bandId=null){
       const token=secret();
       await g.db.execute({sql:"UPDATE workspaces SET identity_model='legacy' WHERE id=?",args:[owner.workspaceId]});
-      await g.db.execute({sql:'INSERT INTO invitations(token_hash,workspace_id,created_by,expires_at) VALUES (?,?,?,?)',
-        args:[createHash('sha256').update(token).digest('hex'),owner.workspaceId,owner.userId,Date.now()+86400000]});
+      await g.db.execute({sql:'INSERT INTO invitations(token_hash,workspace_id,band_id,created_by,expires_at) VALUES (?,?,?,?,?)',
+        args:[createHash('sha256').update(token).digest('hex'),owner.workspaceId,bandId,owner.userId,Date.now()+86400000]});
       return {token};
     }
     browser=await chromium.launch();
@@ -401,4 +401,86 @@ test('Móvil y API local: alta de dos usuarios, carga y cambio de perfil en móv
   await card.getByText('Lucas · Iglesia Móvil').waitFor();
   await context.close();
  });
+},120000);
+
+test('PWA y API local S7.6: confirmar offline sin proyectar, reconectar, filtrar dual y consultar /sync/history',async()=>{
+  await withPwaApiHarness('proyecta-hist-pwa-',async ({api,bootstrap,createContext,createAdapterPage,setOffline,legacyInvite})=>{
+    const password='contraseña administrativa sintética';
+    const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Admin Hist',workspaceName:'Iglesia Hist',password});
+    assert.equal(boot.status,200);
+    const owner=boot.body;
+    const bandRes=await api('/bands','POST',owner.session,{name:'Coro S76'});
+    assert.equal(bandRes.status,200);
+    const bandId=bandRes.body.bandId;
+    const songId=crypto.randomUUID(),eventId=crypto.randomUUID();
+    assert.equal((await api('/sync/operations','POST',owner.session,{operations:[{
+      id:crypto.randomUUID(),action:'song.sync',entityId:songId,baseVersion:0,
+      document:{baseRevision:null,song:{id:songId,title:'Alabanza Viva',author:'Autor',key:'G',slides:[{id:crypto.randomUUID(),body:'Verso'}],chords:''}},
+    },{
+      id:crypto.randomUUID(),action:'event.write',entityId:eventId,baseVersion:0,
+      document:{bandId,name:'Reunión Viernes',kind:'meeting',startsAt:'2026-09-18T19:00:00Z',timezone:'Europe/Madrid',participants:[{userId:owner.userId,part:'Voz'}]},
+    }]})).status,200);
+
+    const inv=await legacyInvite(owner,bandId);
+    const page=await createAdapterPage(await createContext());
+    const init=await page.evaluate(async ({token,bandId})=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      await dispatch({action:'openLocal'});
+      const linked=await dispatch({action:'link',base:'https://api.synthetic.test/v1',token,name:'Cantante PWA',label:'PWA Hist'});
+      await dispatch({action:'bands',id:linked.linkedProfileId});
+      await dispatch({action:'activate',id:linked.linkedProfileId,band:bandId});
+      return dispatch({action:'reconnect'});
+    },{token:inv.token,bandId});
+    const scope=init.active.scope;
+    const singerUserId=init.profiles[0].userId;
+
+    // Go offline, confirm performance without prior projection, check WASM stats marks it pending.
+    setOffline(true);
+    const perfId=crypto.randomUUID(),opId=crypto.randomUUID();
+    const offlineState=await page.evaluate(async ({scope,opId,perfId,bandId,eventId,songId,singerUserId})=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      await dispatch({
+        action:'queue',
+        scope,
+        operation:{
+          id:opId,action:'performance.confirm',entityId:perfId,baseVersion:0,
+          document:{bandId,eventId,songId,revision:1,performedKey:null,keyChanges:['A'],performedAt:'2026-09-18T19:30:00Z',participants:[{userId:singerUserId,part:'Voz'}],singerIds:[singerUserId],improvised:true},
+        },
+        draft:{name:'Alabanza Viva',queuedOperation:{id:opId,action:'performance.confirm'}},
+      });
+      const stats=await dispatch({
+        action:'historyStats',
+        records:[{id:perfId,eventId,eventName:'Reunión Viernes',eventKind:'meeting',timezone:'Europe/Madrid',songId,revision:1,songTitle:'Alabanza Viva',improvised:true,performedKey:null,keyChanges:['A'],performedAt:'2026-09-18T19:30:00Z',participants:[],singers:[],voided:false,pending:true}],
+        catalog:[{id:songId,title:'Alabanza Viva',deleted:false}],
+        planned:[],
+        filter:{},
+      });
+      return {status:await dispatch({action:'status'}),stats};
+    },{scope,opId,perfId,bandId,eventId,songId,singerUserId});
+    assert.equal(offlineState.status.active.pending.length,1);
+    assert.equal(offlineState.stats.totalPending,1);
+    assert.equal(offlineState.stats.totalConfirmed,0);
+
+    // Reconnect and verify sealed confirmation via /sync/history + WASM stats.
+    setOffline(false);
+    const onlineResult=await page.evaluate(async ({bandId,songId})=>{
+      const {dispatch}=await import('/adapters/collaboration.js');
+      const status=await dispatch({action:'reconnect'});
+      const remote=await dispatch({action:'historyRemote',query:{bandId,songId,eventKind:'meeting',key:'A'}});
+      const stats=await dispatch({
+        action:'historyStats',
+        records:remote.items.map(i=>({...i,pending:false,voided:Boolean(i.voided)})),
+        catalog:[{id:songId,title:'Alabanza Viva',deleted:false}],
+        planned:[],
+        filter:{},
+      });
+      return {pending:status.active.pending.length,remote,stats};
+    },{bandId,songId});
+    assert.equal(onlineResult.pending,0);
+    assert.equal(onlineResult.remote.items.length,1);
+    assert.equal(onlineResult.remote.items[0].id,perfId);
+    assert.equal(onlineResult.remote.items[0].performedKey,null);
+    assert.deepEqual(onlineResult.remote.items[0].keyChanges,['A']);
+    assert.equal(onlineResult.stats.totalConfirmed,1);
+  });
 },120000);

@@ -49,3 +49,36 @@ Característica: Historial musical compartido, interpretaciones reales y estadí
     Dadas interpretaciones y anulaciones encoladas sin conexión, múltiples bandas e iglesias y una copia de seguridad local S7.5
     Cuando se bloquea una operación rechazada, se revoca el acceso o se genera un respaldo local
     Entonces la cola visible conserva las operaciones pendientes sin enviar tras revocación, aísla cada banda/iglesia y excluye el historial compartido del respaldo local
+
+  @QA-HIST-007 @P1 @componente @automatizada
+  Escenario: Escalado determinista sobre volumen sintético multianual (5 años, 1400 registros)
+    # Entorno: Rust puro (lumenstage-core::history)
+    # Prueba: crates/core-engine/src/history.rs :: multi_year_synthetic_history_volume_scales_deterministically
+    Dadas 1300 interpretaciones vigentes y 100 anuladas repartidas a lo largo de 5 años sintéticos con 52 canciones y 3 instrumentos
+    Cuando se ejecutan consulta paginada y estadísticas históricas completas
+    Entonces devuelve totales exactos y tiempos medidos reproducibles sin duplicar conteos ni omitir paginación
+
+  @QA-HIST-008 @P0 @integración_de_sistemas @automatizada
+  Escenario: Confirmaciones simultáneas desde dos dispositivos del mismo usuario y consulta paginada de volumen
+    # Entorno: Miniflare Workerd + SQLite migrado 0001..0017
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd history S7.6: multi-device same-user confirmations and multi-page query scale
+    Dadas dos sesiones activas de dispositivos distintos vinculados al mismo miembro
+    Cuando ambos confirman actuaciones en paralelo, reintentan una operación entre dispositivos y consultan 62 registros paginados
+    Entonces ambas confirmaciones sellan sin colisión, el reintento es idempotente y la paginación por cursor recorre exactamente 62 registros únicos
+
+  @QA-HIST-009 @P0 @sistema @automatizada
+  Escenario: Interfaz Fluent 2 Desktop de historial confirmado, confirmación guiada/improvisada y estadísticas separadas de Informes
+    # Entorno: Playwright Chromium + bridge Rust real (collaboration_bridge) y WebView2 Desktop Windows 11
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop Fluent 2 S7.6: historial musical confirmado, confirmación guiada/improvisada, filtros y estadísticas
+    # Prueba: apps/desktop/tests/e2e.mjs :: WebView2 S7.6: proyectar en directo no genera interpretaciones y Historial musical respeta separación local/compartida
+    Dado un usuario autenticado con banda y canción oficial en Desktop Fluent 2
+    Cuando confirma una canción improvisada con tono desconocido y modulaciones, crea un evento de tipo reunión y abre Estadísticas
+    Entonces distingue explícitamente pendientes de servidor frente a confirmadas y mantiene el historial musical separado de la proyección local
+
+  @QA-HIST-010 @P0 @integración_de_sistemas @automatizada
+  Escenario: Flujo PWA IndexedDB + API local offline a reconexión y consulta remota /sync/history
+    # Entorno: Playwright Chromium + Service Worker PWA + Miniflare API
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: PWA y API local S7.6: confirmar offline sin proyectar, reconectar, filtrar dual y consultar /sync/history
+    Dado un integrante conectado en Ensayo PWA que pasa a modo sin conexión y confirma una interpretación no proyectada
+    Cuando reconecta al recuperar red y consulta /sync/history y estadísticas WASM
+    Entonces la confirmación pendiente pasa a sellada en el servidor conservando modulaciones, tono desconocido y estado sincronizado

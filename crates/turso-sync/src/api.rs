@@ -676,7 +676,10 @@ mod tests {
             ("scope", "band"),
             ("bandId", "11111111-1111-4111-8111-111111111111"),
             ("instrument", "Voz soprano"),
-            ("after", "2026-12-20T10:00:00Z|22222222-2222-4222-8222-222222222222"),
+            (
+                "after",
+                "2026-12-20T10:00:00Z|22222222-2222-4222-8222-222222222222",
+            ),
         ])
         .unwrap();
         assert!(built.starts_with("/sync/history?scope=band&bandId="));

@@ -1491,3 +1491,53 @@ test('workerd history S7.6: paginated /sync/history filters, key matching, churc
     assert.deepEqual((await s.request('/sync/history?scope=church','GET',foreign.body.session)).body.items,[]);
   }finally{await s.close();}
 });
+
+test('workerd history S7.6: multi-device same-user confirmations and multi-page query scale',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),bandId=await band(s,owner),songId=await official(s,owner);
+    const uA=await createMember(s,owner);
+    assert.equal((await s.request('/bands/'+bandId+'/members','POST',owner.session,{userId:uA})).status,200);
+    const dev1=(await accept(s,await inviteMember(s,owner,uA))).body;
+    const link=await s.request('/devices/link','POST',dev1.session);assert.equal(link.status,200);
+    const dev2=(await accept(s,link.body)).body;
+
+    const eventId=crypto.randomUUID();
+    const participants=[{userId:uA,part:'Voz'}];
+    assert.equal((await operations(s,dev1,[action('event.write',eventId,0,{
+      bandId,name:'Campaña multi-dispositivo',kind:'service',startsAt:'2026-08-01T10:00:00Z',timezone:'Europe/Madrid',participants,
+    })])).status,200);
+
+    // Concurrent confirmations from two devices + lost-ACK replay across devices.
+    const opA=action('performance.confirm',crypto.randomUUID(),0,{
+      bandId,eventId,songId,revision:1,performedKey:'C',performedAt:'2026-08-01T10:05:00Z',participants,singerIds:[uA],
+    });
+    const opB=action('performance.confirm',crypto.randomUUID(),0,{
+      bandId,eventId,songId,revision:1,performedKey:'D',performedAt:'2026-08-01T10:15:00Z',participants,singerIds:[uA],
+    });
+    const [r1,r2]=await Promise.all([operations(s,dev1,[opA]),operations(s,dev2,[opB])]);
+    assert.equal(r1.status,200);assert.equal(r2.status,200);
+    assert.equal((await operations(s,dev2,[opA])).status,200);
+
+    // Add 60 synthetic performances across batches of 1 (server batch rule for confirm) or batch 20 events -> measure /sync/history pagination.
+    for(let i=0;i<60;i++){
+      const sec=String(i).padStart(2,'0');
+      const res=await operations(s,owner,[action('performance.confirm',crypto.randomUUID(),0,{
+        bandId,eventId,songId,revision:1,performedKey:i%2===0?'E':null,performedAt:`2026-08-02T10:00:${sec}Z`,participants,singerIds:[uA],
+      })]);
+      assert.equal(res.status,200);
+    }
+    const collected=[];let after=null;const tStart=performance.now();
+    for(let pages=0;pages<10;pages++){
+      const res=await s.request(`/sync/history?bandId=${bandId}&limit=25${after?'&after='+encodeURIComponent(after):''}`,'GET',dev2.session);
+      assert.equal(res.status,200);
+      collected.push(...res.body.items);
+      after=res.body.nextCursor;
+      if(!after)break;
+    }
+    const queryMs=Math.round(performance.now()-tStart);
+    console.log(`workerd /sync/history 62-row 3-page read ms: ${queryMs}`);
+    assert.equal(collected.length,62);
+    assert.equal(new Set(collected.map(i=>i.id)).size,62);
+  }finally{await s.close();}
+});
