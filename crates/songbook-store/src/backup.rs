@@ -2779,11 +2779,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rep_outcome.outcome.songs_added, 2);
-        let rep_loaded = SongbookStore::open(&rep_restore_db).unwrap().load().unwrap();
+        let rep_loaded = SongbookStore::open(&rep_restore_db)
+            .unwrap()
+            .load()
+            .unwrap();
         assert_eq!(rep_loaded.songs.len(), 2);
 
         // 2. Simulated NoSpace (StorageFull / SQLite ENOSPC) classification.
-        let io_full = std::io::Error::new(std::io::ErrorKind::StorageFull, "No space left on device");
+        let io_full =
+            std::io::Error::new(std::io::ErrorKind::StorageFull, "No space left on device");
         assert_eq!(
             classify_storage_failure(&io_full.to_string(), Some(io_full.kind())),
             StorageFailureKind::NoSpace
@@ -2966,6 +2970,264 @@ mod tests {
         .is_err());
 
         for dir in [empty_dir, rep_dir, rep_restore_dir, recon_dir] {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn semantic_roundtrip_equivalence_preserves_full_library_relations_variants_service_and_prefs()
+    {
+        let src_dir = std::env::temp_dir().join(format!("proyecta-s75j-src-{}", Uuid::new_v4()));
+        fs::create_dir_all(&src_dir).unwrap();
+        let (db_src, local_song_id, remote_song_id) = seed_test_workspace(&src_dir);
+
+        // Add second song + multi-occurrence setlist in source store.
+        let song_two_id = Uuid::new_v4();
+        let setlist_id = Uuid::new_v4();
+        let occ1 = Uuid::new_v4();
+        let occ2 = Uuid::new_v4();
+        {
+            let mut store = SongbookStore::open(&db_src).unwrap();
+            store
+                .update(|lib| {
+                    lib.songs.push(Song {
+                        id: song_two_id,
+                        title: "Segunda Canción".into(),
+                        author: "Autora".into(),
+                        artist: "Grupo".into(),
+                        key: "D".into(),
+                        bpm: Some(92.5),
+                        time_signature: "6/8".into(),
+                        notes: "Nota de ensayo".into(),
+                        slides: vec![Slide {
+                            id: Uuid::new_v4(),
+                            label: "Coro".into(),
+                            body: "Canto nuevo".into(),
+                            chords_body: "[D]Canto [G]nuevo".into(),
+                            image_path: None,
+                        }],
+                        chords: "[D] [G] [A]".into(),
+                        source_id: None,
+                        source_format: None,
+                        source_metadata: None,
+                    });
+                    lib.setlists.push(lumenstage_core::rehearsal::Setlist {
+                        id: setlist_id,
+                        name: "Culto Domingo".into(),
+                        date: "2026-12-21".into(),
+                        entries: vec![
+                            lumenstage_core::rehearsal::SetlistEntry {
+                                id: occ1,
+                                song_id: local_song_id,
+                                semitones: 0,
+                            },
+                            lumenstage_core::rehearsal::SetlistEntry {
+                                id: occ2,
+                                song_id: local_song_id,
+                                semitones: 3,
+                            },
+                        ],
+                    });
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        let small_img = src_dir.join("bg.png");
+        let large_vid = src_dir.join("video.mp4");
+        fs::write(&small_img, b"ROUNDTRIP-PNG-BYTES").unwrap();
+        fs::write(&large_vid, vec![0x5Au8; 512]).unwrap();
+        let service = BackupService {
+            service_name: "Servicio Completo".into(),
+            service_date: "2026-12-21".into(),
+            entries: vec![ServiceEntry {
+                id: Uuid::new_v4(),
+                source_id: Some(local_song_id),
+                kind: lumenstage_core::ItemKind::Image,
+                title: "Fondo Principal".into(),
+                slides: vec![Slide::text("")],
+                chords: String::new(),
+                notes: "Privado operador".into(),
+                background_image: Some(small_img.to_string_lossy().into_owned()),
+                media_path: Some(large_vid.to_string_lossy().into_owned()),
+                media_missing: false,
+                artist: String::new(),
+                key: String::new(),
+                bpm: None,
+                time_signature: String::new(),
+            }],
+            theme: PresentationTheme::default(),
+        };
+        let mut display_profiles = BTreeMap::new();
+        display_profiles.insert("public".into(), json!({ "background": "#101010" }));
+        let extras = BackupExtraInputs {
+            service: Some(service.clone()),
+            media_sources: vec![
+                BackupMediaSource {
+                    id: Uuid::new_v4(),
+                    disk_path: small_img.clone(),
+                    relative_path: "bg.png".into(),
+                    name: "bg.png".into(),
+                    mime: "image/png".into(),
+                },
+                BackupMediaSource {
+                    id: Uuid::new_v4(),
+                    disk_path: large_vid.clone(),
+                    relative_path: "video.mp4".into(),
+                    name: "video.mp4".into(),
+                    mime: "video/mp4".into(),
+                },
+            ],
+            preferences: Some(BackupPreferences {
+                desktop_ui: Some(json!({ "compactLibrary": true })),
+                ensayo_ui: Some(json!({ "dark": true, "font": 24 })),
+                display_profiles: display_profiles.clone(),
+            }),
+        };
+
+        let archive_path = src_dir.join("roundtrip.proyectabackup");
+        let cancel = AtomicBool::new(false);
+        let created = create_backup_to_file(
+            &src_dir,
+            &db_src,
+            &archive_path,
+            &BackupCreateOptions {
+                platform: BackupPlatform::DesktopWindows,
+                app_version: "0.2.0".into(),
+                kind: BackupKind::Manual,
+                include_service: true,
+                include_media: true,
+                media_max_bytes: 200,
+                include_preferences: true,
+                password: Some("IdaYVuelta75!".into()),
+            },
+            &extras,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let bytes = fs::read(&archive_path).unwrap();
+        let missing_vid = created
+            .manifest
+            .media
+            .iter()
+            .find(|m| !m.embedded)
+            .expect("large video kept by reference");
+
+        // Destination 1: Clean Desktop workspace -> full semantic restore + relocated video.
+        let dst_desk = std::env::temp_dir().join(format!("proyecta-s75j-desk-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dst_desk).unwrap();
+        let db_desk = dst_desk.join("songbook.sqlite3");
+        {
+            let _ = SongbookStore::open(&db_desk).unwrap();
+        }
+        let desk_paths = NativeRestorePaths {
+            data_dir: &dst_desk,
+            db_path: &db_desk,
+            assets_dir: &dst_desk.join("media"),
+        };
+        let relocated = BTreeMap::from([(missing_vid.id, large_vid.clone())]);
+        let outcome = apply_backup_archive_to_store(
+            desk_paths.clone(),
+            &bytes,
+            Some("IdaYVuelta75!"),
+            BackupPlatform::DesktopWindows,
+            &RestoreApplyRequest::default(),
+            &relocated,
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+
+        let src_lib = SongbookStore::open(&db_src).unwrap().load().unwrap();
+        let dst_lib = SongbookStore::open(&db_desk).unwrap().load().unwrap();
+        assert_eq!(dst_lib.songs, src_lib.songs);
+        assert_eq!(dst_lib.setlists, src_lib.setlists);
+        let restored_svc = outcome
+            .restored_service
+            .as_ref()
+            .expect("restored desktop service");
+        assert_eq!(restored_svc.service_name, service.service_name);
+        assert_eq!(restored_svc.service_date, service.service_date);
+        assert_eq!(restored_svc.theme, service.theme);
+        assert_eq!(restored_svc.entries.len(), 1);
+        assert_eq!(restored_svc.entries[0].id, service.entries[0].id);
+        assert_eq!(
+            restored_svc.entries[0].source_id,
+            service.entries[0].source_id
+        );
+        assert_eq!(restored_svc.entries[0].notes, service.entries[0].notes);
+        assert_eq!(
+            fs::read(restored_svc.entries[0].background_image.as_deref().unwrap()).unwrap(),
+            b"ROUNDTRIP-PNG-BYTES"
+        );
+        assert_eq!(
+            fs::read(restored_svc.entries[0].media_path.as_deref().unwrap()).unwrap(),
+            vec![0x5Au8; 512]
+        );
+        let restored_prefs = outcome
+            .restored_preferences
+            .as_ref()
+            .expect("restored desktop prefs");
+        assert_eq!(
+            restored_prefs.desktop_ui,
+            extras.preferences.as_ref().unwrap().desktop_ui
+        );
+        assert_eq!(
+            restored_prefs.display_profiles,
+            extras.preferences.as_ref().unwrap().display_profiles
+        );
+        assert!(outcome.missing_media_ids.is_empty());
+        assert_eq!(outcome.written_media_paths.len(), 2);
+        // Re-restoring identically produces zero duplicates.
+        let idempotent = apply_backup_archive_to_store(
+            desk_paths,
+            &bytes,
+            Some("IdaYVuelta75!"),
+            BackupPlatform::DesktopWindows,
+            &RestoreApplyRequest::default(),
+            &relocated,
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        assert_eq!(idempotent.outcome.songs_added, 0);
+        assert_eq!(idempotent.outcome.setlists_added, 0);
+
+        // Destination 2: Clean Ensayo Android workspace -> songs/setlists/detached variants transfer cleanly with platform warnings.
+        let dst_mob = std::env::temp_dir().join(format!("proyecta-s75j-mob-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dst_mob).unwrap();
+        let db_mob = dst_mob.join("songbook.sqlite3");
+        {
+            let _ = SongbookStore::open(&db_mob).unwrap();
+        }
+        let mob_outcome = apply_backup_archive_to_store(
+            NativeRestorePaths {
+                data_dir: &dst_mob,
+                db_path: &db_mob,
+                assets_dir: &dst_mob.join("media"),
+            },
+            &bytes,
+            Some("IdaYVuelta75!"),
+            BackupPlatform::EnsayoAndroid,
+            &RestoreApplyRequest::default(),
+            &BTreeMap::new(),
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        let mob_store = SongbookStore::open(&db_mob).unwrap();
+        assert_eq!(mob_store.load().unwrap().songs, src_lib.songs);
+        assert_eq!(mob_store.load().unwrap().setlists, src_lib.setlists);
+        assert_eq!(
+            load_detached_variants(&mob_store).unwrap()[0].song_id,
+            remote_song_id
+        );
+        assert!(mob_outcome.restored_service.is_none());
+        assert_eq!(
+            mob_outcome.restored_preferences.as_ref().unwrap().ensayo_ui,
+            extras.preferences.as_ref().unwrap().ensayo_ui
+        );
+        assert!(!mob_outcome.outcome.warnings.is_empty());
+
+        for dir in [src_dir, dst_desk, dst_mob] {
             let _ = fs::remove_dir_all(dir);
         }
     }

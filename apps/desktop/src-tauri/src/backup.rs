@@ -408,7 +408,13 @@ pub fn backup_pick_open_path() -> Option<String> {
 #[tauri::command]
 pub fn backup_pick_media_path() -> Option<String> {
     rfd::FileDialog::new()
-        .add_filter("Multimedia", &["png", "jpg", "jpeg", "webp", "gif", "mp3", "wav", "ogg", "m4a", "flac", "mp4", "webm"])
+        .add_filter(
+            "Multimedia",
+            &[
+                "png", "jpg", "jpeg", "webp", "gif", "mp3", "wav", "ogg", "m4a", "flac", "mp4",
+                "webm",
+            ],
+        )
         .pick_file()
         .map(|p| p.to_string_lossy().into_owned())
 }

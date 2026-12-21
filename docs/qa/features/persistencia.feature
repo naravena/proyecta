@@ -306,6 +306,14 @@ Característica: Persistencia
     Cuando se crean o restauran copias bajo cada fallo sintético determinista
     Entonces rechaza entradas inválidas o duplicadas, revierte cambios fallidos sin pérdida ni corrupción y mantiene compatibilidad hacia atrás
 
+  @QA-PST-038 @P0 @integración @automatizada
+  Escenario: Ida y vuelta semántica completa conserva biblioteca, relaciones, apariciones, variantes, servicio y preferencias entre plataformas
+    # Entorno: Rust/SQLite local multiplataforma Desktop ↔ Ensayo Android
+    # Prueba: crates/songbook-store/src/backup.rs :: semantic_roundtrip_equivalence_preserves_full_library_relations_variants_service_and_prefs
+    Dada una biblioteca completa con canciones, repertorios repetidos por tono, variantes personales, servicio con medios y preferencias visuales
+    Cuando se respalda con contraseña y se restaura en Windows Desktop y en Ensayo Android
+    Entonces conserva equivalencia semántica y relaciones intactas sin duplicados al repetir, informando los elementos omitidos por plataforma
+
 
 
 

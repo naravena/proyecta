@@ -1440,7 +1440,9 @@ mod archive_impl {
         let mut setlist_ids = BTreeSet::new();
         for setlist in &payload.setlists {
             if !setlist_ids.insert(setlist.id) {
-                return Err("La copia contiene repertorios con identificador UUID duplicado".into());
+                return Err(
+                    "La copia contiene repertorios con identificador UUID duplicado".into(),
+                );
             }
             let mut entry_ids = BTreeSet::new();
             for entry in &setlist.entries {
@@ -2300,7 +2302,8 @@ mod tests {
             songs: vec![sample_payload().songs[0].clone()],
             ..BackupPayload::default()
         };
-        let legacy_bytes = pack_backup_archive(legacy_meta, &compat_payload, &[], None, None).unwrap();
+        let legacy_bytes =
+            pack_backup_archive(legacy_meta, &compat_payload, &[], None, None).unwrap();
         let loaded = unpack_backup_archive(&legacy_bytes, None).unwrap();
         assert_eq!(loaded.manifest.app_version, "0.1.0");
         assert_eq!(loaded.payload.songs.len(), 1);
