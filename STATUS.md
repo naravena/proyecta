@@ -1,5 +1,22 @@
 # Estado
 
+## Checklist S7.6 · Historial musical, interpretaciones y estadísticas
+
+Estados: **pendiente**, **en curso**, **bloqueado**, **implementado**, **verificado**.
+
+| Bloque | Estado | Evidencia por entorno y siguiente acción |
+| --- | --- | --- |
+| S7.6-A · Modelo de dominio y contratos | implementado | Migración aditiva [`0017_history_interpretations.sql`](database/migrations/0017_history_interpretations.sql) (`event_details`, `performance_details` inmutable con triggers), especificación [`hist.md`](docs/specs/hist.md), contrato generado [`sync-operation-v1.json`](contracts/schemas/sync-operation-v1.json) / [`openapi.yaml`](contracts/openapi.yaml) y dominio [`core-engine/src/history.rs`](crates/core-engine/src/history.rs) (`QA-HIST-001`; `lumenstage-core` 30/30, `test:tools` 23/23, `check-qa` 199). |
+| S7.6-B · Confirmación de interpretaciones | pendiente | — |
+| S7.6-C · Cantantes, instrumentos y tonalidades | pendiente | — |
+| S7.6-D · Correcciones, anulaciones y auditoría | pendiente | — |
+| S7.6-E · Consulta del historial | pendiente | — |
+| S7.6-F · Estadísticas musicales | pendiente | — |
+| S7.6-G · Sincronización multidispositivo | pendiente | — |
+| S7.6-H · Interfaz de usuario | pendiente | — |
+| S7.6-I · Cobertura y pruebas funcionales | pendiente | — |
+| S7.6-J · Regresión y aceptación | pendiente | — |
+
 ## Checklist S7.5 · Persistencia, copias de seguridad y recuperación
 
 Estados: **pendiente**, **en curso**, **bloqueado**, **implementado**, **verificado**.

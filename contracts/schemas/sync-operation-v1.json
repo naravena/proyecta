@@ -404,6 +404,7 @@
                   "enum": [
                     "rehearsal",
                     "service",
+                    "meeting",
                     "other"
                   ]
                 },
@@ -413,6 +414,20 @@
                 },
                 "timezone": {
                   "type": "string"
+                },
+                "directorUserId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "setlistId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
                 },
                 "participants": {
                   "type": "array",
@@ -524,6 +539,61 @@
                     "type": "string",
                     "format": "uuid"
                   }
+                },
+                "setlistId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "setlistRevision": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "setlistEntryId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "improvised": {
+                  "type": "boolean"
+                },
+                "plannedKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "keyChanges": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24
+                  }
+                },
+                "directorUserId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "supersedesPerformanceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
                 }
               }
             }

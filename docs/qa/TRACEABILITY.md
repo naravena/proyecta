@@ -5,9 +5,9 @@ La cobertura declarada no constituye un resultado de ejecución.
 Se cuenta una vez cada escenario esquemático, no cada fila de ejemplos.
 Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 
-**Escenarios funcionales (227):** automatizada: 198, parcial: 21, manual: 5, pendiente: 2, bloqueada: 1.
+**Escenarios funcionales (228):** automatizada: 199, parcial: 21, manual: 5, pendiente: 2, bloqueada: 1.
 
-**SDD:** 12 especificaciones, 83 requisitos, 225 escenarios vinculados, 2 sin requisito y 9 requisitos sin escenario.
+**SDD:** 12 especificaciones, 83 requisitos, 226 escenarios vinculados, 2 sin requisito y 6 requisitos sin escenario.
 
 ## Escenarios → requisitos
 
@@ -82,6 +82,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | QA-GRU-003 | [El administrador dirige todos los grupos de su iglesia](features/grupos.feature) | P0 | integración de sistemas | [`workerd: church administrator directs groups without a band membership`](../../apps/api/tests/runtime.test.mjs)<br>[`workerd: appointed directors gain and lose authority across linked devices`](../../apps/api/tests/runtime.test.mjs) | parcial | workerd/libSQL locales; verifica autorización ya existente, no el nuevo modelo ni el relevo | [REQ-ID-008](../specs/id.md) |
 | QA-GRU-001 | [No referenciar canciones, eventos o personas de otro grupo](features/grupos.feature) | P0 | integración | [`cross-group songs, events, people and revisions cannot be linked`](../../tools/turso/test/schema.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-ID-001](../specs/id.md), [REQ-REP-003](../specs/rep.md) |
 | QA-GRU-002 | [Separar grupos, dispositivos y revisiones fijadas](features/grupos.feature) | P0 | integración | [`band isolation, device ownership and published pinned revisions are enforced`](../../tools/turso/test/ecosystem.test.mjs) | automatizada | Herramientas de datos y API; libSQL local o adaptador simulado, no Turso remoto | [REQ-ID-001](../specs/id.md), [REQ-REP-003](../specs/rep.md) |
+| QA-HIST-001 | [Agregación determinista de interpretaciones reales, zonas horarias DST, tono desconocido y múltiples participantes](features/historial.feature) | P0 | componente | [`domain_statistics_preserve_snapshots_dst_dates_unknown_keys_and_participant_dedup`](../../crates/core-engine/src/history.rs) | automatizada | Rust puro; dominio compartido Desktop, Android y WASM | [REQ-HIST-002](../specs/hist.md), [REQ-HIST-003](../specs/hist.md), [REQ-HIST-004](../specs/hist.md), [REQ-HIST-005](../specs/hist.md), [REQ-HIST-007](../specs/hist.md) |
 | QA-IGL-001 | [Cambiar de perfil aísla borradores y rechaza guardados obsoletos](features/iglesias.feature) | P0 | integración | [`switching_profiles_rejects_stale_saves_and_preserves_isolated_pending_drafts_after_restart`](../../crates/songbook-store/src/collaboration.rs) | automatizada | Windows y Android; Rust/SQLite local, sin servicios externos | [REQ-ID-001](../specs/id.md) |
 | QA-IGL-002 | [Primer arranque y lectura de una invitación en UI compartida](features/iglesias.feature) | P0 | integración | [`Primer arranque sin iglesias y parseo de código de invitación`](../../apps/desktop/tests/collaboration.mjs) | automatizada | UI compartida Windows/Android en Chromium; solo IPC simulado | [REQ-ID-002](../specs/id.md) |
 | QA-IGL-003 | [Una escritura en otra iglesia no cambia la propia](features/iglesias.feature) | P0 | integración de sistemas | [`workerd multi-tenant: authorized additional churches, multi-church user with independent roles, and strict cross-tenant isolation`](../../apps/api/tests/runtime.test.mjs) | automatizada | API para Desktop, Android y PWA; workerd y libSQL locales, Hrana simulado | [REQ-ID-001](../specs/id.md) |
@@ -261,12 +262,12 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-DISPLAY-003](../specs/display.md) | [QA-PRO-008](features/proyeccion.feature), [QA-PRO-010](features/proyeccion.feature), [QA-PRO-012](features/proyeccion.feature), [QA-PRO-014](features/proyeccion.feature) |
 | [REQ-DISPLAY-004](../specs/display.md) | [QA-MON-002](features/monitorizacion.feature), [QA-MON-003](features/monitorizacion.feature), [QA-MON-004](features/monitorizacion.feature) |
 | [REQ-HIST-001](../specs/hist.md) | [QA-REP-001](features/repertorios.feature), [QA-REP-007](features/repertorios.feature) |
-| [REQ-HIST-002](../specs/hist.md) | Sin escenario |
-| [REQ-HIST-003](../specs/hist.md) | [QA-REP-010](features/repertorios.feature) |
-| [REQ-HIST-004](../specs/hist.md) | Sin escenario |
-| [REQ-HIST-005](../specs/hist.md) | [QA-CAN-017](features/cancionero.feature) |
+| [REQ-HIST-002](../specs/hist.md) | [QA-HIST-001](features/historial.feature) |
+| [REQ-HIST-003](../specs/hist.md) | [QA-REP-010](features/repertorios.feature), [QA-HIST-001](features/historial.feature) |
+| [REQ-HIST-004](../specs/hist.md) | [QA-HIST-001](features/historial.feature) |
+| [REQ-HIST-005](../specs/hist.md) | [QA-CAN-017](features/cancionero.feature), [QA-HIST-001](features/historial.feature) |
 | [REQ-HIST-006](../specs/hist.md) | [QA-REP-010](features/repertorios.feature) |
-| [REQ-HIST-007](../specs/hist.md) | Sin escenario |
+| [REQ-HIST-007](../specs/hist.md) | [QA-HIST-001](features/historial.feature) |
 | [REQ-ID-001](../specs/id.md) | [QA-IGL-001](features/iglesias.feature), [QA-IGL-003](features/iglesias.feature), [QA-IGL-004](features/iglesias.feature), [QA-GRU-001](features/grupos.feature), [QA-GRU-002](features/grupos.feature), [QA-PER-002](features/permisos.feature), [QA-PER-006](features/permisos.feature), [QA-AUT-023](features/autenticacion.feature) |
 | [REQ-ID-002](../specs/id.md) | [QA-INT-001](features/integrantes.feature), [QA-INT-002](features/integrantes.feature), [QA-AUT-024](features/autenticacion.feature), [QA-AUT-025](features/autenticacion.feature), [QA-AUT-026](features/autenticacion.feature), [QA-AUT-028](features/autenticacion.feature), [QA-AUT-029](features/autenticacion.feature), [QA-IGL-002](features/iglesias.feature) |
 | [REQ-ID-003](../specs/id.md) | [QA-AUT-002](features/autenticacion.feature), [QA-AUT-003](features/autenticacion.feature), [QA-AUT-004](features/autenticacion.feature), [QA-AUT-005](features/autenticacion.feature), [QA-AUT-006](features/autenticacion.feature), [QA-AUT-007](features/autenticacion.feature), [QA-AUT-010](features/autenticacion.feature), [QA-AUT-011](features/autenticacion.feature), [QA-AUT-012](features/autenticacion.feature), [QA-AUT-013](features/autenticacion.feature), [QA-AUT-014](features/autenticacion.feature) |
@@ -329,7 +330,7 @@ Las pruebas de soporte están en el [inventario técnico](TECHNICAL.md).
 | [REQ-UI-002](../specs/ui.md) | [QA-IGL-005](features/iglesias.feature) |
 | [REQ-UI-003](../specs/ui.md) | Sin escenario |
 
-**Sin escenario:** REQ-HIST-002, REQ-HIST-004, REQ-HIST-007, REQ-ID-009, REQ-LIVE-004, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
+**Sin escenario:** REQ-ID-009, REQ-LIVE-004, REQ-REP-005, REQ-REP-006, REQ-SYNC-009, REQ-UI-003.
 
 ### Escenarios sin requisito y motivo
 

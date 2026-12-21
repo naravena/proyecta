@@ -2,6 +2,7 @@ pub mod backup;
 pub mod bible;
 pub mod catalog;
 pub mod direction;
+pub mod history;
 pub mod publication;
 pub mod rehearsal;
 
