@@ -1004,7 +1004,7 @@ const desktopCases = smokeOnly ? [{
     fn: (caseName) =>
       withDesktopCase(caseName, async ({ startApp }) => {
         const firstRun = await startApp();
-        let {operator} = firstRun;
+        const {operator, browser, describeFailure} = firstRun;
         const longLyrics = ['Línea 1 completa', 'Línea 2 completa', 'Línea 3 completa', 'Línea 4 completa', 'Línea 5 visible', 'Línea 6 final'].join('\n');
         await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
         await operator.locator('[data-action="new-song"]').click();
@@ -1031,16 +1031,26 @@ const desktopCases = smokeOnly ? [{
         await operator.locator('[data-action="slide-view-mode"][data-mode="grid"]').click();
         await operator.locator('.slide-strip.is-mode-grid').waitFor();
 
+        await desktopInvoke(operator, 'toggle_projector');
+        const projector = await waitForView(browser, 'projector', describeFailure);
+        await operator.locator('.preview-card [data-action="go-live"]').click();
+        await projector.locator('.projector-content', { hasText: 'Línea 6 final' }).waitFor();
+
         await operator.locator('[data-action="edit-slide"]').first().click();
         await operator.locator('#quick-slide-body').fill('Corrección solo en este servicio');
         await operator.locator('input[name="quick-slide-scope"][value="service"]').check();
         await operator.locator('#save-quick-slide').click();
+        await operator.locator('#save-quick-slide').waitFor({ state: 'hidden' });
         const afterLocalEdit = await desktopInvoke(operator, 'get_snapshot');
         assert.equal(afterLocalEdit.service[0].slides[0].body, 'Corrección solo en este servicio');
+        const stillOnAir = await desktopInvoke(projector, 'get_snapshot');
+        assert.equal(stillOnAir.service[0].slides[0].body, longLyrics);
         /** @type {{ title: string; slides: { body: string }[] }[]} */
         const songsList = afterLocalEdit.songs || [];
         const librarySong = songsList.find((s) => s.title === 'Canto Largo');
         assert(librarySong && !librarySong.slides[0].body.includes('Corrección solo en este servicio'));
+        await operator.locator('.preview-card [data-action="go-live"]').click();
+        await projector.locator('.projector-content', { hasText: 'Corrección solo en este servicio' }).waitFor();
 
         await operator.locator('.stage-aspect-box .stage-virtual-frame').first().waitFor();
         const previewSelect = operator.locator('.preview-card [data-action="select-preview-target"]');

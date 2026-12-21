@@ -120,6 +120,20 @@ await runSuite('Paridad musical WASM/Rust', [
       assert.deepEqual(stats.instrumentParticipation.map((i) => [i.displayPart, i.performanceCount]), [['Guitarra', 1], ['Voz', 1]]);
       assert.equal(stats.singerKeyHistories[0].unknownCount, 1);
       assert.equal(stats.singerKeyHistories[0].modalKey, null);
+      for (const [timezone, performedAt, expected] of [
+        ['Asia/Kathmandu', '2026-03-08T19:00:00Z', '2026-03-09'],
+        ['America/Santiago', '2026-01-05T03:30:00Z', '2026-01-05'],
+        ['America/Santiago', '2026-07-05T03:30:00Z', '2026-07-04'],
+      ]) {
+        const [record] = records;
+        const input = JSON.stringify([{ ...record, timezone, performedAt }]);
+        const filtered = JSON.parse(history_query(input, JSON.stringify({
+          fromLocalDate: expected, toLocalDate: expected,
+        })));
+        assert.equal(filtered.totalMatched, 1, timezone + ': ' + performedAt);
+        const summary = JSON.parse(history_stats(input, '[]', '[]', '{}', expected));
+        assert.equal(summary.calendarDays[0].date, expected);
+      }
     },
   },
 ], {

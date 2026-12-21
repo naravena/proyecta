@@ -36,12 +36,22 @@ async function withPwaApiHarness(prefix, run) {
     }
     browser=await chromium.launch();
     let offline=false;
+    let dropCommittedWrite=false;
+    const operationAttempts=[];
     const createContext = async (contextOptions = {}) => {
       const context=await browser.newContext({serviceWorkers:'block',...contextOptions});
       await context.route('https://api.synthetic.test/v1/**',async route=>{
         if(offline)return route.abort('internetdisconnected');
         const req=route.request(),headers=new Headers(req.headers());headers.delete('origin');headers.set('X-Proyecta-Test-Origin','https://proyecta.test');headers.set('CF-Connecting-IP',`198.51.100.${nextIp++}`);
         const response=await worker.fetch(req.url(),{method:req.method(),headers,body:req.postData() || undefined});
+        if (req.method()==='POST' && new URL(req.url()).pathname==='/v1/sync/operations') {
+          operationAttempts.push(...JSON.parse(req.postData()).operations.map(op=>op.id));
+          if (dropCommittedWrite && response.ok) {
+            dropCommittedWrite=false;
+            await response.text();
+            return route.abort('failed');
+          }
+        }
         const forwarded=new Headers(response.headers);
         forwarded.set('Access-Control-Allow-Origin',server.origin);
         forwarded.set('Access-Control-Allow-Headers','authorization,content-type,idempotency-key');
@@ -65,6 +75,8 @@ async function withPwaApiHarness(prefix, run) {
       createAdapterPage,
       legacyInvite,
       setOffline: value => { offline = Boolean(value); },
+      dropNextWriteAck: () => { dropCommittedWrite=true; },
+      operationAttempts,
     });
   } finally {
     if(browser)await browser.close();if(server)await server.close();if(mf)await mf.dispose();if(g)await g.close();
@@ -74,7 +86,7 @@ async function withPwaApiHarness(prefix, run) {
 }
 
 test('PWA y API local: miembro edita offline y sincroniza una canción real aislada por iglesia',async()=>{
- await withPwaApiHarness('proyecta-pwa-api-', async ({ api, bootstrap, createContext, createAdapterPage, setOffline, legacyInvite }) => {
+ await withPwaApiHarness('proyecta-pwa-api-', async ({ api, bootstrap, createContext, createAdapterPage, setOffline, legacyInvite, dropNextWriteAck, operationAttempts }) => {
   const password='contraseña sintética administrativa';
   const boot=await api('/bootstrap','POST',bootstrap,{displayName:'Administración sintética',workspaceName:'Iglesia sintética',password});assert.equal(boot.status,200);
   const owner=boot.body;assert.equal((await api('/admin/reinforce','POST',owner.session,{password})).status,200);
@@ -105,8 +117,18 @@ test('PWA y API local: miembro edita offline y sincroniza una canción real aisl
   });
   assert.equal(local.result.queued,1);
   const before=await api('/sync/snapshot','GET',owner.session);assert.equal(before.body.documents.some(d=>d.entityType==='song' && d.document.id===local.id),false);
+  dropNextWriteAck();
   setOffline(false);await context.setOffline(false);
-  await page.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'reconnect'}));
+  const reconnect=target=>target.evaluate(async ()=>(await import('/adapters/collaboration.js')).dispatch({action:'reconnect'}));
+  const interrupted=await reconnect(page);
+  const queuedId=interrupted.active.pending.find(op=>op.entityId===local.id)?.id;
+  assert(queuedId);
+  assert.deepEqual(operationAttempts,[queuedId]);
+  const committed=await api('/sync/snapshot','GET',owner.session);
+  assert.equal(committed.body.documents.find(d=>d.entityType==='song' && d.document.id===local.id)?.document.revision,1);
+  const retried=await reconnect(page);
+  assert(!retried.active.pending.some(op=>op.id===queuedId));
+  assert.deepEqual(operationAttempts,[queuedId,queuedId]);
   let snapshot=await api('/sync/snapshot','GET',owner.session);assert.equal(snapshot.status,200);
   let row=snapshot.body.documents.find(d=>d.entityType==='song' && d.document.id===local.id);assert(row);assert.equal(row.document.song.title,'Canción local');
   await page.evaluate(async id=>{

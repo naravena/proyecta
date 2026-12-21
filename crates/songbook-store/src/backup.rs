@@ -2397,8 +2397,7 @@ mod tests {
             &relocated,
             &NativeCurrentState::default(),
         )
-        .err()
-        .expect("debe fallar al instalar el medio con destino ocupado");
+        .expect_err("debe fallar al instalar el medio con destino ocupado");
         assert!(error.contains("recurso restaurado"), "{error}");
         assert!(SongbookStore::open(&db_dst)
             .unwrap()

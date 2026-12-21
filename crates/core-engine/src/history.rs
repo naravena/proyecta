@@ -368,122 +368,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    let year = y + if m <= 2 { 1 } else { 0 };
-    (year, m as u32, d as u32)
-}
-
-fn day_of_week(days_since_epoch: i64) -> i64 {
-    // 1970-01-01 was Thursday (4 with Sunday = 0)
-    (days_since_epoch + 4).rem_euclid(7)
-}
-
-fn last_sunday_utc_secs(year: i64, month: i64, hour_utc: i64) -> i64 {
-    let next_month = if month == 12 { 1 } else { month + 1 };
-    let next_year = if month == 12 { year + 1 } else { year };
-    let last_day = days_from_civil(next_year, next_month, 1) - 1;
-    let dow = day_of_week(last_day);
-    (last_day - dow) * 86_400 + hour_utc * 3600
-}
-
-fn nth_sunday_utc_secs(year: i64, month: i64, nth: i64, hour_utc: i64) -> i64 {
-    let first = days_from_civil(year, month, 1);
-    let dow = day_of_week(first);
-    let offset = (7 - dow) % 7 + (nth - 1) * 7;
-    (first + offset) * 86_400 + hour_utc * 3600
-}
-
-fn timezone_offset_seconds(iana: &str, utc_secs: i64) -> i64 {
-    let days = utc_secs.div_euclid(86_400);
-    let (year, _, _) = civil_from_days(days);
-    match iana.trim() {
-        "UTC" | "Etc/UTC" | "Atlantic/Reykjavik" => 0,
-        "Europe/London" | "Europe/Lisbon" | "Atlantic/Canary" => {
-            let start = last_sunday_utc_secs(year, 3, 1);
-            let end = last_sunday_utc_secs(year, 10, 1);
-            if utc_secs >= start && utc_secs < end {
-                3600
-            } else {
-                0
-            }
-        }
-        "Europe/Madrid" | "Europe/Paris" | "Europe/Berlin" | "Europe/Rome" | "Europe/Brussels"
-        | "Europe/Amsterdam" => {
-            let start = last_sunday_utc_secs(year, 3, 1);
-            let end = last_sunday_utc_secs(year, 10, 1);
-            if utc_secs >= start && utc_secs < end {
-                7200
-            } else {
-                3600
-            }
-        }
-        "Europe/Athens" | "Europe/Bucharest" => {
-            let start = last_sunday_utc_secs(year, 3, 1);
-            let end = last_sunday_utc_secs(year, 10, 1);
-            if utc_secs >= start && utc_secs < end {
-                10800
-            } else {
-                7200
-            }
-        }
-        "America/New_York" | "America/Toronto" => {
-            let start = nth_sunday_utc_secs(year, 3, 2, 7);
-            let end = nth_sunday_utc_secs(year, 11, 1, 6);
-            if utc_secs >= start && utc_secs < end {
-                -4 * 3600
-            } else {
-                -5 * 3600
-            }
-        }
-        "America/Chicago" => {
-            let start = nth_sunday_utc_secs(year, 3, 2, 8);
-            let end = nth_sunday_utc_secs(year, 11, 1, 7);
-            if utc_secs >= start && utc_secs < end {
-                -5 * 3600
-            } else {
-                -6 * 3600
-            }
-        }
-        "America/Denver" => {
-            let start = nth_sunday_utc_secs(year, 3, 2, 9);
-            let end = nth_sunday_utc_secs(year, 11, 1, 8);
-            if utc_secs >= start && utc_secs < end {
-                -6 * 3600
-            } else {
-                -7 * 3600
-            }
-        }
-        "America/Los_Angeles" => {
-            let start = nth_sunday_utc_secs(year, 3, 2, 10);
-            let end = nth_sunday_utc_secs(year, 11, 1, 9);
-            if utc_secs >= start && utc_secs < end {
-                -7 * 3600
-            } else {
-                -8 * 3600
-            }
-        }
-        "America/Mexico_City" | "America/Guatemala" | "America/Bogota" | "America/Lima" => {
-            if iana.trim() == "America/Bogota" || iana.trim() == "America/Lima" {
-                -5 * 3600
-            } else {
-                -6 * 3600
-            }
-        }
-        "America/Argentina/Buenos_Aires" | "America/Sao_Paulo" => -3 * 3600,
-        "America/Santiago" => -4 * 3600,
-        _ => 0,
-    }
-}
-
 pub fn parse_rfc3339_utc_seconds(raw: &str) -> Option<(i64, bool)> {
     let s = raw.trim();
     if s.len() < 19 || (s.as_bytes()[10] != b'T' && s.as_bytes()[10] != b' ') {
@@ -519,10 +403,14 @@ pub fn parse_rfc3339_utc_seconds(raw: &str) -> Option<(i64, bool)> {
 
 pub fn local_date_in_timezone(rfc3339: &str, timezone: &str) -> Option<String> {
     let (utc_secs, _) = parse_rfc3339_utc_seconds(rfc3339)?;
-    let offset = timezone_offset_seconds(timezone, utc_secs);
-    let local_days = (utc_secs + offset).div_euclid(86_400);
-    let (y, m, d) = civil_from_days(local_days);
-    Some(format!("{y:04}-{m:02}-{d:02}"))
+    // Pin the same IANA data in native and WASM rather than depending on the host.
+    static ZONES: std::sync::LazyLock<jiff::tz::TimeZoneDatabase> =
+        std::sync::LazyLock::new(jiff::tz::TimeZoneDatabase::bundled);
+    let zone = ZONES
+        .get(timezone.trim())
+        .unwrap_or(jiff::tz::TimeZone::UTC);
+    let timestamp = jiff::Timestamp::from_second(utc_secs).ok()?;
+    Some(timestamp.to_zoned(zone).date().to_string())
 }
 
 pub fn date_days_between(older_iso_date: &str, newer_iso_date: &str) -> Option<i64> {
@@ -628,28 +516,22 @@ pub fn matches_filter(item: &ConfirmedPerformance, filter: &HistoryFilter) -> bo
             }
         }
     }
-    let local_date = item.effective_local_date();
-    if let Some(from) = filter.from_local_date.as_deref().filter(|v| !v.is_empty()) {
-        if local_date.as_str() < from {
-            return false;
-        }
+    let from = filter.from_local_date.as_deref().filter(|v| !v.is_empty());
+    let to = filter.to_local_date.as_deref().filter(|v| !v.is_empty());
+    if from.is_none() && to.is_none() {
+        return true;
     }
-    if let Some(to) = filter.to_local_date.as_deref().filter(|v| !v.is_empty()) {
-        if local_date.as_str() > to {
-            return false;
-        }
-    }
-    true
+    let day = item.effective_local_date();
+    from.is_none_or(|from| day.as_str() >= from) && to.is_none_or(|to| day.as_str() <= to)
 }
 
 pub fn query_confirmed_history(
     records: &[ConfirmedPerformance],
     filter: &HistoryFilter,
 ) -> PagedHistory {
-    let mut matched: Vec<ConfirmedPerformance> = records
+    let mut matched: Vec<&ConfirmedPerformance> = records
         .iter()
         .filter(|item| matches_filter(item, filter))
-        .cloned()
         .collect();
     matched.sort_by(|a, b| {
         b.performed_at
@@ -660,7 +542,10 @@ pub fn query_confirmed_history(
     let limit = filter.limit.unwrap_or(50).clamp(1, 100);
     let offset = filter.offset.min(total_matched);
     let end = (offset + limit).min(total_matched);
-    let items = matched[offset..end].to_vec();
+    let items = matched[offset..end]
+        .iter()
+        .map(|&record| record.clone())
+        .collect();
     let next_offset = if end < total_matched { Some(end) } else { None };
     PagedHistory {
         items,
@@ -1121,6 +1006,71 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "medición optativa en release, sin umbrales de tiempo"]
+    fn history_scale_benchmark() {
+        use std::{hint::black_box, time::Instant};
+
+        fn measure(mut operation: impl FnMut()) -> (u128, u128) {
+            for _ in 0..3 {
+                operation();
+            }
+            let mut micros: Vec<_> = (0..21)
+                .map(|_| {
+                    let start = Instant::now();
+                    operation();
+                    start.elapsed().as_micros()
+                })
+                .collect();
+            micros.sort_unstable();
+            (micros[10], micros[19])
+        }
+
+        for size in [100, 1_400, 10_000, 50_000] {
+            let records: Vec<_> = (0..size)
+                .map(|i| {
+                    mk_perf(
+                        &format!("perf-{i:05}"),
+                        &format!("event-{:03}", i % 200),
+                        &format!("song-{:03}", i % 250),
+                        Some("Bb"),
+                        &format!("2026-03-{:02}T22:30:00Z", i % 28 + 1),
+                        "Europe/Madrid",
+                    )
+                })
+                .collect();
+            let filter = HistoryFilter {
+                limit: Some(100),
+                offset: size / 2,
+                ..Default::default()
+            };
+            let encoded = serde_json::to_vec(&records).unwrap();
+            let page = query_confirmed_history(&records, &filter);
+            assert_eq!(page.total_matched, size);
+            assert_eq!(page.items.len(), (size / 2).min(100));
+            let page_bytes = serde_json::to_vec(&page).unwrap().len();
+            let query = measure(|| {
+                black_box(query_confirmed_history(&records, &filter));
+            });
+            let stats = measure(|| {
+                black_box(compute_history_statistics(
+                    &records,
+                    &[],
+                    &[],
+                    &filter,
+                    Some("2026-04-01"),
+                ));
+            });
+            let encode = measure(|| {
+                black_box(serde_json::to_vec(&records).unwrap());
+            });
+            let decode = measure(|| {
+                black_box(serde_json::from_slice::<Vec<ConfirmedPerformance>>(&encoded).unwrap());
+            });
+            eprintln!("{size}: bytes={}/page={page_bytes}, median/p95 µs query={query:?} stats={stats:?} encode={encode:?} decode={decode:?}", encoded.len());
+        }
+    }
+
+    #[test]
     fn local_page_boundaries_preserve_order_filters_and_totals() {
         for count in [99, 100, 101, 1400] {
             let records: Vec<_> = (0..count)
@@ -1230,6 +1180,22 @@ mod tests {
             voided_by: None,
             supersedes_performance_id: None,
             pending: false,
+        }
+    }
+
+    #[test]
+    fn unsealed_history_uses_the_civil_date_of_the_event_zone() {
+        for (timezone, at, date) in [
+            ("Asia/Kathmandu", "2026-03-08T19:00:00Z", "2026-03-09"),
+            ("America/Santiago", "2026-01-05T03:30:00Z", "2026-01-05"),
+            ("America/Santiago", "2026-07-05T03:30:00Z", "2026-07-04"),
+            ("Europe/Madrid", "2026-03-29T22:30:00Z", "2026-03-30"),
+            ("Zona/NoDisponible", "2026-03-29T22:30:00Z", "2026-03-29"),
+        ] {
+            let mut row = mk_perf("p", "ev", "song", None, at, timezone);
+            assert_eq!(row.effective_local_date(), date, "{timezone}: {at}");
+            row.local_date = Some("2025-12-31".into());
+            assert_eq!(row.effective_local_date(), "2025-12-31");
         }
     }
 

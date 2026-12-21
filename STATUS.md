@@ -1,9 +1,10 @@
 # Estado
 
-## S8 · Auditoría transversal en curso
+## S8 · Auditoría transversal — NO-GO para S9
 
-- [Informe vivo](docs/audit/S8.md): S8-A contrastó los cinco requisitos prioritarios y reprodujo S8-001 (corrección visible sin emitir); cambio y regresión local aplicados. La matriz registra 245 escenarios, sin validar aceptación física.
-- Próximo corte: inventario y revisión transversal; no se ha iniciado S9 ni efectuado push o despliegue.
+- [Informe S8](docs/audit/S8.md): auditados A–J con límites explícitos. Dos P0 reproducidos corregidos: edición contextual que alteraba el texto público y restauración que confirmaba SQLite antes de instalar medios. Corregido el cálculo civil offline y reducido el trabajo de paginación.
+- Evidencia local: 245 escenarios (215 automatizados, 21 parciales, 6 manuales, 2 pendientes, 1 bloqueado), 83 requisitos con referencia; la matriz no declara resultados. Rust/Clippy/fmt, API local 45/45, herramientas 23/23, WebView2 17/17, PWA Chromium/WebKit 20/20 y resto de bancos detallados en el informe. Sin push, despliegue ni aceptaciones físicas nuevas.
+- Siguiente: reproducir/descartar riesgos P0 de recuperación y carrera restauración/directo, y resolver paridad de filtro remoto. Quedan aceptación física consolidada S7.1–S7.7 y OSIS autorizado. El benchmark release mejora la consulta de 50.000 registros de 124 a 13 ms de mediana, pero no reduce los 34,45 MB transportados; no extrapolar a hardware físico.
 
 ## Checklist S7.7 · Accesibilidad, Biblia y administración
 

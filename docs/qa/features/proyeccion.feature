@@ -209,9 +209,10 @@ Característica: Proyección
 
   @QA-PRO-025 @P0 @integración @automatizada
   Escenario: Guardar una corrección en la diapositiva activa sin emitirla
-    # Entorno: adaptador Desktop y dominio Rust, sin pantalla física
+    # Entorno: adaptador Desktop, dominio Rust y WebView2 real, sin pantalla física
     # Prueba: apps/desktop/src-tauri/src/lib.rs :: saving_live_lyrics_keeps_public_text_until_explicit_projection
     # Prueba: crates/core-engine/src/lib.rs :: contextual_slide_edit_distinguishes_local_fix_from_official_library_song
+    # Prueba: apps/desktop/tests/e2e.mjs :: Servicio: texto completo, modos persistentes, edición contextual y preview proporcional
     Dada una diapositiva en directo
     Cuando el operador corrige su letra en el servicio y guarda sin volver a proyectarla
     Entonces la salida pública conserva el texto anterior incluso tras alternar negro

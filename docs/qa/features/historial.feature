@@ -37,9 +37,10 @@ Característica: Historial musical compartido, interpretaciones reales y estadí
   Escenario: Paridad WASM/Rust en estadísticas musicales, normalización y zona horaria DST
     # Entorno: WebAssembly (proyecta_ensayo_web) en Bun + core-engine Rust
     # Prueba: apps/ensayo/tests/wasm.mjs :: Historial y estadísticas S7.6 en WASM: zonas DST, desconocidos y agregación determinista
+    # Prueba: crates/core-engine/src/history.rs :: unsealed_history_uses_the_civil_date_of_the_event_zone
     Dadas actuaciones confirmadas y anuladas con fechas en cambio horario DST, varios participantes y canciones sin interpretar
     Cuando el módulo WASM ejecuta normalización de partes, filtrado y estadísticas musicales
-    Entonces produce resultados deterministas idénticos al motor Rust agrupados por fecha local real
+    Entonces WASM y Rust agrupan por la fecha civil esperada, incluso sin fecha sellada en Katmandú y Santiago
 
   @QA-HIST-006 @P0 @integración_de_sistemas @automatizada
   Escenario: Cola offline, cuarentena tras revocación, aislamiento entre bandas e independencia de copias S7.5

@@ -104,6 +104,7 @@ Característica: Sincronización
     Dada una variante guardada de un integrante con dos sesiones
     Cuando una sesión edita sin Internet y la otra confirma otra versión
     Entonces la cola local no sobrescribe la revisión remota y tras resolver se lee el arreglo confirmado con sus acordes y tono
+    Y si se pierde el ACK de la primera escritura de catálogo ya confirmada, el reintento conserva el ID y no crea otra revisión
 
   @QA-SIN-012 @P0 @sistema @automatizada
   Esquema del escenario: Cola PWA y aislamiento ante ACK perdido en <motor>

@@ -23,6 +23,9 @@ conexión. Cambiar los filtros vuelve a la primera página; las estadísticas
 abarcan todo el periodo filtrado, no solo la página visible. En «días desde
 la última», «hoy» es la fecha civil del dispositivo que consulta; la fecha
 histórica de cada actuación conserva la zona sellada del evento.
+Si aún no hay fecha civil sellada, el núcleo calcula el día a partir de la zona
+IANA del evento usando la misma base incorporada en Rust y WASM. Una zona
+legada no reconocida conserva el fallback UTC.
 
 [Dominio de historial](../../crates/core-engine/src/history.rs), [Store SQLite](../../crates/songbook-store/src/api.rs), [API `collaboration.ts`](../../apps/api/src/sync/collaboration.ts), [UI compartida](../../apps/shared-web/collaboration.js) y [contratos](../../contracts/README.md).
 
