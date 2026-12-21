@@ -60,3 +60,24 @@ export async function backupRelinkDetachedWasm(localState, availableSongIds) {
   const wasm = await loadEngine();
   return JSON.parse(wasm.backup_relink_detached(JSON.stringify(localState), JSON.stringify(availableSongIds)));
 }
+
+export async function historyNormalizePartWasm(raw) {
+  const wasm = await loadEngine();
+  return wasm.history_normalize_part(raw ?? '');
+}
+
+export async function historyQueryWasm(records, filter = {}) {
+  const wasm = await loadEngine();
+  return JSON.parse(wasm.history_query(JSON.stringify(records || []), JSON.stringify(filter || {})));
+}
+
+export async function historyStatsWasm(records, catalog = [], planned = [], filter = {}, referenceLocalDate = null) {
+  const wasm = await loadEngine();
+  return JSON.parse(wasm.history_stats(
+    JSON.stringify(records || []),
+    JSON.stringify(catalog || []),
+    JSON.stringify(planned || []),
+    JSON.stringify(filter || {}),
+    referenceLocalDate || null,
+  ));
+}

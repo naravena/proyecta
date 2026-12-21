@@ -6,7 +6,11 @@ use crate::{
 };
 use proyecta_turso_sync::api::{ApiClient, ApiOperation};
 use serde_json::{json, Value};
-use std::{collections::HashSet, path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::PathBuf,
+    sync::Arc,
+};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -722,6 +726,26 @@ pub enum Command {
         id: Option<Uuid>,
         original: Option<lumenstage_core::Song>,
     },
+    HistoryQuery {
+        records: Vec<lumenstage_core::history::ConfirmedPerformance>,
+        #[serde(default)]
+        filter: lumenstage_core::history::HistoryFilter,
+    },
+    HistoryStats {
+        records: Vec<lumenstage_core::history::ConfirmedPerformance>,
+        #[serde(default)]
+        catalog: Vec<lumenstage_core::history::CatalogSongSummary>,
+        #[serde(default)]
+        planned: Vec<lumenstage_core::history::PlannedSetlistAppearance>,
+        #[serde(default)]
+        filter: lumenstage_core::history::HistoryFilter,
+        #[serde(default, rename = "referenceLocalDate")]
+        reference_local_date: Option<String>,
+    },
+    HistoryRemote {
+        #[serde(default)]
+        query: BTreeMap<String, Value>,
+    },
     Account {
         #[serde(deserialize_with = "parse_required_uuid")]
         id: Uuid,
@@ -1175,6 +1199,44 @@ pub async fn dispatch(
             }
             state.add_profile(profile)
         }
+        Command::HistoryRemote { query } => {
+            let (active_id, profile, generation) = {
+                let state = lock()?;
+                let active_id = state.active.as_ref().map(|a| a.0).ok_or(LOCKED)?;
+                if state.revoked_profiles.contains(&active_id) {
+                    return Err("Sesión caducada o revocada; vuelve a iniciar sesión".into());
+                }
+                (active_id, state.profile(active_id)?, state.generation)
+            };
+            let client = ApiClient::new(&profile.base, profile.session.clone())
+                .map_err(|_| "Sesión no válida")?;
+            let pairs_owned: Vec<(String, String)> = query
+                .into_iter()
+                .filter_map(|(k, v)| match v {
+                    Value::String(s) if !s.trim().is_empty() => Some((k, s)),
+                    Value::Number(n) => Some((k, n.to_string())),
+                    _ => None,
+                })
+                .collect();
+            let pair_refs: Vec<(&str, &str)> = pairs_owned
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            client.history(&pair_refs).await.map_err(|e| match e {
+                proyecta_turso_sync::api::ApiFailure::Reauthorize => {
+                    if let Ok(mut state) = lock() {
+                        if state.generation == generation {
+                            state.mark_session_revoked(active_id);
+                        }
+                    }
+                    "Sesión caducada o revocada; vuelve a iniciar sesión".to_owned()
+                }
+                proyecta_turso_sync::api::ApiFailure::Forbidden => {
+                    "Sin autorización para consultar ese alcance del historial".to_owned()
+                }
+                _ => "Sin conexión al historial remoto; se conserva la caché local".to_owned(),
+            })
+        }
         Command::Bands { id } => {
             let (profile, generation) = {
                 let state = lock()?;
@@ -1430,6 +1492,28 @@ pub async fn dispatch(
                     state.signal(SyncSignal::Reconnect);
                     state.status()
                 }
+                Command::HistoryQuery { records, filter } => {
+                    serde_json::to_value(lumenstage_core::history::query_confirmed_history(
+                        &records, &filter,
+                    ))
+                    .map_err(|_| "No se pudo consultar el historial".into())
+                }
+                Command::HistoryStats {
+                    records,
+                    catalog,
+                    planned,
+                    filter,
+                    reference_local_date,
+                } => serde_json::to_value(lumenstage_core::history::compute_history_statistics(
+                    &records,
+                    &catalog,
+                    &planned,
+                    &filter,
+                    reference_local_date
+                        .as_deref()
+                        .filter(|d| !d.trim().is_empty()),
+                ))
+                .map_err(|_| "No se pudieron calcular las estadísticas".into()),
                 Command::Qr { text } => {
                     let svg = qrcode::QrCode::new(text.as_bytes())
                         .map_err(|_| "No se pudo generar el código QR".to_owned())?

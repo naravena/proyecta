@@ -1,5 +1,5 @@
 import {read, update, migrateProfiles} from './storage.js';
-import {invitationQr,music} from './music.js';
+import {invitationQr,music,historyQueryWasm,historyStatsWasm,historyNormalizePartWasm} from './music.js';
 let key, profiles = [], active, running, generation = 0, retryAt = 0, attempt = 0;
 let vaultRevision = 0;
 let localOpen = false;
@@ -163,7 +163,7 @@ async function cycle() {
           value.pending=value.pending.filter(op=>!operations.some(sent=>sent.id === op.id));return value;
         });
       } catch (error) {
-        const catalogWrite=operations[0].action.startsWith('catalog.') || ['song.sync','setlist.singer-key'].includes(operations[0].action);
+        const catalogWrite=operations[0].action.startsWith('catalog.') || ['song.sync','setlist.singer-key','performance.confirm','performance.void'].includes(operations[0].action);
         if(catalogWrite && [403,409].includes(error.status)) await update(current.scope,value=>{
           still();
           return {...value,quarantined:[...new Set([...(value.quarantined||[]),operations[0].id])]};
@@ -501,6 +501,23 @@ export async function dispatch(r) {
     case 'personalView':return (await music('personal_view',{songs:[],setlists:[]},r)).result;
     case 'variantView':return (await music('variant_view',{songs:[],setlists:[]},r)).result;
     case 'prepareSong':return (await music('prepare_song',{songs:[],setlists:[]},r)).result;
+    case 'historyRemote': {
+      const a = active;
+      if (!a) throw new Error('Desbloquea un perfil local');
+      const p = profile(a.id);
+      const q = new URLSearchParams();
+      for (const [k, v] of Object.entries(r.query || {})) {
+        if (v !== undefined && v !== null && String(v).trim() !== '') q.set(k, String(v));
+      }
+      const qs = q.toString();
+      return request(p, '/sync/history' + (qs ? '?' + qs : ''));
+    }
+    case 'historyQuery':
+      return historyQueryWasm(r.records || [], r.filter || {});
+    case 'historyStats':
+      return historyStatsWasm(r.records || [], r.catalog || [], r.planned || [], r.filter || {}, r.referenceLocalDate || null);
+    case 'historyNormalizePart':
+      return historyNormalizePartWasm(r.raw || '');
     default:throw new Error('Operación no disponible');
   }
 }

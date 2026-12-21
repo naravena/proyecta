@@ -270,3 +270,50 @@ pub fn backup_relink_detached(
         lumenstage_core::backup::relink_detached_variants(&mut local.detached_variants, &ids);
     Ok(json!({ "state": local, "relinked": relinked }).to_string())
 }
+
+#[wasm_bindgen]
+pub fn history_normalize_part(raw: &str) -> String {
+    lumenstage_core::history::normalize_instrument_part(raw)
+}
+
+#[wasm_bindgen]
+pub fn history_query(records_json: &str, filter_json: &str) -> Result<String, JsError> {
+    let records: Vec<lumenstage_core::history::ConfirmedPerformance> =
+        serde_json::from_str(records_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let filter: lumenstage_core::history::HistoryFilter = if filter_json.trim().is_empty() {
+        Default::default()
+    } else {
+        serde_json::from_str(filter_json).map_err(|e| JsError::new(&e.to_string()))?
+    };
+    let page = lumenstage_core::history::query_confirmed_history(&records, &filter);
+    serde_json::to_string(&page).map_err(|e| JsError::new(&e.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn history_stats(
+    records_json: &str,
+    catalog_json: &str,
+    planned_json: &str,
+    filter_json: &str,
+    reference_local_date: Option<String>,
+) -> Result<String, JsError> {
+    let records: Vec<lumenstage_core::history::ConfirmedPerformance> =
+        serde_json::from_str(records_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let catalog: Vec<lumenstage_core::history::CatalogSongSummary> =
+        serde_json::from_str(catalog_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let planned: Vec<lumenstage_core::history::PlannedSetlistAppearance> =
+        serde_json::from_str(planned_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let filter: lumenstage_core::history::HistoryFilter = if filter_json.trim().is_empty() {
+        Default::default()
+    } else {
+        serde_json::from_str(filter_json).map_err(|e| JsError::new(&e.to_string()))?
+    };
+    let stats = lumenstage_core::history::compute_history_statistics(
+        &records,
+        &catalog,
+        &planned,
+        &filter,
+        reference_local_date.as_deref().filter(|d| !d.trim().is_empty()),
+    );
+    serde_json::to_string(&stats).map_err(|e| JsError::new(&e.to_string()))
+}

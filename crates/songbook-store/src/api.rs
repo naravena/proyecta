@@ -31,6 +31,10 @@ fn error(_: rusqlite::Error) -> String {
 fn must_resolve_catalog_write(action: &str) -> bool {
     action.starts_with("catalog.") || matches!(action, "song.sync" | "setlist.singer-key")
 }
+fn must_quarantine_rejected_write(action: &str) -> bool {
+    must_resolve_catalog_write(action)
+        || matches!(action, "performance.confirm" | "performance.void")
+}
 const MAX_OPERATION_BYTES: usize = MAX_SYNC_REQUEST_BYTES - 256;
 
 impl SongbookStore {
@@ -400,7 +404,7 @@ impl SongbookStore {
             let operation: ApiOperation = serde_json::from_str(&raw).map_err(|_| "Cola dañada")?;
             let exclusive = matches!(
                 operation.action.as_str(),
-                "setlist.publish" | "performance.confirm"
+                "setlist.publish" | "performance.confirm" | "performance.void"
             ) || (!include_quarantined
                 && must_resolve_catalog_write(&operation.action));
             if exclusive && !result.is_empty() {
@@ -1074,7 +1078,7 @@ impl ApiSync {
                     store.acknowledge_api_results(&scope, &operations, results)?;
                 }
                 Err(ApiFailure::Conflict) => {
-                    if operations.len() == 1 && must_resolve_catalog_write(&operations[0].action) {
+                    if operations.len() == 1 && must_quarantine_rejected_write(&operations[0].action) {
                         store.block_api_operation(operations[0].id)?;
                     }
                     conflict = true;
@@ -1084,7 +1088,7 @@ impl ApiSync {
                 ) => {
                     if matches!(e, ApiFailure::Forbidden)
                         && operations.len() == 1
-                        && must_resolve_catalog_write(&operations[0].action)
+                        && must_quarantine_rejected_write(&operations[0].action)
                     {
                         store.block_api_operation(operations[0].id)?;
                     }
@@ -1668,5 +1672,144 @@ mod product_batch_tests {
         );
         db.reset_api_snapshot("scope").unwrap();
         assert_eq!(db.api_song_count("scope").unwrap(), 1);
+    }
+
+    #[test]
+    fn offline_confirmations_and_voids_respect_quarantine_scope_isolation_and_backup_exclusion() {
+        let dir = std::env::temp_dir().join(format!("proyecta-hist-s76g-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("store.sqlite");
+        let mut store = SongbookStore::open(&db_path).unwrap();
+
+        let ws_a = Uuid::new_v4();
+        let ws_b = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        let band_a = Uuid::new_v4();
+        let band_b = Uuid::new_v4();
+        let scope_a = format!("{ws_a}:{user_id}:{band_a}");
+        let scope_b = format!("{ws_a}:{user_id}:{band_b}");
+        let scope_other_church = format!("{ws_b}:{user_id}:");
+
+        // Cache performances per band and church; verify band switching & church isolation.
+        let perf_a = Uuid::new_v4();
+        let perf_b = Uuid::new_v4();
+        store
+            .accept_api_page(
+                &scope_a,
+                &serde_json::json!({
+                    "cursor": "ca",
+                    "complete": true,
+                    "documents": [{
+                        "entityType": "performance",
+                        "document": { "id": perf_a, "bandId": band_a, "eventId": Uuid::new_v4(), "songId": Uuid::new_v4(), "revision": 1, "songTitle": "Canto Banda A", "performedAt": "2026-12-20T10:00:00Z" }
+                    }]
+                }),
+                true,
+            )
+            .unwrap();
+        store
+            .accept_api_page(
+                &scope_b,
+                &serde_json::json!({
+                    "cursor": "cb",
+                    "complete": true,
+                    "documents": [{
+                        "entityType": "performance",
+                        "document": { "id": perf_b, "bandId": band_b, "eventId": Uuid::new_v4(), "songId": Uuid::new_v4(), "revision": 1, "songTitle": "Canto Banda B", "performedAt": "2026-12-20T11:00:00Z" }
+                    }]
+                }),
+                true,
+            )
+            .unwrap();
+
+        let docs_a = store
+            .read_api_documents(&scope_a, "performance", "", 50)
+            .unwrap();
+        let docs_b = store
+            .read_api_documents(&scope_b, "performance", "", 50)
+            .unwrap();
+        let docs_other = store
+            .read_api_documents(&scope_other_church, "performance", "", 50)
+            .unwrap();
+        assert_eq!(docs_a.len(), 1);
+        assert_eq!(docs_a[0]["document"]["id"], perf_a.to_string());
+        assert_eq!(docs_b.len(), 1);
+        assert_eq!(docs_b[0]["document"]["id"], perf_b.to_string());
+        assert!(docs_other.is_empty());
+
+        // Queue offline confirmation & void -> outbox treats each exclusively in FIFO order.
+        let void_op = ApiOperation {
+            id: Uuid::new_v4(),
+            action: "performance.void".into(),
+            entity_id: perf_a,
+            base_version: 1,
+            document: serde_json::json!({"bandId": band_a, "eventId": Uuid::new_v4(), "reason": "Corrección offline"}),
+        };
+        let confirm_op = ApiOperation {
+            id: Uuid::new_v4(),
+            action: "performance.confirm".into(),
+            entity_id: Uuid::new_v4(),
+            base_version: 0,
+            document: serde_json::json!({"bandId": band_a, "eventId": Uuid::new_v4(), "songId": Uuid::new_v4(), "revision": 1, "performedKey": "G", "performedAt": "2026-12-20T10:20:00Z", "participants": [], "supersedesPerformanceId": perf_a}),
+        };
+        store
+            .queue_api(&scope_a, &void_op, &serde_json::json!({"kind": "void"}))
+            .unwrap();
+        store
+            .queue_api(&scope_a, &confirm_op, &serde_json::json!({"kind": "confirm"}))
+            .unwrap();
+
+        let first_batch = store.api_operations(&scope_a, false).unwrap();
+        assert_eq!(first_batch.len(), 1);
+        assert_eq!(first_batch[0].id, void_op.id);
+
+        // Revocation / conflict quarantines pending history op without discarding draft or freezing subsequent operations.
+        store.block_api_operation(void_op.id).unwrap();
+        let next_batch = store.api_operations(&scope_a, false).unwrap();
+        assert_eq!(next_batch.len(), 1);
+        assert_eq!(next_batch[0].id, confirm_op.id);
+        assert_eq!(store.api_pending(&scope_a).unwrap().len(), 1);
+        assert_eq!(store.api_drafts(&scope_a, "").unwrap().len(), 2);
+
+        // S7.5 local backup strictly excludes shared performances, performance_voids, pending confirmations and outbox.
+        let local_song = lumenstage_core::rehearsal::EditableSong {
+            id: None,
+            title: "Canto Local Propio".into(),
+            author: "".into(),
+            artist: "".into(),
+            key: "C".into(),
+            bpm: None,
+            time_signature: "".into(),
+            notes: "".into(),
+            chart: "[C]Local".into(),
+            chords: "[C]Local".into(),
+        };
+        store
+            .update(|lib| lib.save_editable_song(local_song))
+            .unwrap();
+
+        let payload = crate::backup::read_allowlisted_payload_from_store(
+            &dir,
+            &db_path,
+            &crate::backup::BackupCreateOptions::default(),
+            &crate::backup::BackupExtraInputs::default(),
+        )
+        .unwrap();
+        let payload_json = serde_json::to_string(&payload).unwrap();
+        assert!(payload_json.contains("Canto Local Propio"));
+        assert!(!payload_json.contains("Canto Banda A"));
+        assert!(!payload_json.contains("Corrección offline"));
+        assert!(!payload_json.contains(&perf_a.to_string()));
+        assert!(!payload_json.contains(&confirm_op.id.to_string()));
+
+        // Revocation marker quarantines all existing pending confirmations so reconnect cannot auto-send them.
+        store.quarantine_api_access().unwrap();
+        assert!(store.api_operations(&scope_a, false).unwrap().is_empty());
+        assert_eq!(store.api_pending(&scope_a).unwrap().len(), 1);
+        assert_eq!(store.api_drafts(&scope_a, "").unwrap().len(), 2);
+        assert!(store.read_api_documents(&scope_a, "performance", "", 50).unwrap().is_empty());
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,4 +1,4 @@
-import { initSync, execute } from '../web/wasm/proyecta_ensayo_web.js';
+import { initSync, execute, history_query, history_stats, history_normalize_part } from '../web/wasm/proyecta_ensayo_web.js';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -51,6 +51,75 @@ await runSuite('Paridad musical WASM/Rust', [
       requests.forEach((request, index) => {
         assert.deepEqual(run(request.command, library, request.args), native[index], String(request.args.semitones));
       });
+    },
+  },
+  {
+    name: 'Historial y estadísticas S7.6 en WASM: zonas DST, desconocidos y agregación determinista',
+    async fn() {
+      assert.equal(history_normalize_part('voz principal'), 'voz principal');
+      assert.equal(history_normalize_part('  Piano  '), 'teclado');
+      assert.equal(history_normalize_part('Bateria'), 'batería');
+      const records = [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          eventId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          eventName: 'Culto DST',
+          eventKind: 'service',
+          timezone: 'America/New_York',
+          songId: 's1',
+          revision: 1,
+          songTitle: 'Canto Uno',
+          improvised: false,
+          plannedKey: 'G',
+          performedKey: null,
+          keyChanges: ['A'],
+          performedAt: '2026-03-08T02:30:00Z',
+          participants: [
+            { personId: 'p1', displayName: 'Ana', part: 'Voz' },
+            { personId: 'p2', displayName: 'Luis', part: 'Guitarra' },
+          ],
+          singers: [{ personId: 'p1', displayName: 'Ana' }],
+          voided: false,
+          pending: false,
+        },
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          eventId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          eventName: 'Culto DST',
+          eventKind: 'service',
+          timezone: 'America/New_York',
+          songId: 's1',
+          revision: 1,
+          songTitle: 'Canto Uno',
+          improvised: true,
+          performedKey: 'D',
+          keyChanges: [],
+          performedAt: '2026-03-08T03:00:00Z',
+          participants: [{ personId: 'p1', displayName: 'Ana', part: 'Voz' }],
+          singers: [{ personId: 'p1', displayName: 'Ana' }],
+          voided: true,
+          pending: false,
+        },
+      ];
+      const page = JSON.parse(history_query(JSON.stringify(records), JSON.stringify({ status: 'active-only' })));
+      assert.equal(page.items.length, 1);
+      assert.equal(page.items[0].id, '11111111-1111-4111-8111-111111111111');
+      const stats = JSON.parse(history_stats(
+        JSON.stringify(records),
+        JSON.stringify([{ id: 's1', title: 'Canto Uno', deleted: false }, { id: 's2', title: 'Nunca Tocada', deleted: false }]),
+        JSON.stringify([]),
+        JSON.stringify({}),
+        '2026-03-10',
+      ));
+      assert.equal(stats.calendarDays[0].date, '2026-03-07');
+      assert.equal(stats.songUsage[0].lastLocalDate, '2026-03-07');
+      assert.equal(stats.totalConfirmed, 1);
+      assert.equal(stats.distinctSongsPerformed, 1);
+      assert.equal(stats.neverPerformed.length, 1);
+      assert.equal(stats.neverPerformed[0].songId, 's2');
+      assert.deepEqual(stats.instrumentParticipation.map((i) => [i.displayPart, i.performanceCount]), [['Guitarra', 1], ['Voz', 1]]);
+      assert.equal(stats.singerKeyHistories[0].unknownCount, 1);
+      assert.equal(stats.singerKeyHistories[0].modalKey, null);
     },
   },
 ], {

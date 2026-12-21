@@ -32,3 +32,20 @@ Característica: Historial musical compartido, interpretaciones reales y estadí
     Dadas interpretaciones distribuidas en varias bandas, fechas, tonos, modulaciones, instrumentos, cantantes e iglesias distintas
     Cuando se consulta /sync/history combinando filtros, cursores de paginación y alcance por banda o iglesia
     Entonces el servidor aplica filtros combinados, orden descendente paginado sin solapes y restringe el alcance global de iglesia estrictamente a administradores del mismo tenant
+
+  @QA-HIST-005 @P0 @componente @automatizada
+  Escenario: Paridad WASM/Rust en estadísticas musicales, normalización y zona horaria DST
+    # Entorno: WebAssembly (proyecta_ensayo_web) en Bun + core-engine Rust
+    # Prueba: apps/ensayo/tests/wasm.mjs :: Historial y estadísticas S7.6 en WASM: zonas DST, desconocidos y agregación determinista
+    Dadas actuaciones confirmadas y anuladas con fechas en cambio horario DST, varios participantes y canciones sin interpretar
+    Cuando el módulo WASM ejecuta normalización de partes, filtrado y estadísticas musicales
+    Entonces produce resultados deterministas idénticos al motor Rust agrupados por fecha local real
+
+  @QA-HIST-006 @P0 @integración_de_sistemas @automatizada
+  Escenario: Cola offline, cuarentena tras revocación, aislamiento entre bandas e independencia de copias S7.5
+    # Entorno: Store SQLite nativo (songbook-store) + adaptador HTTP (turso-sync)
+    # Prueba: crates/songbook-store/src/api.rs :: offline_confirmations_and_voids_respect_quarantine_scope_isolation_and_backup_exclusion
+    # Prueba: crates/turso-sync/src/api.rs :: history_query_builder_enforces_whitelist_and_encodes_values
+    Dadas interpretaciones y anulaciones encoladas sin conexión, múltiples bandas e iglesias y una copia de seguridad local S7.5
+    Cuando se bloquea una operación rechazada, se revoca el acceso o se genera un respaldo local
+    Entonces la cola visible conserva las operaciones pendientes sin enviar tras revocación, aísla cada banda/iglesia y excluye el historial compartido del respaldo local

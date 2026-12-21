@@ -547,6 +547,52 @@ impl ApiClient {
         }
         self.request(&path, None).await
     }
+
+    pub fn build_history_path(params: &[(&str, &str)]) -> Result<String, ApiFailure> {
+        const ALLOWED: [&str; 14] = [
+            "scope",
+            "bandId",
+            "songId",
+            "singerPersonId",
+            "participantPersonId",
+            "instrument",
+            "eventId",
+            "eventKind",
+            "key",
+            "status",
+            "from",
+            "to",
+            "after",
+            "limit",
+        ];
+        let mut query = String::from("/sync/history");
+        let mut first = true;
+        for &(k, v) in params {
+            if !ALLOWED.contains(&k) || v.len() > 256 {
+                return Err(ApiFailure::InvalidRequest);
+            }
+            if v.trim().is_empty() {
+                continue;
+            }
+            query.push(if first { '?' } else { '&' });
+            first = false;
+            query.push_str(k);
+            query.push('=');
+            for b in v.as_bytes() {
+                if b.is_ascii_alphanumeric() || b"-_.~".contains(b) {
+                    query.push(*b as char);
+                } else {
+                    query.push_str(&format!("%{b:02X}"));
+                }
+            }
+        }
+        Ok(query)
+    }
+
+    pub async fn history(&self, params: &[(&str, &str)]) -> Result<Value, ApiFailure> {
+        let path = Self::build_history_path(params)?;
+        self.request(&path, None).await
+    }
 }
 
 /// Network boundary checks, not a second musical engine.
@@ -623,6 +669,20 @@ mod tests {
             ApiClient::new("https://api.test/functions/v1/proyecta/v1", secret.clone()).is_ok()
         );
         assert!(ApiClient::new("https://api.test/functions/v1/other/v1", secret).is_err());
+    }
+    #[test]
+    fn history_query_builder_enforces_whitelist_and_encodes_values() {
+        let built = ApiClient::build_history_path(&[
+            ("scope", "band"),
+            ("bandId", "11111111-1111-4111-8111-111111111111"),
+            ("instrument", "Voz soprano"),
+            ("after", "2026-12-20T10:00:00Z|22222222-2222-4222-8222-222222222222"),
+        ])
+        .unwrap();
+        assert!(built.starts_with("/sync/history?scope=band&bandId="));
+        assert!(built.contains("instrument=Voz%20soprano"));
+        assert!(built.contains("%7C"));
+        assert!(ApiClient::build_history_path(&[("evil", "1")]).is_err());
     }
     #[test]
     fn shared_song_fixtures_match_typescript() {
