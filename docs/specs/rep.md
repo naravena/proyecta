@@ -12,8 +12,8 @@ Estado: bloque 4 de S6; lista del servicio y publicación fija ratificadas.
 | REQ-REP-002 | confirmado | La publicación fija orden, repeticiones, tonos y revisiones de las canciones; convertirla a un servicio conserva procedencia y rechaza incoherencias. | QA-REP-002, QA-REP-003, QA-REP-005, QA-REP-009 |
 | REQ-REP-003 | observado | Los eventos compartidos se limitan al grupo; participantes y repertorios no pueden referenciar elementos ajenos a ese ámbito. | QA-GRU-001, QA-GRU-002, QA-REP-009, QA-REP-010 |
 | REQ-REP-004 | confirmado | El director o encargado del servicio prepara una lista para ese día y elige qué letra, estructura, acordes y tono se usarán en cada aparición. Las variantes personales no cambian por sí solas la lista del equipo. | QA-CAN-016 |
-| REQ-REP-005 | confirmado | Al publicar la lista quedan fijados la letra, el orden interno de la canción, los acordes y el tono elegidos, además del orden y las repeticiones del repertorio. El proyeccionista puede avanzar diapositiva a diapositiva siguiendo ese orden. | — |
-| REQ-REP-006 | confirmado | Las alternativas musicales se manejan como versiones de miembro que coexisten, no como borradores que compiten por un arreglo oficial. La lista del servicio selecciona el material que usará el equipo. | — |
+| REQ-REP-005 | confirmado | Al publicar la lista quedan fijados la letra, el orden interno de la canción, los acordes y el tono elegidos, además del orden y las repeticiones del repertorio. El proyeccionista puede avanzar diapositiva a diapositiva siguiendo ese orden. | QA-REP-002, QA-REP-009, QA-PRO-004 |
+| REQ-REP-006 | confirmado | Las alternativas musicales se manejan como versiones de miembro que coexisten, no como borradores que compiten por un arreglo oficial. La lista del servicio selecciona el material que usará el equipo. | QA-CAN-012, QA-CAN-016 |
 
 ## Evidencia y límites
 

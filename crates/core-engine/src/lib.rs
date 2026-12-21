@@ -244,6 +244,15 @@ pub struct Cursor {
     pub slide_index: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicLyricsHold {
+    cursor: Cursor,
+    slide_id: EntityId,
+    label: String,
+    body: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 #[serde(rename_all = "camelCase")]
@@ -258,6 +267,8 @@ pub struct AppSnapshot {
     pub bible_modules: Vec<BibleModule>,
     pub preview: Option<Cursor>,
     pub live: Option<Cursor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_lyrics_hold: Option<PublicLyricsHold>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_navigator: Option<direction::Navigator>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
@@ -800,20 +811,32 @@ impl AppSnapshot {
             return Err("El texto de la diapositiva no puede estar vacío".into());
         }
         let label = label.trim().to_owned();
-        let (kind, source_id, target_slide_id) = {
-            let entry = self
-                .service
-                .iter_mut()
-                .find(|entry| entry.id == entry_id)
-                .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
-            let slide = entry
-                .slides
-                .get_mut(slide_index)
-                .ok_or_else(|| "No se encontró la diapositiva".to_owned())?;
-            slide.label = label.clone();
-            slide.body = body.clone();
-            (entry.kind, entry.source_id, slide.id)
-        };
+        let (kind, source_id, target_slide_id) =
+            {
+                let entry = self
+                    .service
+                    .iter_mut()
+                    .find(|entry| entry.id == entry_id)
+                    .ok_or_else(|| "No se encontró el elemento del servicio".to_owned())?;
+                let slide = entry
+                    .slides
+                    .get_mut(slide_index)
+                    .ok_or_else(|| "No se encontró la diapositiva".to_owned())?;
+                if let Some(cursor) = self.live.as_ref().filter(|cursor| {
+                    cursor.entry_id == entry_id && cursor.slide_index == slide_index
+                }) {
+                    self.public_lyrics_hold
+                        .get_or_insert_with(|| PublicLyricsHold {
+                            cursor: cursor.clone(),
+                            slide_id: slide.id,
+                            label: slide.label.clone(),
+                            body: slide.body.clone(),
+                        });
+                }
+                slide.label = label.clone();
+                slide.body = body.clone();
+                (entry.kind, entry.source_id, slide.id)
+            };
         if update_library_song && kind == ItemKind::Song {
             if let Some(song_id) = source_id {
                 if let Some(song) = self.songs.iter_mut().find(|song| song.id == song_id) {
@@ -835,6 +858,7 @@ impl AppSnapshot {
 
     pub fn project_bible(&mut self, title: String, slides: Vec<Slide>) -> Result<(), String> {
         let entry = Self::bible_entry(title, slides)?;
+        self.public_lyrics_hold = None;
         self.live = Some(Cursor {
             entry_id: entry.id,
             slide_index: 0,
@@ -972,6 +996,7 @@ impl AppSnapshot {
             .is_some_and(|cursor| cursor.entry_id == entry_id)
         {
             self.live = None;
+            self.public_lyrics_hold = None;
         }
         self.bump_version();
     }
@@ -1021,6 +1046,7 @@ impl AppSnapshot {
             self.blank_mode = BlankMode::None;
         }
         self.live = Some(target);
+        self.public_lyrics_hold = None;
         self.last_navigator = Some(if operator {
             direction::Navigator::Operator
         } else {
@@ -1041,6 +1067,7 @@ impl AppSnapshot {
         }
         let previous_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
         self.live = target;
+        self.public_lyrics_hold = None;
         self.last_navigator = Some(direction::Navigator::Operator);
         self.bible_live = None;
         let current_entry = self.live.as_ref().map(|cursor| cursor.entry_id);
@@ -1091,6 +1118,7 @@ impl AppSnapshot {
             };
             self.record_song_projection(cursor.entry_id);
             self.live = Some(cursor);
+            self.public_lyrics_hold = None;
             self.last_navigator = Some(direction::Navigator::Operator);
             self.blank_mode = BlankMode::None;
             self.bump_version();
@@ -1119,6 +1147,7 @@ impl AppSnapshot {
             .position(|entry| entry.id == cursor.entry_id)
         else {
             self.live = None;
+            self.public_lyrics_hold = None;
             return;
         };
         let entry = &self.service[entry_index];
@@ -1142,11 +1171,34 @@ impl AppSnapshot {
         let entered_new_item = cursor.entry_id != previous_entry_id;
         let new_entry_id = cursor.entry_id;
         self.live = Some(cursor);
+        if delta != 0 {
+            self.public_lyrics_hold = None;
+        }
         self.last_navigator = Some(direction::Navigator::Operator);
         if entered_new_item {
             self.record_song_projection(new_entry_id);
         }
         self.bump_version();
+    }
+
+    /// Apply the last emitted text to a copy prepared for the public output.
+    pub fn keep_emitted_lyrics(&self, entry: &mut ServiceEntry) {
+        let Some((hold, cursor)) = self.public_lyrics_hold.as_ref().zip(self.live.as_ref()) else {
+            return;
+        };
+        if entry.id == cursor.entry_id
+            && hold.cursor.entry_id == cursor.entry_id
+            && hold.cursor.slide_index == cursor.slide_index
+        {
+            if let Some(slide) = entry
+                .slides
+                .get_mut(cursor.slide_index)
+                .filter(|slide| slide.id == hold.slide_id)
+            {
+                slide.label.clone_from(&hold.label);
+                slide.body.clone_from(&hold.body);
+            }
+        }
     }
 
     pub fn live_entry(&self) -> Option<&ServiceEntry> {

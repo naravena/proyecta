@@ -395,6 +395,7 @@ fn output_snapshot(snapshot: &AppSnapshot, public: bool) -> AppSnapshot {
             .iter_mut()
             .chain(output.bible_live.iter_mut())
         {
+            snapshot.keep_emitted_lyrics(entry);
             entry.notes.clear();
             entry.chords.clear();
             entry.key.clear();
@@ -684,6 +685,7 @@ fn create_service(app: AppHandle, store: State<'_, AppStore>) -> Result<AppSnaps
         snapshot.service_date.clear();
         snapshot.preview = None;
         snapshot.live = None;
+        snapshot.public_lyrics_hold = None;
         snapshot.last_navigator = None;
         snapshot.bible_live = None;
         snapshot.alert = None;
@@ -1335,6 +1337,7 @@ fn omit_media_in_snapshot(snapshot: &mut AppSnapshot, id: EntityId) -> Result<()
     {
         if let Some(cursor) = next {
             snapshot.live = Some(cursor);
+            snapshot.public_lyrics_hold = None;
         }
     }
     snapshot.version = snapshot.version.saturating_add(1);
@@ -1559,6 +1562,7 @@ fn open_service_dialog(
         snapshot.service_date = file.service_date;
         snapshot.preview = None;
         snapshot.live = None;
+        snapshot.public_lyrics_hold = None;
         snapshot.last_navigator = None;
         snapshot.bible_live = None;
         snapshot.alert = None;
@@ -2008,6 +2012,46 @@ pub fn run() {
 mod tests {
     use super::*;
     use lumenstage_core::{ItemKind, ServiceEntry, Slide};
+
+    #[test]
+    fn saving_live_lyrics_keeps_public_text_until_explicit_projection() {
+        let mut state = AppSnapshot::default();
+        let song = state.import_songbook(vec![]); // Fixture below uses the ordinary draft path.
+        assert_eq!(song, state.import_songbook(vec![]));
+        let mut slide = Slide::text("Letra original");
+        slide.label = "Verso".into();
+        slide.chords_body = "[C]Letra original".into();
+        let id = state.add_bible_slides("Texto".into(), vec![slide]).unwrap();
+        state.service[0].key = "C".into();
+        state.go_live().unwrap();
+
+        for text in ["Primer cambio", "Letra corregida"] {
+            state
+                .edit_service_slide(id, 0, "Estrofa".into(), text.into(), false)
+                .unwrap();
+            let public = output_snapshot(&state, true);
+            assert_eq!(public.service[0].slides[0].body, "Letra original");
+            assert_eq!(public.service[0].slides[0].label, "Verso");
+        }
+        state.set_blank_mode(true);
+        assert_eq!(
+            output_snapshot(&state, true).blank_mode,
+            lumenstage_core::BlankMode::Black
+        );
+        state.set_blank_mode(false);
+        state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+        assert_eq!(
+            output_snapshot(&state, true).service[0].slides[0].body,
+            "Letra original"
+        );
+        assert_eq!(state.service[0].key, "C");
+        assert_eq!(state.service[0].slides[0].chords_body, "[C]Letra original");
+        state.project_slide(id, 0).unwrap();
+        assert_eq!(
+            output_snapshot(&state, true).service[0].slides[0].body,
+            "Letra corregida"
+        );
+    }
 
     #[test]
     fn public_snapshot_never_serializes_stage_fields_and_stage_ignores_global_black() {

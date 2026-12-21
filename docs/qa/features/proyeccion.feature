@@ -206,3 +206,13 @@ Característica: Proyección
     Dado un servicio sintético con una canción repetida, notas privadas y un vídeo ausente
     Cuando el director salta a la segunda aparición y cambia acordes, el operador activa negro, cae y vuelve la red, se omite el medio ausente y se sustituye el servicio
     Entonces cada salida y cliente recibe solo los campos permitidos, el negro y el servicio sobreviven y los enlaces anteriores quedan invalidados
+
+  @QA-PRO-025 @P0 @integración @automatizada
+  Escenario: Guardar una corrección en la diapositiva activa sin emitirla
+    # Entorno: adaptador Desktop y dominio Rust, sin pantalla física
+    # Prueba: apps/desktop/src-tauri/src/lib.rs :: saving_live_lyrics_keeps_public_text_until_explicit_projection
+    # Prueba: crates/core-engine/src/lib.rs :: contextual_slide_edit_distinguishes_local_fix_from_official_library_song
+    Dada una diapositiva en directo
+    Cuando el operador corrige su letra en el servicio y guarda sin volver a proyectarla
+    Entonces la salida pública conserva el texto anterior incluso tras alternar negro
+    Y la publicación explícita muestra el texto corregido sin alterar acordes, tono ni biblioteca

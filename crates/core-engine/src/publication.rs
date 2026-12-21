@@ -44,6 +44,12 @@ mod tests {
     fn conversion_pins_music_repeats_and_key_without_touching_live() {
         let mut published = publication();
         published.entries[0].song.notes = "PRIVATE".into();
+        published.entries[0]
+            .song
+            .slides
+            .push(crate::Slide::text("Coro fijado"));
+        published.entries[1].song = published.entries[0].song.clone();
+        published.entries[1].target_key = Some("E".into());
         let mut snapshot = AppSnapshot::default();
         snapshot.songs.push(published.entries[0].song.clone());
         let id = snapshot.add_song(snapshot.songs[0].id).unwrap();
@@ -55,6 +61,7 @@ mod tests {
         assert_eq!(file.service.len(), 2);
         assert_ne!(file.service[0].id, file.service[1].id);
         assert_eq!(file.service[0].key, "D");
+        assert_eq!(file.service[1].key, "E");
         assert!(file.service[0].slides[0].chords_body.contains("[D]"));
         assert!(file.service[0].notes.is_empty());
         snapshot.songs[0].title = "Nueva biblioteca".into();
@@ -66,6 +73,24 @@ mod tests {
             published.service_file().unwrap().service[0].id,
             file.service[0].id
         );
+        let mut operator = AppSnapshot {
+            service: file.service,
+            ..Default::default()
+        };
+        operator.step_live(1);
+        for (index, text, key) in [
+            (0, "Letra", "D"),
+            (0, "Coro fijado", "D"),
+            (1, "Letra", "E"),
+            (1, "Coro fijado", "E"),
+        ] {
+            let entry = operator.live_entry().unwrap();
+            let cursor = operator.live.as_ref().unwrap();
+            assert_eq!(entry.id, operator.service[index].id);
+            assert_eq!(entry.key, key);
+            assert_eq!(entry.slides[cursor.slide_index].body, text);
+            operator.step_live(1);
+        }
     }
 
     #[test]

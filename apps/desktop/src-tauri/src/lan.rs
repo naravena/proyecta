@@ -595,6 +595,7 @@ fn sanitize_lan_entry(entry: &mut lumenstage_core::ServiceEntry, stage: bool) {
 }
 
 fn state_for_role(mut snapshot: AppSnapshot, stage: bool) -> AppSnapshot {
+    snapshot.public_lyrics_hold = None;
     snapshot.songs.clear();
     snapshot.bible_modules.clear();
     snapshot.projection_history.clear();

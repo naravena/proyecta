@@ -1,5 +1,10 @@
 # Estado
 
+## S8 · Auditoría transversal en curso
+
+- [Informe vivo](docs/audit/S8.md): S8-A contrastó los cinco requisitos prioritarios y reprodujo S8-001 (corrección visible sin emitir); cambio y regresión local aplicados. La matriz registra 245 escenarios, sin validar aceptación física.
+- Próximo corte: inventario y revisión transversal; no se ha iniciado S9 ni efectuado push o despliegue.
+
 ## Checklist S7.7 · Accesibilidad, Biblia y administración
 
 | Bloque | Estado | Evidencia y siguiente acción |
