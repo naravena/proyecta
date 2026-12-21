@@ -239,8 +239,8 @@ Característica: Persistencia
     # Entorno: Windows y Android; Rust/SQLite local con medios externos, sin servicios externos
     # Prueba: crates/songbook-store/src/backup.rs :: transactional_restore_handles_media_relocation_rollback_and_zero_outbox_writes
     Dado un almacén local con caché/cola previa y una copia con recursos embebidos y grandes ausentes
-    Cuando se relocaliza un medio por SHA-256, se induce un fallo de escritura en SQLite y luego se restaura correctamente
-    Entonces el fallo revierte base y recursos externos sin cambios parciales y la restauración válida no añade operaciones a outbox ni sesiones
+    Cuando se relocaliza un medio por SHA-256, se inducen un fallo en SQLite y un conflicto en el destino de un medio, y luego se restaura correctamente
+    Entonces esos fallos dejan intactos la biblioteca y los recursos preexistentes y la restauración válida no añade operaciones a outbox ni sesiones
 
   @QA-PST-031 @P0 @integración @automatizada
   Escenario: Recuperación de base dañada conserva original con marca temporal, distingue causas y recupera sin bucle ni reemplazo silencioso

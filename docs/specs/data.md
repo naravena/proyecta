@@ -20,6 +20,9 @@ Estado: bloque 8 de S6 ratificado; respaldo y restauración nuevos pendientes.
 
 [Persistencia Desktop](../../apps/desktop/src-tauri/src/persistence.rs), [migrador central](../../tools/turso/migrations.mjs) y [migraciones](../../database/migrations/).
 
+En la restauración nativa, un fallo al instalar un medio no debe confirmar
+cambios en la biblioteca local ni sustituir un recurso preexistente (QA-PST-030).
+
 No asumir que el respaldo de canciones contiene repertorios. La restauración sintética no prueba actualización de APK firmada ni restauración remota.
 
 

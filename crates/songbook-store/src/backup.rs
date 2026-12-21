@@ -1200,6 +1200,8 @@ pub fn apply_backup_archive_to_store(
         .assets_dir
         .join(format!(".restore-staging-{}", Uuid::new_v4()));
     let mut staged_files: Vec<(Uuid, PathBuf, PathBuf)> = Vec::new();
+    let mut created_media = Vec::new();
+    let mut library_committed = false;
     let mut resolved_media_paths: BTreeMap<Uuid, PathBuf> = BTreeMap::new();
     let mut missing_media_ids: BTreeSet<Uuid> = BTreeSet::new();
 
@@ -1219,6 +1221,10 @@ pub fn apply_backup_archive_to_store(
                             "El archivo seleccionado para {} no coincide con la huella SHA-256 original",
                             media_ref.name
                         ));
+                    }
+                    if let Some(existing) = existing_by_sha.get(&media_ref.sha256) {
+                        resolved_media_paths.insert(media_ref.id, existing.clone());
+                        continue;
                     }
                     fs::create_dir_all(&staging_dir).map_err(|e| e.to_string())?;
                     let safe_name = format!(
@@ -1289,8 +1295,23 @@ pub fn apply_backup_archive_to_store(
             )
             .map_err(|e| format!("Error al guardar variante desvinculada: {e}"))?;
         }
+        for (id, from, to) in &staged_files {
+            let mut install = || -> std::io::Result<()> {
+                let mut source = fs::File::open(from)?;
+                let mut destination = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(to)?;
+                created_media.push(to.clone());
+                std::io::copy(&mut source, &mut destination)?;
+                destination.sync_all()
+            };
+            install().map_err(|e| format!("No se pudo instalar recurso restaurado: {e}"))?;
+            resolved_media_paths.insert(*id, to.clone());
+        }
         tx.commit()
             .map_err(|e| format!("Error al confirmar la restauración en SQLite: {e}"))?;
+        library_committed = true;
 
         write_restored_variants_to_api_scope(
             &active_scopes,
@@ -1298,16 +1319,6 @@ pub fn apply_backup_archive_to_store(
             &state.singer_keys,
             &state.known_base_song_ids,
         )?;
-
-        if !staged_files.is_empty() {
-            fs::create_dir_all(paths.assets_dir).map_err(|e| e.to_string())?;
-            for (id, from, to) in &staged_files {
-                fs::rename(from, to)
-                    .map_err(|e| format!("No se pudo mover recurso restaurado: {e}"))?;
-                resolved_media_paths.insert(*id, to.clone());
-            }
-        }
-        let _ = fs::remove_dir_all(&staging_dir);
 
         let mut restored_service = if outcome.service_applied {
             state.service.clone()
@@ -1331,8 +1342,18 @@ pub fn apply_backup_archive_to_store(
         })
     })();
 
-    if let Err(err) = stage_result {
-        let _ = fs::remove_dir_all(&staging_dir);
+    let _ = fs::remove_dir_all(&staging_dir);
+    if let Err(mut err) = stage_result {
+        if !library_committed {
+            for path in created_media {
+                if let Err(cleanup) = fs::remove_file(&path) {
+                    err.push_str(&format!(
+                        "; no se pudo retirar {}: {cleanup}",
+                        path.display()
+                    ));
+                }
+            }
+        }
         return Err(err);
     }
     stage_result
@@ -2363,6 +2384,33 @@ mod tests {
                 .execute_batch("DROP TRIGGER fail_restore;")
                 .unwrap();
         }
+        let occupied = assets_dst.join(format!("{vid_id}-grande.mp4"));
+        fs::create_dir(&occupied).unwrap();
+        let original = occupied.join("original.txt");
+        fs::write(&original, b"preservar").unwrap();
+        let error = apply_backup_archive_to_store(
+            paths.clone(),
+            &archive_bytes,
+            None,
+            BackupPlatform::DesktopWindows,
+            &req,
+            &relocated,
+            &NativeCurrentState::default(),
+        )
+        .err()
+        .expect("debe fallar al instalar el medio con destino ocupado");
+        assert!(error.contains("recurso restaurado"), "{error}");
+        assert!(SongbookStore::open(&db_dst)
+            .unwrap()
+            .load()
+            .unwrap()
+            .songs
+            .is_empty());
+        assert_eq!(fs::read(&original).unwrap(), b"preservar");
+        assert_eq!(fs::read_dir(&assets_dst).unwrap().count(), 1);
+        fs::remove_file(original).unwrap();
+        fs::remove_dir(occupied).unwrap();
+
         let res = apply_backup_archive_to_store(
             paths,
             &archive_bytes,
