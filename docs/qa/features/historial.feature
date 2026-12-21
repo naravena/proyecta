@@ -85,8 +85,10 @@ Característica: Historial musical compartido, interpretaciones reales y estadí
 
   @QA-HIST-011 @P1 @componente @automatizada
   Escenario: Límites de paginación local con orden estable
-    # Entorno: Rust puro (lumenstage-core::history)
+    # Entorno: Rust puro y renderizadores Desktop/Ensayo PWA con Rust/WASM y datos sintéticos sin conexión
     # Prueba: crates/core-engine/src/history.rs :: local_page_boundaries_preserve_order_filters_and_totals
+    # Prueba: apps/desktop/tests/collaboration.mjs :: Desktop Fluent 2 S7.6: historial musical confirmado, confirmación guiada/improvisada, filtros y estadísticas
+    # Prueba: apps/ensayo/tests/local-api.test.mjs :: PWA y API local S7.6: confirmar offline sin proyectar, reconectar, filtrar dual y consultar /sync/history
     Dada una caché sintética de 99, 100, 101 o 1400 interpretaciones
     Cuando se recorren las páginas locales de 100 registros y se filtra por canción
     Entonces cada resultado aparece una vez en orden descendente y los totales no dependen de la página

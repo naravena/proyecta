@@ -4,20 +4,30 @@
 
 | Bloque | Estado | Evidencia y siguiente acción |
 |---|---|---|
-| A · Historial S7.6 | implementado | Los dos clientes locales fijaban `offset: 0`; desde 101 filas la cola de resultados quedaba inaccesible sin conexión. Usaban UTC para «hoy»; Madrid podía quedar un día por delante. Paginación y fecha civil corregidas; 4 pruebas Rust de historial, 9 instantes Bun y 15 integraciones de clientes correctas. |
-| B · Desktop teclado | pendiente | Revisar foco, diálogos y atajos. |
-| C · Ensayo accesible | pendiente | Revisar zoom y lectura. |
-| D · Directo | pendiente | Comprobar navegación y privacidad. |
-| E · Biblia offline | pendiente | Verificar servicio, negro y navegación. |
-| F · OSIS | pendiente | Ampliar sintéticos; edición real requiere fixture autorizado. |
-| G · Portal y backoffice | pendiente | Validar límites entre ámbitos. |
-| H · Recuperación | pendiente | Validar ciclo temporal contra API local. |
-| I · Cobertura | en curso | QA-HIST-011/012 incorporados. |
-| J · Aceptación | pendiente | Distinguir simulación, integración y aceptación física. |
+| A · Historial S7.6 | verificado | Ambos clientes fijaban `offset: 0`: desde la fila 101 quedaba historial inaccesible offline. También usaban UTC para «hoy». Corregidos paginación, límites y retorno a página 1 al filtrar, y fecha civil del dispositivo; cada actuación conserva la zona sellada. Rust: 99/100/101/1400 filas, orden, filtros y totales; ambos clientes recorren 101 filas con Rust/WASM. Bun: nueve instantes en Madrid y cambios de DST, mes y año. Workerd confirma idempotencia; el total excluye anulaciones y pendientes y no se multiplica por participante. |
+| B · Desktop teclado | implementado | Diálogos nativos con nombre, cancelación y retorno de foco; se conserva el foco del botón al actualizar el directo y se anuncian errores de IPC. WebView2 verifica Espacio, Escape y foco. Falta recorrido completo con teclado físico, Narrador/NVDA y DPI alto. |
+| C · Ensayo accesible | implementado | Se permite zoom; Chromium y WebKit verifican lector al 100/150/200 % en móvil estrecho, horizontal y tablet: controles ≥44 px con nombre y acordes alineados. Ensayo UI con Rust/SQLite pasa 9/9. Pendientes TalkBack, VoiceOver, teclado virtual y contraste/orden de lectura en dispositivo. No es certificación WCAG 2.2 AA. |
+| D · Directo | verificado | WebView2: escribir en diálogo no adelanta ni envía contenido, Espacio activa el botón enfocado, Escape cancela; regresión de negro, director LAN, preview y privacidad. Los sondeos de Ensayo no anuncian cambios de recuento y hora de sincronización. Falta segundo monitor físico. |
+| E · Biblia offline | verificado | Comportamiento existente comprobado con Rust, SQLite y WebView2 sintéticos: dos ediciones, consultas y rangos, huecos, fragmentación y referencias, navegación, preview, servicio y negro independientes. No se añadió catálogo ni se descargaron traducciones. |
+| F · OSIS | bloqueado | Sintéticos correctos: Unicode, repetición idempotente, huecos, duplicados, capítulo vacío, JSON malformado y rollback de edición e índice ante fallo intermedio con reintento. Falta un OSIS autorizado (`PROYECTA_NTV_PATH` no configurada); la prueba real sigue omitida y no se sustituyó. |
+| G · Portal y backoffice | verificado | Separación existente comprobada con Website 9/9, Ensayo backoffice 4/4 y API local: sesión de iglesia/soporte sin evidencias privadas, sesión técnica sin operaciones de soporte, descargas autorizadas y no cacheadas. No se añadieron roles ni rutas. |
+| H · Recuperación | verificado | Workerd/libSQL sintético valida expiración, un uso, cambio obligatorio, revocación, auditoría, actualización atómica, no rotación en reintento y exclusión de cuentas sin contraseña. La confirmación humana está en el flujo de soporte; la entrega manual real no se ejecutó. No se restablecieron cuentas reales. |
+| I · Cobertura | verificado | [Trazabilidad](docs/qa/TRACEABILITY.md): 237 → 244 escenarios; 208 → 214 con cobertura automatizada declarada y 5 → 6 manuales. QA-ACC-001/002/003, QA-HIST-011/012, QA-BIB-009 y QA-WEB-111; límites, transiciones de sesión, matriz de permisos y fallos transaccionales. |
+| J · Aceptación | bloqueado | Regresión sintética ejecutada; cierre pendiente de OSIS autorizado y de las aceptaciones físicas del [protocolo S7.7](docs/STAGING.md#protocolo-reproducible-de-aceptación-física-s77). Las aceptaciones físicas previas siguen abiertas. |
+
+Regresión S7.7: núcleo 32/32, Desktop Rust 33/33 (+1 OSIS omitida),
+songbook-store 53/53 y turso-sync 9/9 por separado, WASM 3/3,
+clientes 15/15 más fecha civil Bun, WebView2 17/17, Ensayo 9/9,
+PWA Chromium/WebKit 20/20, PWA/API 5/5, API/Workerd 45/45, Website 9/9
+y recorrido Chromium correcto, backoffice 4/4, herramientas/contratos
+23/23, TypeScript, build web, Clippy de Desktop, formato Rust, paridad de
+clientes y `check-qa`. `target` superó 20 GiB de tamaño lógico; no se limpió.
 
 Deuda para S8 (no iniciada): medir el coste de transportar la instantánea
 del historial completo para cada consulta local y evaluar paginación en
-persistencia sin divergir del motor ni romper las colas offline.
+persistencia sin divergir del motor ni romper las colas offline. Para filas
+carentes de fecha sellada, revisar la paridad de la tabla de zonas del núcleo
+con IANA: las zonas no enumeradas caen a UTC; Madrid moderno se comprobó.
 
 ## Checklist S7.6 · Historial musical, interpretaciones y estadísticas
 

@@ -10,7 +10,7 @@ Estado: bloque 9 de S6 ratificado para el alcance indicado.
 | --- | --- | --- | --- |
 | REQ-UI-001 | observado | Los mandos principales permanecen utilizables con espacio reducido; el tema elegido se conserva. | QA-PST-022, QA-PRO-017, QA-OFF-009 |
 | REQ-UI-002 | observado | El espacio colaborativo permite navegar por sus secciones sin guardar incidentalmente. | QA-IGL-005 |
-| REQ-UI-003 | confirmado | Los flujos críticos de Desktop son utilizables con teclado y foco visible. En Ensayo y PWA, los controles de acceso, selección y lectura tienen nombres accesibles y son utilizables con texto ampliado y lector de pantalla. | — |
+| REQ-UI-003 | confirmado | Los flujos críticos de Desktop son utilizables con teclado y foco visible. En Ensayo y PWA, los controles de acceso, selección y lectura tienen nombres accesibles y son utilizables con texto ampliado y lector de pantalla. | QA-ACC-001, QA-ACC-002, QA-ACC-003 |
 
 ## Evidencia y límites
 
