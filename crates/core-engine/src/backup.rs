@@ -17,13 +17,6 @@ pub const MAX_MEDIA_ENTRY_BYTES: usize = 260 * 1024 * 1024;
 pub const MAX_ARCHIVE_ENTRIES: usize = 4096;
 pub const MAX_COMPRESSION_RATIO: u64 = 50;
 
-const ENC_ALGORITHM: &str = "argon2id-xchacha20poly1305";
-const PAYLOAD_MAGIC: &[u8] = b"PROYECTA-BACKUP-ENC-1\0";
-const MEDIA_MAGIC: &[u8] = b"PROYECTA-BACKUP-MEDIA-1\0";
-const ZIP_LFH_SIG: u32 = 0x0403_4b50;
-const ZIP_CDH_SIG: u32 = 0x0201_4b50;
-const ZIP_EOCD_SIG: u32 = 0x0605_4b50;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BackupPlatform {
@@ -948,54 +941,6 @@ pub fn relink_detached_variants(
     matched
 }
 
-const FORBIDDEN_SECRET_KEYS: &[&str] = &[
-    "session",
-    "sessiontoken",
-    "bearer",
-    "password",
-    "passphrase",
-    "vault",
-    "devicevault",
-    "devicekey",
-    "windowskey",
-    "apikey",
-    "secret",
-    "privatekey",
-    "sharedpublication",
-    "projectionhistory",
-    "cloudbinding",
-    "cloudconfig",
-    "apioutbox",
-    "apiblockedoperations",
-    "revocation",
-    "assignments",
-    "edid",
-    "rescuekey",
-];
-
-fn validate_no_forbidden_keys(value: &Value) -> Result<(), String> {
-    match value {
-        Value::Object(map) => {
-            for (k, v) in map {
-                let normalized = k.replace(['_', '-'], "").to_ascii_lowercase();
-                if FORBIDDEN_SECRET_KEYS.contains(&normalized.as_str()) {
-                    return Err(format!(
-                        "La copia contiene un campo excluido o sensible ({k}) y fue rechazada"
-                    ));
-                }
-                validate_no_forbidden_keys(v)?;
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                validate_no_forbidden_keys(item)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
 pub fn validate_safe_relative_path(path: &str) -> Result<(), String> {
     if path.is_empty() || path.len() > 512 {
         return Err("Ruta de copia vacía o demasiado larga".into());
@@ -1015,13 +960,6 @@ pub fn validate_safe_relative_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn is_valid_sha256_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 #[cfg(any(feature = "archive", test))]
 mod archive_impl {
     use super::*;
@@ -1035,6 +973,68 @@ mod archive_impl {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
     use zeroize::Zeroizing;
+
+    const ENC_ALGORITHM: &str = "argon2id-xchacha20poly1305";
+    const PAYLOAD_MAGIC: &[u8] = b"PROYECTA-BACKUP-ENC-1\0";
+    const MEDIA_MAGIC: &[u8] = b"PROYECTA-BACKUP-MEDIA-1\0";
+    const ZIP_LFH_SIG: u32 = 0x0403_4b50;
+    const ZIP_CDH_SIG: u32 = 0x0201_4b50;
+    const ZIP_EOCD_SIG: u32 = 0x0605_4b50;
+
+    const FORBIDDEN_SECRET_KEYS: &[&str] = &[
+        "session",
+        "sessiontoken",
+        "bearer",
+        "password",
+        "passphrase",
+        "vault",
+        "devicevault",
+        "devicekey",
+        "windowskey",
+        "apikey",
+        "secret",
+        "privatekey",
+        "sharedpublication",
+        "projectionhistory",
+        "cloudbinding",
+        "cloudconfig",
+        "apioutbox",
+        "apiblockedoperations",
+        "revocation",
+        "assignments",
+        "edid",
+        "rescuekey",
+    ];
+
+    fn validate_no_forbidden_keys(value: &Value) -> Result<(), String> {
+        match value {
+            Value::Object(map) => {
+                for (k, v) in map {
+                    let normalized = k.replace(['_', '-'], "").to_ascii_lowercase();
+                    if FORBIDDEN_SECRET_KEYS.contains(&normalized.as_str()) {
+                        return Err(format!(
+                            "La copia contiene un campo excluido o sensible ({k}) y fue rechazada"
+                        ));
+                    }
+                    validate_no_forbidden_keys(v)?;
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    validate_no_forbidden_keys(item)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn is_valid_sha256_hex(value: &str) -> bool {
+        value.len() == 64
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }
 
     pub fn sha256_hex(bytes: &[u8]) -> String {
         let digest = Sha256::digest(bytes);
