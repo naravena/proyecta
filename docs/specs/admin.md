@@ -11,7 +11,7 @@ Estado: bloque 9 de S6 ratificado para el alcance indicado.
 | REQ-ADMIN-001 | observado | El portal privado solo consulta y exporta evidencias autorizadas, sin ejecutar contenido activo de los informes. | QA-WEB-101, QA-WEB-102, QA-WEB-104, QA-WEB-106, QA-WEB-107 |
 | REQ-ADMIN-002 | observado | El backoffice de iglesias y claves temporales requiere autorización de plataforma y sus rutas no se almacenan en la caché offline. | QA-WEB-108, QA-WEB-109 |
 | REQ-ADMIN-003 | confirmado | El superadministrador restablece desde el backoffice las contraseñas de las cuentas autorizadas según REQ-ID-011. Entrega la credencial al usuario por el medio que acuerde con el administrador de iglesia solicitante, como correo o teléfono. Proyecta no necesita enviar esos mensajes automáticamente. | QA-WEB-110 |
-| REQ-ADMIN-004 | confirmado | El portal técnico y el backoffice de iglesias permanecen separados: acceso a evidencias técnicas no autoriza la gestión de integrantes o credenciales, y administrar una iglesia no concede acceso a evidencias privadas. | QA-WEB-110 |
+| REQ-ADMIN-004 | confirmado | El portal técnico y el backoffice de iglesias permanecen separados: acceso a evidencias técnicas no autoriza la gestión de integrantes o credenciales, y administrar una iglesia no concede acceso a evidencias privadas. | QA-WEB-109, QA-WEB-110, QA-WEB-111 |
 
 ## Evidencia y límites
 

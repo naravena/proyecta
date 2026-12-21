@@ -37,7 +37,9 @@ test('service worker no intercepta rutas administrativas', async () => {
   let fetchHandler: (event: unknown) => void = () => { throw new Error('No fetch handler'); };
   const self = { registration: { scope: 'https://ensayo.example/' }, PUBLIC_ASSETS: ['./index.html'], addEventListener(type: string, handler: (event: unknown) => void) { if (type === 'fetch') fetchHandler = handler; } };
   new Function('self', 'importScripts', sw)(self, () => {});
-  let intercepted = false;
-  fetchHandler({ request: { method: 'GET', url: 'https://ensayo.example/admin/churches', mode: 'navigate', headers: new Headers() }, respondWith() { intercepted = true; } });
-  expect(intercepted).toBe(false);
+  for (const path of ['/admin', '/admin/', '/admin/churches', '/admin/churches/devices?userId=synthetic', '/admin/actions/101/artifact/202']) {
+    let intercepted = false;
+    fetchHandler({ request: { method: 'GET', url: 'https://ensayo.example' + path, mode: 'navigate', headers: new Headers() }, respondWith() { intercepted = true; } });
+    expect(intercepted).toBe(false);
+  }
 });

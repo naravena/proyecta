@@ -176,6 +176,16 @@ test('Soporte de dispositivos exige una sesión separada y una revocación confi
   const support=login.headers.get('Set-Cookie')!.split(';')[0];
   expect(support).toStartWith('__Host-proyecta_device_support=');
   expect((await send('/admin/docs',support)).status).toBe(303);
+  for (const resource of ['/admin/actions/101/report/202?format=json', '/admin/actions/101/artifact/202']) {
+    const denied = await send(resource, support);
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get('Cache-Control')).toBe('private, no-store');
+  }
+  const churchSession = await handle(new Request(origin + '/admin/docs', {
+    headers: { Authorization: 'Bearer synthetic-church-session' },
+  }), supportEnv, fake);
+  expect(churchSession.status).toBe(303);
+  expect(calls).toHaveLength(0);
   const response=await send(path+query,support);
   const content=await response.text();
   expect(response.headers.get('Cache-Control')).toContain('no-store');
@@ -195,4 +205,7 @@ test('Soporte de dispositivos exige una sesión separada y una revocación confi
   expect((await send(path+'/remove'+query,support,{})).status).toBe(400);
   expect((await send(path+'/remove'+query,support,{confirm:'yes'})).status).toBe(303);
   expect(calls.slice(-3).map(call=>call.split(' ')[0])).toEqual(['POST','PATCH','DELETE']);
+  const logout = await send(path + '/logout' + query, `${portal}; ${support}`, {});
+  expect(logout.headers.get('Set-Cookie')).toMatch(/^__Host-proyecta_device_support=.+Max-Age=0/);
+  expect(await hasSession(new Request(origin, { headers: { Cookie: portal } }), supportEnv)).toBe(true);
 });

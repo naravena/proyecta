@@ -83,8 +83,20 @@ Característica: Portal web de Proyecta
     # Entorno: workerd/libSQL locales y backoffice con API simulada; aceptación física pendiente
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd: platform member CRUD is scoped, versioned and audited
     # Prueba: apps/api/tests/runtime.test.mjs :: workerd: platform resets an existing password without restoring administrative authority
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd backoffice: temporary credentials expire, limit attempts and reset is transactional
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd backoffice: reset retry never silently rotates an issued temporary credential
     # Prueba: apps/website/tests/website.test.ts :: Soporte de dispositivos exige una sesión separada y una revocación confirmada
     Dada una sesión de soporte independiente del portal técnico
     Cuando se crea, renombra o da de baja un integrante en su iglesia, o se restablece una contraseña existente
     Entonces el alta es idempotente, se comprueba la versión y se auditan las modificaciones
     Y la contraseña temporal exige sustitución, revoca sesiones y no concede un rol nuevo
+
+  @QA-WEB-111 @P0 @integración_de_sistemas @automatizada
+  Escenario: Portal técnico, sesiones de iglesia y soporte no intercambian autoridad
+    # Entorno: handlers Website y Service Worker sintéticos; autorización de plataforma en workerd/libSQL local
+    # Prueba: apps/website/tests/website.test.ts :: Soporte de dispositivos exige una sesión separada y una revocación confirmada
+    # Prueba: apps/ensayo/tests/backoffice.test.ts :: service worker no intercepta rutas administrativas
+    # Prueba: apps/api/tests/runtime.test.mjs :: workerd backoffice: only the configured platform administrator lists churches and resets a church administrator
+    Dadas credenciales independientes para el portal técnico, el soporte y una sesión de iglesia
+    Cuando se consulta documentación, informes, artefactos o rutas de administración desde otro ámbito
+    Entonces el acceso se deniega sin consultar la fuente privada, cerrar soporte no elimina la sesión técnica y las rutas administrativas no se sirven desde la caché
