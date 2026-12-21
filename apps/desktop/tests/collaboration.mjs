@@ -703,7 +703,16 @@ let browser;
           await page.evaluate(async () => {
             // @ts-ignore Served by the synthetic test server.
             const { mountSharedWorkspace } = await import('/collaboration-workspace.js');
-            mountSharedWorkspace(document.body, { invoke: /** @type {any} */ (window).native });
+            const send = /** @type {any} */ (window).native;
+            mountSharedWorkspace(document.body, { invoke: async (/** @type {string} */ command, /** @type {any} */ args) => {
+              const { request } = args;
+              if (request?.action !== 'documents' || request.kind !== 'performance') return send(command, args);
+              const { active } = await send(command, { request: { action: 'status' } });
+              return Array.from({ length: 101 }, (_, index) => {
+                const id = String(index).padStart(3, '0');
+                return { document: { id, bandId: active.bandId, eventId: 'offline-event', timezone: 'Europe/Madrid', songId: 'offline-song', songTitle: `Registro ${id}`, performedAt: '2025-01-01T10:00:00Z' } };
+              }).filter(({ document }) => document.id > request.after).slice(0, 100);
+            } });
           });
           await page.getByLabel('Clave local (mínimo 12 caracteres)').fill('synthetic local phrase');
           await page.getByRole('button', { name: 'Desbloquear almacén anterior' }).click();
@@ -711,6 +720,19 @@ let browser;
           await page.getByRole('button', { name: 'Abrir perfil y banda' }).click();
           await page.getByRole('button', { name: 'Historial musical' }).click();
           await page.getByText('Separado del historial local de proyección', { exact: false }).waitFor();
+          await page.getByText('Registros 1–100 de 101').waitFor();
+          await page.getByRole('button', { name: 'Página siguiente' }).press('Enter');
+          await page.getByText('Registros 101–101 de 101').waitFor();
+          assert.equal(await page.getByRole('button', { name: 'Página siguiente' }).isDisabled(), true);
+          await page.getByText('Registro 000', { exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Página anterior' }).press('Enter');
+          await page.getByText('Registros 1–100 de 101').waitFor();
+          await page.getByRole('button', { name: 'Página siguiente' }).click();
+          await page.getByText('Registros 101–101 de 101').waitFor();
+          await page.locator('#hist-filter-form select[name="status"]').selectOption('voided-only');
+          await page.getByText('Sin interpretaciones confirmadas para los filtros actuales.').waitFor();
+          await page.locator('#hist-filter-form select[name="status"]').selectOption('all');
+          await page.getByText('Registros 1–100 de 101').waitFor();
 
           // Confirmar interpretación improvisada con tono desconocido y modulaciones
           await page.getByRole('tab', { name: 'Confirmar' }).click();

@@ -176,17 +176,19 @@ function casesForEngine(engine) {
           const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
           await page.goto(server.baseUrl);
           await page.waitForFunction(() => !document.querySelector('.startup'));
+          assert.doesNotMatch(await page.locator('meta[name=viewport]').getAttribute('content') ?? '', /user-scalable=no|maximum-scale=1(?:\.0+)?(?:[,\s]|$)/);
           await page.evaluate(async () => {
             const { state } = await import('/state.js');
             const { readerMarkup } = await import('/reader.js');
             const { shell } = await import('/shell.js');
-            const song = { id: 'test', title: 'Canción', key: 'C', slides: [{ body: 'Letra' }] };
+            const song = { id: 'test', title: 'Canción', key: 'C', slides: [{ body: 'Letra de ensayo', chordsBody: '[C]Letra [G]de ensayo' }] };
             state.library = { songs: [song], setlists: [] };
+            state.showChords = true;
             const app = document.querySelector('#app');
             if (!app) throw new Error('Falta la aplicación');
             app.innerHTML = shell(readerMarkup(song, { id: song.id, semitones: 0 }), { reading: true });
           });
-          for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1200, height: 900 }]) {
+          for (const viewport of [{ width: 320, height: 640 }, { width: 844, height: 390 }, { width: 1200, height: 900 }]) {
             await page.setViewportSize(viewport);
             for (const theme of ['light', 'dark']) {
               await page.locator('html').evaluate((element, value) => { element.dataset.theme = value; }, theme);
@@ -200,6 +202,23 @@ function casesForEngine(engine) {
               assert.ok(bounds && nav && (bounds.y + bounds.height <= nav.y || bounds.x >= nav.x + nav.width));
               assert.equal(await bar.evaluate(element => getComputedStyle(element).position), 'fixed');
             }
+            for (const percentage of [100, 150, 200]) {
+              await page.locator('html').evaluate((element, size) => { element.style.fontSize = size + '%'; }, percentage);
+              for (const action of ['transpose-up', 'transpose-down']) {
+                const control = page.locator(`[data-action="${action}"]`);
+                const box = await control.boundingBox();
+                assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= viewport.width);
+                assert.ok(await control.getAttribute('aria-label'));
+              }
+              const chart = page.getByLabel('Letra con acordes, desplazamiento horizontal');
+              assert.equal(await chart.getAttribute('tabindex'), '0');
+              for (const unit of await chart.locator('.chord-unit').all()) {
+                const chord = await unit.locator('b').boundingBox();
+                const lyric = await unit.locator('span').boundingBox();
+                assert.ok(chord && lyric && Math.abs(chord.x - lyric.x) < 1 && chord.y < lyric.y);
+              }
+            }
+            await page.locator('html').evaluate(element => { element.style.fontSize = ''; });
           }
         });
       },

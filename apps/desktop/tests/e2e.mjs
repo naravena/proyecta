@@ -522,8 +522,9 @@ const desktopCases = smokeOnly ? [{
         await operator.keyboard.press('ArrowLeft');
         await projector.locator('.projector-content').filter({ hasText: 'Diapo uno' }).waitFor();
 
-        await operator.locator('[data-action="blank"]').click();
+        await operator.locator('[data-action="blank"]').press('Space');
         await projector.locator('.projector-view.blackout').waitFor();
+        await operator.locator('[data-action="blank"][aria-pressed="true"]:focus').waitFor();
         assert.equal(await projector.locator('.projector-content').count(), 0);
         await operator.locator('.slide-chip', { hasText: 'Diapo uno' }).click();
         const blackSnapshot = await desktopInvoke(operator, 'go_live');
@@ -548,10 +549,15 @@ const desktopCases = smokeOnly ? [{
         const reopened = await waitForView(browser, 'projector', describeFailure);
         await reopened.locator('.projector-content', { hasText: 'Diapo uno' }).waitFor();
         await operator.bringToFront();
-        await operator.locator('[data-action="edit-service-metadata"]').click();
-        await operator.locator('#service-name').focus();
+        const serviceDetails = operator.locator('[data-action="edit-service-metadata"]');
+        await serviceDetails.press('Space');
+        await operator.getByRole('dialog', { name: 'Datos del servicio' }).waitFor();
+        await operator.locator('#service-name').press('Space');
+        await operator.locator('#service-name').press('ArrowRight');
+        assert.match(await reopened.locator('.projector-content').innerText(), /Diapo uno/);
         await operator.keyboard.press('Escape');
         await operator.locator('#service-name').waitFor({ state: 'detached', timeout: 5000 });
+        await operator.locator('[data-action="edit-service-metadata"]:focus').waitFor();
         assert.match(await reopened.locator('.projector-content').innerText(), /Diapo uno/);
 
         await operator.keyboard.press('Escape');

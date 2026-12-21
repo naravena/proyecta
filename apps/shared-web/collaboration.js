@@ -72,9 +72,15 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
   const dialog = document.createElement("dialog");
   dialog.className = desktop ? "shared-dialog shared-dialog-desktop" : "shared-dialog";
   const heading = document.createElement("h2");
+  heading.id = `shared-title-${crypto.randomUUID()}`;
   heading.textContent = "Biblioteca compartida";
+  dialog.setAttribute("aria-labelledby", heading.id);
   const message = document.createElement("p");
   message.setAttribute("role", "status");
+  const syncDetails = document.createElement("p");
+  syncDetails.setAttribute("role", "status");
+  syncDetails.setAttribute("aria-live", "off");
+  syncDetails.hidden = true;
   const alert = document.createElement("p");
   alert.className = "shared-error";
   alert.setAttribute("role", "alert");
@@ -111,7 +117,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       else item.removeAttribute("aria-current");
     }
   }
-  dialog.append(header, message, progress, alert, navigation, body);
+  dialog.append(header, message, syncDetails, progress, alert, navigation, body);
   document.body.append(dialog);
   dialog.addEventListener("close", () => {
     onChange?.().catch(() => {});
@@ -131,12 +137,14 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     const pending = active?.pending?.length;
     const count = active?.availableSongs;
     const last = active?.lastSyncMs;
-    message.textContent = [
-      loading ? "Cargando canciones y repertorios disponibles" : active.connection,
+    const connection = loading ? "Cargando canciones y repertorios disponibles" : active.connection ?? "";
+    if (message.textContent !== connection) message.textContent = connection;
+    syncDetails.textContent = [
       Number.isInteger(count) ? `${count} canciones disponibles` : "",
       pending ? `${pending} cambios pendientes` : "",
       last ? `Última sincronización: ${new Date(last).toLocaleString()}` : "",
     ].filter(Boolean).join(" · ");
+    syncDetails.hidden = !syncDetails.textContent;
     const syncing = loading || ["authentication", "download", "apply"].includes(active?.phase);
     progress.hidden = !syncing;
     if (syncing) {
@@ -188,7 +196,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
   const bandOperations = new Map();
   const setBusy = () => {
     for (const control of dialog.querySelectorAll("button"))
-      if (!control.matches("[data-always-available]")) control.disabled = busy > 0;
+      if (!control.matches("[data-always-available]")) control.disabled = busy > 0 || control.hasAttribute("data-unavailable");
   };
   const safely = (fn) => async () => {
     alert.textContent = "";
@@ -312,6 +320,7 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
     state = report;
     progress.hidden = true;
     message.textContent = "";
+    syncDetails.hidden = true;
     body.replaceChildren();
     navigation.replaceChildren();
     panes = new Map();

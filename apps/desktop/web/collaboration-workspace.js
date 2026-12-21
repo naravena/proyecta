@@ -148,7 +148,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   const setBusy = (delta) => {
     busy = Math.max(0, busy + delta);
     for (const btn of root.querySelectorAll("button")) {
-      if (btn.dataset.shared !== "close") btn.disabled = busy > 0;
+      if (btn.dataset.shared !== "close") btn.disabled = busy > 0 || btn.hasAttribute("data-unavailable");
     }
   };
 

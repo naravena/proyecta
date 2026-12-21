@@ -297,9 +297,37 @@ window.addEventListener("pointerup", endRailResize);
 window.addEventListener("pointercancel", endRailResize);
 window.addEventListener("blur", () => { resizePointer = null; });
 
-const overlay = document.createElement("div");
+const overlay = document.createElement("dialog");
 overlay.id = "overlay";
 document.body.append(overlay);
+
+let modalOpener;
+function openOperatorModal(markup) {
+  if (!overlay.open) {
+    const active = document.activeElement;
+    modalOpener = active.closest("details:not([open])")?.querySelector("summary") || active;
+  }
+  overlay.innerHTML = markup;
+  const heading = overlay.querySelector("h2");
+  heading.id = "operator-modal-title";
+  overlay.setAttribute("aria-labelledby", heading.id);
+  if (!overlay.open) overlay.showModal();
+  else overlay.querySelector("button, input, select, textarea")?.focus();
+}
+
+function closeOperatorModal() {
+  if (!overlay.open) return;
+  overlay.close();
+  overlay.replaceChildren();
+  if (modalOpener?.isConnected) modalOpener.focus();
+  else app.querySelector('nav [aria-current="page"]')?.focus();
+  modalOpener = null;
+}
+
+overlay.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeOperatorModal();
+});
 
 const esc = (value = "") => String(value).replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -476,13 +504,16 @@ function renderControlDock(previewEntry, previewSlide, liveEntry) {
   const status = projectionStatus(liveEntry, liveSlide);
   return '<footer class="v0-control-dock" aria-label="Controles persistentes de proyección">' +
     '<div class="v0-dock-status"><span class="live-indicator ' + status.state + '"><i></i>' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Sin proyección") + '</strong><span>' + (previewEntry ? "Selección: " + esc(previewEntry.title) + (previewSlide?.label ? " · " + esc(previewSlide.label) : "") : "Selecciona una diapositiva") + '</span></div>' +
-    '<div class="v0-dock-controls"><button class="btn" data-action="prev-live" title="Anterior (flecha izquierda)">← Anterior</button><button class="btn primary" data-action="go-live" ' + (previewSlide ? "" : "disabled") + '>Proyectar selección <kbd>Enter</kbd></button><button class="btn" data-action="next-live" title="Siguiente (flecha derecha)">Siguiente →</button><span class="v0-dock-divider"></span><button class="btn ' + (state.blankMode === "black" ? "is-selected" : "") + '" data-action="blank">' + (state.blankMode === "black" ? "Mostrar pantalla" : "Pantalla negra") + '</button><button class="btn ' + (projectorOpen ? "is-projector-open" : "") + '" data-action="toggle-projector">' + (projectorOpen ? "Cerrar proyección" : "Abrir proyección") + '</button></div>' +
+    '<div class="v0-dock-controls"><button class="btn" data-action="prev-live" title="Anterior (flecha izquierda)">← Anterior</button><button class="btn primary" data-action="go-live" ' + (previewSlide ? "" : "disabled") + '>Proyectar selección <kbd>Enter</kbd></button><button class="btn" data-action="next-live" title="Siguiente (flecha derecha)">Siguiente →</button><span class="v0-dock-divider"></span><button class="btn ' + (state.blankMode === "black" ? "is-selected" : "") + '" data-action="blank" aria-pressed="' + (state.blankMode === "black") + '">' + (state.blankMode === "black" ? "Mostrar pantalla" : "Pantalla negra") + '</button><button class="btn ' + (projectorOpen ? "is-projector-open" : "") + '" data-action="toggle-projector">' + (projectorOpen ? "Cerrar proyección" : "Abrir proyección") + '</button></div>' +
     '<div class="v0-dock-tools"><button class="small-btn" data-action="send-alert">Aviso</button>' + (state.alert ? '<button class="small-btn alert-dismiss" data-action="clear-alert">Quitar aviso</button>' : "") + (lanInfo.running ? '<button class="small-btn" data-action="director-stop">' + (lanInfo.directorStopped ? 'Reactivar dirección' : 'Parar dirección') + '</button>' : '') + '<span class="v0-shortcut-hint">' + (state.lastNavigator ? 'Último cambio: ' + (state.lastNavigator === 'director' ? 'director' : 'operador') : '← / → · Espacio') + '</span></div></footer>';
 }
-function notify(message) {
-  let node = document.querySelector(".toast");
-  if (!node) { node = document.createElement("div"); node.className = "toast"; node.setAttribute("role", "status"); node.setAttribute("aria-live", "polite"); document.body.append(node); }
+function notify(message, error = false) {
+  document.querySelector(".toast")?.remove();
+  const node = document.createElement("div");
+  node.className = "toast";
+  node.setAttribute("role", error ? "alert" : "status");
   node.textContent = message;
+  (overlay.open ? overlay : document.body).append(node);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.remove(), 2800);
 }
@@ -496,7 +527,7 @@ function showLanLinks() {
   const stage = cards(lanInfo.stageUrls, lanInfo.stageQrSvgs || [], "Vista de escenario", "Abre la vista privada para quien dirige la reunión.");
   const director = cards(lanInfo.directorUrls || [], lanInfo.directorQrSvgs || [], "Dirección musical", "Comparte este enlace solo con el director. Sus saltos cambian el directo sin confirmación.");
   const noAddress = !control && !stage ? `<div class="lan-empty"><strong>No se encontró una dirección de esta red</strong><p>Comprueba que el PC está conectado a la Wi-Fi o red local y vuelve a abrir esta ventana.</p></div>` : "";
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal lan-modal"><h2>Conectar dispositivos por LAN</h2><p>El móvil o la tablet deben estar en la misma red que este PC. LAN funciona solo en la red local, no por Internet. Para acceso remoto utiliza la app web conectada a la iglesia.</p><div class="lan-access-note"><strong>Acceso privado</strong><span>Comparte cada QR solo con la persona adecuada.</span></div><div class="lan-cards">${control}${stage}${director}</div>${noAddress}<p class="lan-firewall-note">Si Windows pregunta, permite la conexión en redes privadas.</p><div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn" data-action="director-stop">${lanInfo.directorStopped ? "Reactivar dirección" : "Parar mando de dirección"}</button><button class="btn danger" data-action="lan-stop">Detener servidor LAN</button></div></section></div>`;
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal lan-modal"><h2>Conectar dispositivos por LAN</h2><p>El móvil o la tablet deben estar en la misma red que este PC. LAN funciona solo en la red local, no por Internet. Para acceso remoto utiliza la app web conectada a la iglesia.</p><div class="lan-access-note"><strong>Acceso privado</strong><span>Comparte cada QR solo con la persona adecuada.</span></div><div class="lan-cards">${control}${stage}${director}</div>${noAddress}<p class="lan-firewall-note">Si Windows pregunta, permite la conexión en redes privadas.</p><div class="modal-footer"><button class="btn" data-modal-cancel>Cerrar</button><button class="btn" data-action="director-stop">${lanInfo.directorStopped ? "Reactivar dirección" : "Parar mando de dirección"}</button><button class="btn danger" data-action="lan-stop">Detener servidor LAN</button></div></section></div>`);
 }
 
 async function copyLanUrl(button) {
@@ -569,7 +600,7 @@ async function call(name, args = {}) {
     }
     return result;
   } catch (error) {
-    notify(typeof error === "string" ? error : "No se pudo completar la acción");
+    notify(typeof error === "string" ? error : "No se pudo completar la acción", true);
     throw error;
   }
 }
@@ -602,6 +633,11 @@ function render(previousState) {
   else if (view === "projector") renderProjector();
   else if (view === "stage") renderStage();
   else {
+    const focused = document.activeElement;
+    const action = focused instanceof HTMLButtonElement && app.contains(focused) && focused.dataset.action;
+    const focusSelector = action ? ["action", "id", "index", "delta"].reduce((selector, key) =>
+      focused.dataset[key] === undefined ? selector : selector + `[data-${key}="${CSS.escape(focused.dataset[key])}"]`, "button") : null;
+    const focusPeers = focusSelector ? [...app.querySelectorAll(focusSelector)] : [];
     const previewOnly = workspace === "service" && previousState?.preview
       && previousState.preview.entryId === state.preview?.entryId
       && JSON.stringify({ ...previousState, preview: state.preview, version: state.version }) === JSON.stringify(state)
@@ -623,6 +659,10 @@ function render(previousState) {
       if (preview) app.querySelector(".preview-card")?.replaceWith(preview);
       app.querySelector(".v0-control-dock").outerHTML = renderControlDock(currentEntry(state.preview), currentSlide(state.preview), currentEntry(state.live));
     } else renderOperator();
+    if (focusSelector && !focused.isConnected) {
+      const peers = app.querySelectorAll(focusSelector);
+      if (peers.length === focusPeers.length) peers[focusPeers.indexOf(focused)]?.focus({ preventScroll: true });
+    }
     requestAnimationFrame(fitStageViewports);
   }
 
@@ -905,7 +945,7 @@ function showSlideQuickEditor(entry, slideIndex) {
   if (!entry || !entry.slides?.[slideIndex]) return;
   const slide = entry.slides[slideIndex];
   const canUpdateLibrary = entry.kind === "song" && Boolean(entry.sourceId);
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal">
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal">
     <h2>Editar diapositiva · ${esc(entry.title)} (#${slideIndex + 1})</h2>
     <div class="form-row"><label for="quick-slide-label">Etiqueta o sección</label><input id="quick-slide-label" class="field" maxlength="120" value="${esc(slide.label || "")}" placeholder="Verso, Coro, Puente…" /></div>
     <div class="form-row"><label for="quick-slide-body">Texto de la diapositiva</label><textarea id="quick-slide-body" class="field">${esc(slide.body || "")}</textarea></div>
@@ -914,7 +954,7 @@ function showSlideQuickEditor(entry, slideIndex) {
       <label><input type="radio" name="quick-slide-scope" value="library" /> También actualizar la canción en la biblioteca local (canción oficial local; nunca sobrescribe la biblioteca compartida automáticamente)</label>
     </fieldset>` : ""}
     <div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-quick-slide">Guardar cambio</button></div>
-  </section></div>`;
+  </section></div>`);
   overlay.querySelector("#save-quick-slide").addEventListener("click", async () => {
     const scope = overlay.querySelector('input[name="quick-slide-scope"]:checked')?.value || "service";
     await call("edit_service_slide", {
@@ -924,23 +964,23 @@ function showSlideQuickEditor(entry, slideIndex) {
       body: overlay.querySelector("#quick-slide-body").value,
       updateLibrarySong: scope === "library",
     });
-    overlay.innerHTML = "";
+    closeOperatorModal();
     notify(scope === "library" ? "Diapositiva y canción local actualizadas" : "Corrección local guardada en el servicio");
   });
 }
 
 function showServiceMetadataEditor() {
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Datos del servicio</h2><div class="form-row"><label for="service-name">Nombre</label><input id="service-name" class="field" maxlength="100" value="${esc(state.serviceName || "")}" /></div><div class="form-row"><label for="service-date">Fecha</label><input id="service-date" class="field" type="date" value="${esc(state.serviceDate || "")}" /></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-service-metadata">Guardar</button></div></section></div>`;
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal"><h2>Datos del servicio</h2><div class="form-row"><label for="service-name">Nombre</label><input id="service-name" class="field" maxlength="100" value="${esc(state.serviceName || "")}" /></div><div class="form-row"><label for="service-date">Fecha</label><input id="service-date" class="field" type="date" value="${esc(state.serviceDate || "")}" /></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-service-metadata">Guardar</button></div></section></div>`);
   overlay.querySelector("#save-service-metadata").addEventListener("click", async () => {
     await call("update_service_metadata", { name: overlay.querySelector("#service-name").value, date: overlay.querySelector("#service-date").value });
-    overlay.innerHTML = "";
+    closeOperatorModal();
   });
 }
 
 async function showThemeEditor() {
   const fonts = await loadInstalledFonts();
   const theme = state.theme || { backgroundColor: "#050609", textColor: "#ffffff", fontFamily: "Segoe UI", fontSizePx: 64, alignment: "center" };
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><label><input id="theme-auto" type="checkbox" ${theme.autoFontSize ? "checked" : ""} /> Reducir el tamaño en pantallas pequeñas</label><p id="theme-font-sample">Así se verá el texto</p><p id="theme-font-status" role="status"></p><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`;
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><label><input id="theme-auto" type="checkbox" ${theme.autoFontSize ? "checked" : ""} /> Reducir el tamaño en pantallas pequeñas</label><p id="theme-font-sample">Así se verá el texto</p><p id="theme-font-status" role="status"></p><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`);
   const font = overlay.querySelector("#theme-font");
   const size = overlay.querySelector("#theme-size");
   const sample = overlay.querySelector("#theme-font-sample");
@@ -959,7 +999,7 @@ async function showThemeEditor() {
   updateSample();
   overlay.querySelector("#save-theme").addEventListener("click", async () => {
     await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: font.value.trim(), fontSizePx: Number(size.value), autoFontSize: overlay.querySelector("#theme-auto").checked, alignment: overlay.querySelector("#theme-align").value } });
-    overlay.innerHTML = "";
+    closeOperatorModal();
   });
 }
 
@@ -967,13 +1007,13 @@ async function showUiThemeEditor() {
   const fonts = await loadInstalledFonts();
   const original = { ...uiTheme };
   const draft = { ...uiTheme };
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal appearance-modal"><h2>Apariencia de Proyecta</h2><p class="subheading">Estos ajustes afectan a la interfaz de quien opera, no al proyector ni a la vista de escenario.</p>
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal appearance-modal"><h2>Apariencia de Proyecta</h2><p class="subheading">Estos ajustes afectan a la interfaz de quien opera, no al proyector ni a la vista de escenario.</p>
     <div class="win-actions-row" style="margin-bottom:10px"><button type="button" class="small-btn" id="preset-win11-light">Windows 11 Claro</button><button type="button" class="small-btn" id="preset-win11-dark">Windows 11 Oscuro</button></div>
     <div class="form-grid"><div class="form-row"><label for="ui-accent">Color de acento</label><input id="ui-accent" type="color" class="field color-field" value="${esc(draft.accent)}" /></div><div class="form-row"><label for="ui-background">Fondo de la aplicación</label><input id="ui-background" type="color" class="field color-field" value="${esc(draft.background)}" /></div></div>
     <div class="form-grid"><div class="form-row"><label for="ui-font">Tipografía de la interfaz</label>${fontPickerMarkup("ui-font", draft.fontFamily, fonts)}</div><div class="form-row"><label for="ui-density">Espaciado</label><select id="ui-density" class="field"><option value="comfortable" ${draft.density === "comfortable" ? "selected" : ""}>Cómodo</option><option value="compact" ${draft.density === "compact" ? "selected" : ""}>Compacto</option></select></div></div>
     <div class="form-row"><label for="ui-size">Tamaño del texto: <span id="ui-size-label">${draft.fontScale}%</span></label><input id="ui-size" type="range" min="90" max="140" step="5" value="${draft.fontScale}" /><div class="range-hints"><span>90%</span><span>100%</span><span>140%</span></div></div>
     <div class="appearance-preview" id="appearance-preview"><strong>Vista previa</strong><p>Biblioteca · Cuando amanece</p><button class="btn primary" type="button">Acción principal</button></div>
-    <div class="modal-footer"><button class="btn" id="reset-ui-theme">Restablecer valores</button><button class="btn" id="cancel-ui-theme">Cancelar</button><button class="btn primary" id="save-ui-theme">Guardar apariencia</button></div></section></div>`;
+    <div class="modal-footer"><button class="btn" id="reset-ui-theme">Restablecer valores</button><button class="btn" id="cancel-ui-theme">Cancelar</button><button class="btn primary" id="save-ui-theme">Guardar apariencia</button></div></section></div>`);
   const preview = () => {
     draft.accent = overlay.querySelector("#ui-accent").value;
     draft.background = overlay.querySelector("#ui-background").value;
@@ -1012,13 +1052,13 @@ async function showUiThemeEditor() {
   overlay.querySelector("#cancel-ui-theme").addEventListener("click", () => {
     uiTheme = original;
     applyUiTheme();
-    overlay.innerHTML = "";
+    closeOperatorModal();
   });
   overlay.querySelector("#save-ui-theme").addEventListener("click", () => {
     localStorage.setItem("proyecta-ui-theme", JSON.stringify(draft));
     uiTheme = { ...draft };
     applyUiTheme();
-    overlay.innerHTML = "";
+    closeOperatorModal();
     render();
     notify("Apariencia guardada en este equipo");
   });
@@ -1035,7 +1075,7 @@ async function showSongEditor(song = null) {
     sourceMetadata: song?.sourceMetadata || null, originalLyrics: lyrics,
     slides: song?.slides ? song.slides.map((slide) => ({ ...slide })) : [],
   };
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>${song ? "Editar canción" : "Nueva canción"}</h2>
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal"><h2>${song ? "Editar canción" : "Nueva canción"}</h2>
     <div class="form-grid"><div class="form-row"><label for="song-title">Título</label><input id="song-title" class="field" value="${esc(draft.title)}" /></div><div class="form-row"><label for="song-artist">Artista o grupo</label><input id="song-artist" class="field" value="${esc(draft.artist)}" /></div><div class="form-row"><label for="song-author">Autor de la canción</label><input id="song-author" class="field" value="${esc(draft.author)}" /></div></div>
     <div class="form-grid"><div class="form-row"><label for="song-key">Tonalidad</label><input id="song-key" class="field" value="${esc(draft.key)}" placeholder="Ej.: A#" /></div><div class="form-row"><label for="song-bpm">Tempo (BPM)</label><input id="song-bpm" class="field" type="number" min="1" max="300" step="0.1" value="${esc(draft.bpm)}" /></div><div class="form-row"><label for="song-time-signature">Compás</label><input id="song-time-signature" class="field" value="${esc(draft.timeSignature)}" placeholder="Ej.: 4/4" /></div></div>
     <div class="form-row"><label for="song-notes">Notas de la canción</label><textarea id="song-notes" class="field chords">${esc(draft.notes)}</textarea></div>
@@ -1043,7 +1083,7 @@ async function showSongEditor(song = null) {
     <div class="form-row"><label for="song-chords">Acordes generales (alternativa si no hay acordes por diapositiva)</label><textarea id="song-chords" class="field chords">${esc(draft.chords)}</textarea></div>
     <div class="form-row"><label>Diapositivas y acordes por sección</label><div id="slide-editor" class="slide-editor"></div><button class="small-btn" id="split-lyrics">Separar letra en diapositivas</button></div>
     <div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-song">Guardar canción</button></div>
-  </section></div>`;
+  </section></div>`);
   const drawSlides = () => {
     const host = overlay.querySelector("#slide-editor");
     host.innerHTML = draft.slides.map((slide, index) => `<div class="slide-editor-row"><div class="slide-editor-content"><input class="field" data-slide-label="${index}" value="${esc(slide.label || "")}" placeholder="Etiqueta de sección (verso, coro...)" /><textarea class="field" data-slide-index="${index}" placeholder="Letra">${esc(slide.body)}</textarea><textarea class="field chords" data-slide-chords="${index}" placeholder="Acordes y anotaciones de esta sección">${esc(slide.chordsBody || "")}</textarea></div><span class="slide-actions"><button class="small-btn" data-slide-move="-1" data-index="${index}" aria-label="Mover diapositiva arriba">↑</button><button class="small-btn" data-slide-move="1" data-index="${index}" aria-label="Mover diapositiva abajo">↓</button></span></div>`).join("") || `<div class="subheading">Aún no hay diapositivas separadas.</div>`;
@@ -1074,34 +1114,34 @@ async function showSongEditor(song = null) {
       timeSignature: overlay.querySelector("#song-time-signature").value, notes: overlay.querySelector("#song-notes").value,
       chords: overlay.querySelector("#song-chords").value, slides: clean,
     } });
-    overlay.innerHTML = ""; notify("Canción guardada");
+    closeOperatorModal(); notify("Canción guardada");
   });
 }
 function showCustomTextEditor() {
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Diapositiva de texto</h2><div class="form-row"><label>Título del elemento</label><input class="field" id="custom-title" /></div><div class="form-row"><label>Texto</label><textarea class="field" id="custom-body"></textarea></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-custom">Añadir al servicio</button></div></section></div>`;
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal"><h2>Diapositiva de texto</h2><div class="form-row"><label for="custom-title">Título del elemento</label><input class="field" id="custom-title" /></div><div class="form-row"><label for="custom-body">Texto</label><textarea class="field" id="custom-body"></textarea></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-custom">Añadir al servicio</button></div></section></div>`);
   overlay.querySelector("#save-custom").addEventListener("click", async () => {
     await call("add_custom_text", { draft: { title: overlay.querySelector("#custom-title").value, body: overlay.querySelector("#custom-body").value } });
-    overlay.innerHTML = ""; workspace = "service"; render();
+    closeOperatorModal(); workspace = "service"; render();
   });
 }
 
 function showAlertEditor(destination = null) {
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>${destination === "stage" ? "Indicación privada al escenario" : "Nuevo aviso"}</h2><div class="form-row"><label>Texto</label><textarea class="field" id="alert-text"></textarea></div>${destination ? `<input type="hidden" id="alert-destination" value="stage" />` : `<div class="form-row"><label>Destino del aviso</label><select class="field" id="alert-destination"><option value="projector">Proyector (público)</option><option value="stage">Escenario (privado)</option><option value="both">Proyector y escenario</option></select></div>`}<div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="send-alert">Enviar</button></div></section></div>`;
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal"><h2>${destination === "stage" ? "Indicación privada al escenario" : "Nuevo aviso"}</h2><div class="form-row"><label for="alert-text">Texto</label><textarea class="field" id="alert-text"></textarea></div>${destination ? `<input type="hidden" id="alert-destination" value="stage" />` : `<div class="form-row"><label for="alert-destination">Destino del aviso</label><select class="field" id="alert-destination"><option value="projector">Proyector (público)</option><option value="stage">Escenario (privado)</option><option value="both">Proyector y escenario</option></select></div>`}<div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="send-alert">Enviar</button></div></section></div>`);
   overlay.querySelector("#send-alert").addEventListener("click", async () => {
     await call("send_alert", { text: overlay.querySelector("#alert-text").value, destination: overlay.querySelector("#alert-destination").value });
-    overlay.innerHTML = ""; notify("Aviso enviado");
+    closeOperatorModal(); notify("Aviso enviado");
   });
 }
 
 function showNotesEditor(entry) {
-  overlay.innerHTML = `<div class="modal-backdrop"><section class="modal"><h2>Notas privadas · ${esc(entry.title)}</h2><div class="form-row"><label>Solo visibles en la vista de escenario</label><textarea class="field" id="entry-notes">${esc(entry.notes || "")}</textarea></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-notes">Guardar notas</button></div></section></div>`;
+  openOperatorModal(`<div class="modal-backdrop"><section class="modal"><h2>Notas privadas · ${esc(entry.title)}</h2><div class="form-row"><label for="entry-notes">Solo visibles en la vista de escenario</label><textarea class="field" id="entry-notes">${esc(entry.notes || "")}</textarea></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-notes">Guardar notas</button></div></section></div>`);
   overlay.querySelector("#save-notes").addEventListener("click", async () => {
     await call("update_service_notes", { id: entry.id, notes: overlay.querySelector("#entry-notes").value });
-    overlay.innerHTML = "";
+    closeOperatorModal();
   });
 }
 
-function closeModal(event) { if (event.target.closest("[data-modal-cancel]")) overlay.innerHTML = ""; }
+function closeModal(event) { if (event.target.closest("[data-modal-cancel]")) closeOperatorModal(); }
 overlay.addEventListener("click", closeModal);
 overlay.addEventListener("click", (event) => {
   const copyButton = event.target.closest("[data-copy-url]");
@@ -1437,7 +1477,7 @@ document.addEventListener("click", async (event) => {
         break;
       case "lan-stop":
         lanInfo = await call("stop_lan");
-        overlay.innerHTML = "";
+        closeOperatorModal();
         render();
         notify("Control LAN detenido");
         break;
@@ -1455,7 +1495,8 @@ document.addEventListener("click", async (event) => {
 });
 
 window.addEventListener("keydown", async (event) => {
-  if (!["operator", "projector"].includes(view) || event.altKey) return;
+  if (!["operator", "projector"].includes(view) || event.altKey || event.defaultPrevented || event.isComposing) return;
+  if (view === "operator" && document.querySelector("dialog:modal")) return;
   if (event.target.closest?.("[data-resize]")) return;
   if (event.target.closest(".rail-splitter") && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
     const currentWidth = Math.min(railWidth, availableRailWidth());
@@ -1466,13 +1507,8 @@ window.addEventListener("keydown", async (event) => {
     return;
   }
   if (event.key === "Escape" && !event.ctrlKey && !event.metaKey) {
-    if (event.defaultPrevented || event.isComposing || event.repeat) return;
-    if (view === "operator" && document.querySelector("dialog:modal")) return;
+    if (event.repeat) return;
     event.preventDefault();
-    if (view === "operator" && overlay.firstElementChild) {
-      overlay.querySelector("[data-modal-cancel], [data-screen=close]")?.click();
-      return;
-    }
     try {
       if (view === "projector") await call("close_output");
       else await call("toggle_projector", {close: true});
@@ -1509,7 +1545,8 @@ window.addEventListener("keydown", async (event) => {
   }
   if (event.ctrlKey || event.metaKey || event.target.closest("audio, video, [data-media-controls]")) return;
   if (view === "operator" && layoutEditing) return;
-  if (view === "operator" && (overlay.firstElementChild || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName))) return;
+  if (view === "operator" && event.target.closest('input, textarea, select, [contenteditable], [role="textbox"], [role="slider"], [role="listbox"], [role="tablist"]')) return;
+  if (event.key === " " && event.target.closest("button, a[href], summary, [role=button]")) return;
   if (["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: 1 }); }
   if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) { event.preventDefault(); await call("step_live", { delta: -1 }); }
 });

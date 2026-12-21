@@ -30,7 +30,7 @@
     "test:tools": "bun run --cwd tools/turso test",
     "sync:clients": "bun tools/sync-client-assets.mjs",
     "check:tests": "tsc -p apps/ensayo/tests/tsconfig.json",
-    "test:clients": "bun tools/sync-client-assets.mjs --check && bun run check:tests && bun apps/desktop/tests/collaboration.mjs"
+    "test:clients": "bun tools/sync-client-assets.mjs --check && bun run check:tests && bun test apps/ensayo/tests/history-model.test.ts && bun apps/desktop/tests/collaboration.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

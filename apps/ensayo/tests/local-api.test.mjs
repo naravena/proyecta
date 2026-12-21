@@ -439,14 +439,15 @@ test('PWA y API local S7.6: confirmar offline sin proyectar, reconectar, filtrar
     const perfId=crypto.randomUUID(),opId=crypto.randomUUID();
     const offlineState=await page.evaluate(async ({scope,opId,perfId,bandId,eventId,songId,singerUserId})=>{
       const {dispatch}=await import('/adapters/collaboration.js');
+      const operation = {
+        id:opId,action:'performance.confirm',entityId:perfId,baseVersion:0,
+        document:{bandId,eventId,songId,revision:1,performedKey:null,keyChanges:['A'],performedAt:'2026-09-18T19:30:00Z',participants:[{userId:singerUserId,part:'Voz'}],singerIds:[singerUserId],improvised:true},
+      };
       await dispatch({
         action:'queue',
         scope,
-        operation:{
-          id:opId,action:'performance.confirm',entityId:perfId,baseVersion:0,
-          document:{bandId,eventId,songId,revision:1,performedKey:null,keyChanges:['A'],performedAt:'2026-09-18T19:30:00Z',participants:[{userId:singerUserId,part:'Voz'}],singerIds:[singerUserId],improvised:true},
-        },
-        draft:{name:'Alabanza Viva',queuedOperation:{id:opId,action:'performance.confirm'}},
+        operation,
+        draft:{name:'Alabanza Viva',queuedOperation:operation},
       });
       const stats=await dispatch({
         action:'historyStats',
@@ -482,5 +483,35 @@ test('PWA y API local S7.6: confirmar offline sin proyectar, reconectar, filtrar
     assert.equal(onlineResult.remote.items[0].performedKey,null);
     assert.deepEqual(onlineResult.remote.items[0].keyChanges,['A']);
     assert.equal(onlineResult.stats.totalConfirmed,1);
+
+    setOffline(true);
+    await page.evaluate(async ({ bandId, eventId, songId, sealed }) => {
+      const { openCollaboration } = await import('/collaboration.js');
+      const { dispatch } = await import('/adapters/collaboration.js');
+      const cached = Array.from({ length: 100 }, (_, index) => {
+        const id = String(index).padStart(3, '0');
+        return { document: { id, bandId, eventId, songId, songTitle: `Registro ${id}`, performedAt: '2025-01-01T10:00:00Z' } };
+      });
+      cached.push({ document: sealed });
+      cached.sort((a, b) => a.document.id.localeCompare(b.document.id));
+      await openCollaboration((_command, { request }) =>
+        request.action === 'documents' && request.kind === 'performance'
+          ? Promise.resolve(cached.filter(({ document }) => document.id > request.after).slice(0, 100))
+          : dispatch(request), null, null, { webLocal: true });
+    }, { bandId, eventId, songId, sealed: onlineResult.remote.items[0] });
+    await page.getByText('Registros 1–100 de 101').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Página anterior' }).isDisabled(), true);
+    await page.getByRole('button', { name: 'Página siguiente' }).click();
+    await page.getByText('Registros 101–101 de 101').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Página siguiente' }).isDisabled(), true);
+    assert.match(await page.getByText('Registro 000', { exact: false }).innerText(), /Registro 000/);
+    await page.getByRole('button', { name: 'Página anterior' }).click();
+    await page.getByText('Registros 1–100 de 101').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Página anterior' }).isDisabled(), true);
+    await page.getByRole('button', { name: 'Página siguiente' }).click();
+    await page.getByLabel('Estado', { exact: true }).selectOption('voided-only');
+    await page.getByText('Sin interpretaciones confirmadas para estos filtros.').waitFor();
+    await page.getByLabel('Estado', { exact: true }).selectOption('all');
+    await page.getByText('Registros 1–100 de 101').waitFor();
   });
 },120000);

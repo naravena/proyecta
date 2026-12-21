@@ -361,13 +361,17 @@ export async function renderWebHistoryPanel({
       pager.append(summary);
       button(pager, "Página siguiente", () => move(paged.nextOffset));
       const [previous, next] = pager.querySelectorAll("button");
-      previous.disabled = f.offset === 0;
-      next.disabled = paged.nextOffset == null;
+      previous.toggleAttribute("data-unavailable", f.offset === 0);
+      next.toggleAttribute("data-unavailable", paged.nextOffset == null);
+      previous.disabled ||= f.offset === 0;
+      next.disabled ||= paged.nextOffset == null;
       if (focusPage) summary.focus();
     }
     if (serverCursor) {
       button(rowsHost, "Ver más resultados", async () => {
+        const version = renderVersion;
         const next = await send({ action: "historyRemote", query: buildRemoteHistoryQuery(getFilter(), state.active.bandId, serverCursor, 25) });
+        if (version !== renderVersion) return;
         serverItems = [...(serverItems || []), ...next.items];
         serverCursor = next.nextCursor;
         await drawResults();
@@ -392,7 +396,9 @@ export async function renderWebHistoryPanel({
   };
 
   button(historyBox, "Consultar historial en servidor", async () => {
+    const version = renderVersion;
     const res = await send({ action: "historyRemote", query: buildRemoteHistoryQuery(getFilter(), state.active.bandId, null, 25) });
+    if (version !== renderVersion) return;
     serverItems = res.items;
     serverCursor = res.nextCursor;
     await drawResults();

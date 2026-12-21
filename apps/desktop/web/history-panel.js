@@ -22,6 +22,7 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
   let subTab = "list"; // "list" | "confirm" | "stats" | "events"
   let remotePage = null; // { items, nextCursor, scope } when loaded via /sync/history
   let extraRemoteItems = [];
+  let activeScope;
   let filters = {
     scope: "band",
     songId: "",
@@ -65,9 +66,18 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
     return { paged, stats, queryPage };
   }
 
-  function render({ contentEl, state, songs, publications, setlists, events, performances, perfVoids, drafts, rosterCache, setSaveAvailability }) {
+  function render(args, focusSelector) {
+    const { contentEl, state, songs, publications, setlists, events, performances, perfVoids, drafts, rosterCache, setSaveAvailability } = args;
     setSaveAvailability(false);
     const activeBandId = state.active?.bandId || "";
+    const scope = JSON.stringify([state.active?.id, state.active?.scope, activeBandId]);
+    if (scope !== activeScope) {
+      activeScope = scope;
+      remotePage = null;
+      extraRemoteItems = [];
+      correctionSource = null;
+      filters.scope = "band";
+    }
     const activeProf = state.profiles?.find((p) => p.id === state.active?.id);
     const activeBandObj = activeProf?.bands?.find((b) => b.id === activeBandId);
     const selfMember = rosterCache?.members?.find((m) => m.userId === activeProf?.userId);
@@ -119,7 +129,10 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
     const host = contentEl.querySelector("#hist-body");
     void computeLocalView({ state, songs, publications, events, performances, perfVoids, drafts, bandMembers }).then(({ paged, stats, queryPage }) => {
       if (!host.isConnected) return;
-      if (subTab === "list") renderList(host, { state, songs, events, paged, queryPage, offset: 0, peopleOptions, isAdmin, actor, activeBandRole: bandMemberRole });
+      if (subTab === "list") {
+        renderList(host, { state, songs, events, paged, queryPage, offset: 0, peopleOptions, isAdmin, actor, activeBandRole: bandMemberRole, rerender: (selector) => render(args, selector) });
+        if (focusSelector) host.querySelector(focusSelector)?.focus({ preventScroll: true });
+      }
       else if (subTab === "confirm") renderConfirm(host, { state, songs, events, publications, bandMembers, rerender: () => (requestRender ? requestRender() : render({ contentEl, state, songs, publications, setlists, events, performances, perfVoids, drafts, rosterCache, setSaveAvailability })) });
       else if (subTab === "stats") renderStats(host, stats);
       else if (subTab === "events") renderEvents(host, { state, events, setlists, publications, bandMembers, rerender: () => (requestRender ? requestRender() : render({ contentEl, state, songs, publications, setlists, events, performances, perfVoids, drafts, rosterCache, setSaveAvailability })) });
@@ -129,7 +142,7 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
   }
 
   function renderList(host, view) {
-    const { state, songs, events, paged, queryPage, offset, peopleOptions, isAdmin, actor, activeBandRole } = view;
+    const { state, songs, events, paged, queryPage, offset, peopleOptions, isAdmin, actor, activeBandRole, rerender } = view;
     const items = remotePage ? [...remotePage.items, ...extraRemoteItems] : paged.items;
     const pendingCount = paged.items.filter((i) => i.pending).length;
     const songChoices = songs.map((s) => `<option value="${esc(s.id)}" ${filters.songId === s.id ? "selected" : ""}>${esc(s.song?.title || s.id)}${s.deleted ? " (retirada)" : ""}</option>`).join("");
@@ -198,34 +211,28 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
       </div>
       ${remotePage?.nextCursor ? `<div class="win-actions-row"><button type="button" class="btn" id="hist-load-more">Ver más resultados</button></div>` : ""}
       ${!remotePage && paged.totalMatched > HISTORY_LOCAL_PAGE_SIZE ? `<div class="win-actions-row" aria-label="Paginación local" role="group">
-        <button type="button" class="small-btn" id="hist-prev" ${offset === 0 ? "disabled" : ""}>Página anterior</button>
+        <button type="button" class="small-btn" id="hist-prev" ${offset === 0 ? "disabled data-unavailable" : ""}>Página anterior</button>
         <span tabindex="-1" id="hist-page" role="status">Registros ${offset + 1}–${offset + items.length} de ${paged.totalMatched}</span>
-        <button type="button" class="small-btn" id="hist-next" ${paged.nextOffset == null ? "disabled" : ""}>Página siguiente</button>
+        <button type="button" class="small-btn" id="hist-next" ${paged.nextOffset == null ? "disabled data-unavailable" : ""}>Página siguiente</button>
       </div>` : ""}
     `;
 
     const form = host.querySelector("#hist-filter-form");
     form.singerPersonId.value = filters.singerPersonId;
     form.participantPersonId.value = filters.participantPersonId;
-    form.onchange = () => {
+    form.onchange = (event) => {
       remotePage = null;
       extraRemoteItems = [];
-      for (const field of ["songId", "singerPersonId", "participantPersonId", "instrumentPart", "eventId", "eventKind", "key", "status", "fromLocalDate", "toLocalDate", "scope"]) {
-        if (form[field]) filters[field] = form[field].value;
-      }
-      subTab = "list";
-      host.dispatchEvent(new CustomEvent("hist:rerender", { bubbles: true }));
+      const field = event.target.name;
+      filters[field] = event.target.value;
+      rerender(`#hist-filter-form [name="${CSS.escape(field)}"]`);
     };
-    host.addEventListener("hist:rerender", () => {
-      const parentCard = host.closest(".win-card")?.parentElement;
-      if (parentCard) parentCard.querySelector('[data-hist-tab="list"]')?.click();
-    }, { once: true });
 
     host.querySelector("#hist-reset-filters").onclick = () => {
       remotePage = null;
       extraRemoteItems = [];
       filters = { scope: "band", songId: "", singerPersonId: "", participantPersonId: "", instrumentPart: "", eventId: "", eventKind: "", key: "", status: "all", fromLocalDate: "", toLocalDate: "" };
-      host.closest(".win-card")?.parentElement?.querySelector('[data-hist-tab="list"]')?.click();
+      rerender("#hist-reset-filters");
     };
 
     for (const [selector, target] of [["#hist-prev", offset - HISTORY_LOCAL_PAGE_SIZE], ["#hist-next", paged.nextOffset]]) {
@@ -235,13 +242,14 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
         const page = await queryPage(target);
         if (!link.isConnected) return;
         renderList(host, { ...view, paged: page, offset: target });
-        host.querySelector(selector + ":enabled, #hist-page")?.focus();
+        (host.querySelector(selector + ":enabled") || host.querySelector("#hist-page"))?.focus();
       });
     }
 
     host.querySelector("#hist-query-remote").onclick = runSafe(async () => {
       const query = buildRemoteHistoryQuery(filters, state.active?.bandId || "", null, 25);
       const res = await send({ action: "historyRemote", query });
+      if (!host.isConnected) return;
       remotePage = res;
       extraRemoteItems = [];
       setStatus(`Historial consultado en servidor: ${res.items.length} registro(s).`);
@@ -251,6 +259,7 @@ export function createHistoryController({ send, queueOp, runSafe, setStatus, req
     host.querySelector("#hist-load-more")?.addEventListener("click", runSafe(async () => {
       const query = buildRemoteHistoryQuery(filters, state.active?.bandId || "", remotePage.nextCursor, 25);
       const res = await send({ action: "historyRemote", query });
+      if (!host.isConnected) return;
       extraRemoteItems.push(...res.items);
       remotePage = { ...remotePage, nextCursor: res.nextCursor };
       renderList(host, view);

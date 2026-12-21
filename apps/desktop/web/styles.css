@@ -558,6 +558,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .screen-error:empty { display: none; }
 
 /* Modals, Toasts & LAN */
+#overlay { inset: 0; width: 100%; height: 100%; margin: 0; border: 0; padding: 0; background: transparent; color: inherit; max-width: none; max-height: none; }
+#overlay::backdrop { background: transparent; }
 .modal-backdrop { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(15, 17, 22, .52); backdrop-filter: blur(4px); z-index: 30; }
 .modal {
   width: min(640px, 94vw); max-height: 90vh; overflow: auto; overscroll-behavior: contain;
