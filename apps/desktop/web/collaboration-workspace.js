@@ -1,11 +1,14 @@
 // Desktop-only integrated Fluent 2 workspace for Biblioteca compartida.
 // Uses the same Rust `shared_action` IPC without altering apps/shared-web/collaboration.js.
+import { createHistoryController } from "./history-panel.js";
+
 const DEFAULT_API_BASE = "https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1";
 const DEFAULT_PWA_ORIGIN = "https://proyecta-ensayo.pages.dev";
 
 const NAV_ITEMS = [
   { id: "profile", label: "Mi perfil e iglesia", icon: "◎" },
   { id: "library", label: "Biblioteca y sincronización", icon: "♫" },
+  { id: "history", label: "Historial musical", icon: "♪" },
   { id: "groups", label: "Grupos", icon: "◈" },
   { id: "members", label: "Integrantes", icon: "◉" },
   { id: "invites", label: "Invitaciones y dispositivos", icon: "⌁" },
@@ -61,6 +64,7 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
   let hasUnsaved = false;
   let saveCurrentAction = null;
   const bandOperations = new Map();
+  let rosterFetching = false;
 
   const send = (request) => invoke("shared_action", { request });
   const windowsVault = (request) => invoke("windows_vault", { request });
@@ -201,6 +205,14 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     setStatus("Operación en cola local; sincronizando cuando haya conexión.");
     await refresh();
   }
+
+  const historyPanel = createHistoryController({
+    send,
+    queueOp,
+    runSafe,
+    setStatus,
+    requestRender: () => renderWorkspace(),
+  });
 
   async function refresh() {
     if (stopped) return;
@@ -752,13 +764,13 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     </div>` : "";
 
     const eventsCard = state.active.bandId ? `<div class="win-card">
-      <div class="win-card-head"><h3>Eventos e historial (${events.length} / ${performances.length})</h3></div>
+      <div class="win-card-head"><h3>Eventos e historial (${events.length} / ${performances.length})</h3><button type="button" class="small-btn" id="sh-open-history">Abrir historial y estadísticas →</button></div>
       <div class="win-list-scroll">
         ${events.map((ev) => `<div class="win-list-row"><div><strong>${esc(ev.name)}</strong><small>${esc(ev.startsAt)}</small></div></div>`).join("")}
         ${performances.map((item, i) => {
           const voided = perfVoids.some((v) => v.id === item.id);
           return `<div class="win-list-row">
-            <div><strong>${esc(songs.find((s) => s.id === item.songId)?.song.title || item.songId)}</strong><small>${esc(item.eventName)} · r${item.revision}${voided ? " · Anulada" : ""}</small></div>
+            <div><strong>${esc(item.songTitle || songs.find((s) => s.id === item.songId)?.song.title || item.songId)}</strong><small>${esc(item.eventName)} · r${item.revision}${voided ? " · Anulada" : ""}</small></div>
             ${!voided ? `<button type="button" class="small-btn danger" data-sh-void="${i}">Anular</button>` : ""}
           </div>`;
         }).join("") || (!events.length ? '<p class="subheading">Sin eventos registrados.</p>' : "")}
@@ -786,6 +798,11 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
         if (s.entries.some((e) => e.proposalId)) throw new Error("Aprueba las propuestas pendientes antes de publicar.");
         await queueOp("setlist.publish", s.id, s.version, { bandId: state.active.bandId });
       });
+    });
+    contentEl.querySelector("#sh-open-history")?.addEventListener("click", () => {
+      activeSection = "history";
+      localStorage.setItem("proyecta-shared-section", activeSection);
+      renderWorkspace();
     });
     contentEl.querySelectorAll("[data-sh-void]").forEach((btn) => {
       const item = performances[Number(btn.dataset.shVoid)];
@@ -1302,6 +1319,21 @@ export function mountSharedWorkspace(root, { invoke, openPublication, onClose, o
     switch (activeSection) {
       case "profile": renderProfileSection(); break;
       case "library": renderLibrarySection(); break;
+      case "history":
+        if (!state.active) {
+          setSaveAvailability(false);
+          contentEl.innerHTML = `<div class="win-empty"><strong>Selecciona e inicia una sesión</strong>Activa un perfil para consultar historial musical confirmado y estadísticas.</div>`;
+          break;
+        }
+        if (!rosterCache && !rosterFetching) {
+          rosterFetching = true;
+          void send({ action: "account", id: state.active.id, operation: { kind: "members" } })
+            .then((r) => { rosterCache = r; if (!stopped && activeSection === "history") renderWorkspace(); })
+            .catch(() => {})
+            .finally(() => { rosterFetching = false; });
+        }
+        historyPanel.render({ contentEl, state, songs, publications, setlists, events, performances, perfVoids, drafts, rosterCache, setSaveAvailability });
+        break;
       case "groups": renderGroupsOrMembers(false); break;
       case "members": renderGroupsOrMembers(true); break;
       case "invites": renderInvitesSection(); break;

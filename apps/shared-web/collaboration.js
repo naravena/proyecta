@@ -1,4 +1,6 @@
 // Native transport only. No session, invitation or unlock phrase is persisted here.
+import { renderWebHistoryPanel } from "./history-panel-web.js";
+
 const DEFAULT_API_BASE =
   "https://lntxdblvftapkmxpckly.supabase.co/functions/v1/proyecta/v1";
 const DEFAULT_PWA_ORIGIN = "https://proyecta-ensayo.pages.dev";
@@ -1354,9 +1356,35 @@ export async function openCollaboration(invoke, openPublication, onChange, { des
       else
         text(drafts, record.draft.name || "Borrador de operación conservado");
     }
-    if (state.active.bandId) {
-      repertoires();
-      await eventPanel();
+    if (state.active.bandId || catalogActor?.role === "admin") {
+      if (state.active.bandId) repertoires();
+      const [events, setlists, performances, perfVoids, draftsRows] = await Promise.all([
+        state.active.bandId ? all("event") : Promise.resolve([]),
+        state.active.bandId ? all("setlist") : Promise.resolve([]),
+        state.active.bandId ? all("performance") : Promise.resolve([]),
+        state.active.bandId ? all("performance_void") : Promise.resolve([]),
+        allDrafts(),
+      ]);
+      let roster = null;
+      try {
+        roster = await send({ action: "account", id: state.active.id, operation: { kind: "members" } });
+      } catch { /* Offline preserves cached member/singer names. */ }
+      await renderWebHistoryPanel({
+        host: panes.get("library") || body,
+        state,
+        songs,
+        events,
+        publications,
+        setlists,
+        performances,
+        perfVoids,
+        drafts: draftsRows,
+        roster,
+        send,
+        queue,
+        refresh,
+        helpers: { section, field, button, select, text },
+      });
     }
     const published = section("Repertorios publicados");
     text(

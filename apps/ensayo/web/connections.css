@@ -40,8 +40,8 @@
 .connection-banner p:last-child { margin-bottom: 0; }
 .connection-error { background: var(--md-sys-color-error-container); color: var(--md-sys-color-error); border: 0; }
 .conflict-summary { border-top: 1px solid var(--md-sys-color-outline-variant); padding-top: var(--space-4); margin-top: var(--space-4); }
-.connections .cloud-option { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-min); }
-.connections .cloud-option input { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--md-sys-color-primary); }
+.connections .cloud-option, .shared-dialog .cloud-option { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: var(--control-min); }
+.connections .cloud-option input[type="checkbox"], .shared-dialog .cloud-option input[type="checkbox"] { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--md-sys-color-primary); }
 dialog[data-kind^='conflict'] h2 { min-width: 0; overflow-wrap: anywhere; }
 
 @media (min-width: 840px) {

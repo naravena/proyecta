@@ -693,5 +693,7 @@ video.projector-media { height: 85vh; object-fit: contain; background: #000; }
 .warn-banner { background: var(--warn-bg); color: var(--warn-fg); padding: 10px 12px; border-radius: var(--radius-md); }
 .danger-banner { background: var(--danger-bg); color: var(--danger-fg); padding: 10px 12px; border-radius: var(--radius-md); }
 .ok-badge { background: var(--ok-bg); color: var(--ok-fg); }
-.warn-badge { background: var(--warn-bg); color: var(--warn-fg); }
-.danger-badge { background: var(--danger-bg); color: var(--danger-fg); }
+.warn-badge, .win-badge.is-warn { background: var(--warn-bg); color: var(--warn-fg); }
+.danger-badge, .win-badge.is-danger { background: var(--danger-bg); color: var(--danger-fg); }
+.hist-filters { margin-bottom: 6px; }
+.hist-rows { max-height: 46vh; }

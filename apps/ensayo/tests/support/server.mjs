@@ -6,6 +6,8 @@ import { resolve, extname } from 'node:path';
 const SMOKE_ALLOWLIST = new Set([
   'index.html',
   'collaboration.js',
+  'history-model.js',
+  'history-panel-web.js',
   'app.js',
   'controller.js',
   'state.js',

@@ -26,7 +26,7 @@ const server = createServer(async (req, res) => {
     );
     return;
   }
-  if (req.url !== '/collaboration.js' && req.url !== '/collaboration-workspace.js') {
+  if (req.url !== '/collaboration.js' && req.url !== '/collaboration-workspace.js' && req.url !== '/history-model.js' && req.url !== '/history-panel.js' && req.url !== '/history-panel-web.js') {
     res.writeHead(404).end();
     return;
   }
@@ -678,6 +678,61 @@ let browser;
           const status = await bridge.invoke({ action: 'status' });
           assert.equal(status.active.pending[0].action, 'song.propose');
           assert.equal(status.active.pending[0].document.song.title, 'Propuesta Desktop real');
+        });
+      },
+    },
+    {
+      name: 'Desktop Fluent 2 S7.6: historial musical confirmado, confirmación guiada/improvisada, filtros y estadísticas',
+      fn: async () => {
+        await withCleanup(async (defer) => {
+          const temporary = await mkdtemp(resolve(tmpdir(), 'proyecta-desktop-hist-'));
+          defer(() => rm(temporary, { recursive: true, force: true }));
+          const bridge = startRustBridge(bridgeBin, [temporary], {
+            rawRequest: true,
+            label: 'CollaborationHistory',
+          });
+          defer(bridge.close);
+          const page = await browser.newPage();
+          page.setDefaultTimeout(4000);
+          defer(() => page.close());
+          await page.exposeFunction('native', (/** @type {string} */ command, /** @type {any} */ { request }) => {
+            if (command === 'windows_vault') throw new Error('No Windows vault in fixture');
+            return bridge.invoke(request);
+          });
+          await page.goto(baseUrl);
+          await page.evaluate(async () => {
+            // @ts-ignore Served by the synthetic test server.
+            const { mountSharedWorkspace } = await import('/collaboration-workspace.js');
+            mountSharedWorkspace(document.body, { invoke: /** @type {any} */ (window).native });
+          });
+          await page.getByLabel('Clave local (mínimo 12 caracteres)').fill('synthetic local phrase');
+          await page.getByRole('button', { name: 'Desbloquear almacén anterior' }).click();
+          await page.getByLabel('Ámbito / banda').selectOption({ label: 'Synthetic band' });
+          await page.getByRole('button', { name: 'Abrir perfil y banda' }).click();
+          await page.getByRole('button', { name: 'Historial musical' }).click();
+          await page.getByText('Separado del historial local de proyección', { exact: false }).waitFor();
+
+          // Confirmar interpretación improvisada con tono desconocido y modulaciones
+          await page.getByRole('tab', { name: 'Confirmar' }).click();
+          await page.getByLabel('Modulaciones (coma)').fill('A, Bb');
+          await page.getByRole('button', { name: 'Confirmar interpretación real' }).click();
+          await page.getByText('Pendiente de confirmación del servidor', { exact: false }).waitFor();
+          await page.getByText('Tono desconocido (mod: A -> Bb)', { exact: false }).waitFor();
+
+          // Estadísticas deterministas (pending no infla totalConfirmed)
+          await page.getByRole('tab', { name: 'Estadísticas' }).click();
+          await page.getByText('Pendientes offline (excluidas)', { exact: false }).waitFor();
+          await page.getByText('Nunca interpretada', { exact: false }).waitFor();
+
+          // Alta de evento con tipo Reunión
+          await page.getByRole('tab', { name: /Eventos/ }).click();
+          await page.getByLabel('Nombre del evento').fill('Reunión especial');
+          await page.getByLabel('Tipo').selectOption('meeting');
+          await page.getByRole('button', { name: 'Crear evento' }).click();
+          await page.waitForFunction(() => true);
+          const pendingDrafts = await bridge.invoke({ action: 'drafts', after: '' });
+          assert(pendingDrafts.some((/** @type {any} */ d) => d.draft?.queuedOperation?.action === 'performance.confirm'));
+          assert(pendingDrafts.some((/** @type {any} */ d) => d.draft?.queuedOperation?.action === 'event.write' && d.draft?.kind === 'meeting'));
         });
       },
     },
