@@ -295,6 +295,17 @@ Característica: Persistencia
     Cuando muestra la advertencia de volatilidad del navegador, exporta o restaura una copia cifrada y arranca tras corromper el registro local
     Entonces genera y valida el archivo con WASM sin prometer copias automáticas locales y conserva el registro corrupto bajo corrupt-library-* al recuperar
 
+  @QA-PST-037 @P0 @integración @automatizada
+  Escenario: Matriz de resiliencia negativa ante copias vacías, repetidas, IDs duplicados, cuota IndexedDB, ENOSPC y compatibilidad entre versiones
+    # Entorno: Rust/SQLite local + WASM + Playwright Chromium/WebKit aislados
+    # Prueba: crates/core-engine/src/backup.rs :: rejects_duplicate_ids_and_supports_legacy_app_version_compatibility
+    # Prueba: crates/songbook-store/src/backup.rs :: resilience_empty_repeated_no_space_reconnect_android_upgrade_and_external_media_errors
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: PWA maneja QuotaExceededError en IndexedDB sin corrupción ni pérdida de datos
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: PWA maneja QuotaExceededError en IndexedDB sin corrupción ni pérdida de datos
+    Dadas condiciones adversas de biblioteca vacía, IDs duplicados, versiones heredadas, falta de espacio, fallo de medio externo, reconexión y límite de cuota IndexedDB
+    Cuando se crean o restauran copias bajo cada fallo sintético determinista
+    Entonces rechaza entradas inválidas o duplicadas, revierte cambios fallidos sin pérdida ni corrupción y mantiene compatibilidad hacia atrás
+
 
 
 

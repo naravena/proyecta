@@ -1022,6 +1022,46 @@ function casesForEngine(engine) {
         });
       },
     },
+    {
+      name: `${engineName}: PWA maneja QuotaExceededError en IndexedDB sin corrupción ni pérdida de datos`,
+      fn: async () => {
+        await withCleanup(async (defer) => {
+          const server = await startPwaServer(webRoot, () => 0);
+          defer(() => server.close());
+          const browser = await engine.launch();
+          defer(() => browser.close());
+          const context = await createIsolatedPwaContext(browser);
+          defer(() => context.close());
+
+          const page = await context.newPage();
+          await page.goto(server.baseUrl);
+          await page.getByRole('button', { name: 'Probar con una canción de ejemplo' }).click();
+          await page.getByRole('button', { name: /^Una luz en el camino/ }).waitFor();
+
+          await page.evaluate(() => {
+            const win = /** @type {any} */ (window);
+            win.__origPut = IDBObjectStore.prototype.put;
+            IDBObjectStore.prototype.put = function () {
+              throw new DOMException('Quota exceeded synthetic error', 'QuotaExceededError');
+            };
+          });
+
+          await page.getByRole('button', { name: 'Nueva canción', exact: true }).click();
+          await page.getByLabel('Título').fill('No Debe Guardarse');
+          await page.getByLabel('Letra con acordes').fill('Letra de cuota llena');
+          await page.getByRole('button', { name: 'Guardar canción', exact: true }).click();
+          await page.locator('#modal #form-error').filter({ hasText: /cuota|almacenamiento|QuotaExceeded/i }).waitFor();
+
+          await page.evaluate(() => {
+            const win = /** @type {any} */ (window);
+            if (win.__origPut) IDBObjectStore.prototype.put = win.__origPut;
+          });
+          await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+          await page.getByRole('button', { name: /^Una luz en el camino/ }).waitFor();
+          assert.equal(await page.getByRole('button', { name: /^No Debe Guardarse/ }).count(), 0);
+        });
+      },
+    },
   ];
 }
 

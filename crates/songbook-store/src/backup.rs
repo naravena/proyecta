@@ -2675,4 +2675,298 @@ mod tests {
         let _ = fs::remove_dir_all(root_src);
         let _ = fs::remove_dir_all(root_dst);
     }
+
+    #[test]
+    fn resilience_empty_repeated_no_space_reconnect_android_upgrade_and_external_media_errors() {
+        let mk_dir = |tag: &str| {
+            let p = std::env::temp_dir().join(format!("proyecta-{tag}-{}", Uuid::new_v4()));
+            fs::create_dir_all(&p).unwrap();
+            p
+        };
+        // 1. Empty library + repeated songs (distinct UUIDs, identical content) backup & restore.
+        let empty_dir = mk_dir("s75i-empty");
+        let empty_db = empty_dir.join("songbook.sqlite3");
+        {
+            let _store = SongbookStore::open(&empty_db).unwrap();
+        }
+        let empty_archive = empty_dir.join("empty.proyectabackup");
+        let cancel = AtomicBool::new(false);
+        let res_empty = create_backup_to_file(
+            &empty_dir,
+            &empty_db,
+            &empty_archive,
+            &BackupCreateOptions {
+                platform: BackupPlatform::EnsayoAndroid,
+                app_version: "0.2.1".into(),
+                kind: BackupKind::Manual,
+                include_service: false,
+                include_media: false,
+                media_max_bytes: DEFAULT_MEDIA_THRESHOLD_BYTES,
+                include_preferences: false,
+                password: None,
+            },
+            &BackupExtraInputs::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(res_empty.manifest.contents.songs, 0);
+
+        let rep_dir = mk_dir("s75i-repeated");
+        let rep_db = rep_dir.join("songbook.sqlite3");
+        let (dup_id_a, dup_id_b) = (Uuid::new_v4(), Uuid::new_v4());
+        {
+            let mut store = SongbookStore::open(&rep_db).unwrap();
+            let make = |id| Song {
+                id,
+                title: "Repetida Misma Letra".into(),
+                author: "Autor".into(),
+                artist: String::new(),
+                key: "C".into(),
+                bpm: Some(80.0),
+                time_signature: "4/4".into(),
+                notes: String::new(),
+                slides: vec![Slide::text("Letra idéntica")],
+                chords: String::new(),
+                source_id: None,
+                source_format: None,
+                source_metadata: None,
+            };
+            store
+                .update(|lib| {
+                    lib.songs.push(make(dup_id_a));
+                    lib.songs.push(make(dup_id_b));
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let rep_bytes = create_backup_bytes(
+            &rep_dir,
+            &rep_db,
+            &BackupCreateOptions {
+                platform: BackupPlatform::EnsayoAndroid,
+                app_version: "0.2.1".into(),
+                kind: BackupKind::Manual,
+                include_service: false,
+                include_media: false,
+                media_max_bytes: DEFAULT_MEDIA_THRESHOLD_BYTES,
+                include_preferences: false,
+                password: None,
+            },
+            &BackupExtraInputs::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap()
+        .0;
+        let rep_restore_dir = mk_dir("s75i-rep-dst");
+        let rep_restore_db = rep_restore_dir.join("songbook.sqlite3");
+        {
+            let _ = SongbookStore::open(&rep_restore_db).unwrap();
+        }
+        let rep_outcome = apply_backup_archive_to_store(
+            NativeRestorePaths {
+                data_dir: &rep_restore_dir,
+                db_path: &rep_restore_db,
+                assets_dir: &rep_restore_dir.join("media"),
+            },
+            &rep_bytes,
+            None,
+            BackupPlatform::EnsayoAndroid,
+            &RestoreApplyRequest::default(),
+            &BTreeMap::new(),
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        assert_eq!(rep_outcome.outcome.songs_added, 2);
+        let rep_loaded = SongbookStore::open(&rep_restore_db).unwrap().load().unwrap();
+        assert_eq!(rep_loaded.songs.len(), 2);
+
+        // 2. Simulated NoSpace (StorageFull / SQLite ENOSPC) classification.
+        let io_full = std::io::Error::new(std::io::ErrorKind::StorageFull, "No space left on device");
+        assert_eq!(
+            classify_storage_failure(&io_full.to_string(), Some(io_full.kind())),
+            StorageFailureKind::NoSpace
+        );
+        assert_eq!(
+            classify_storage_failure("database or disk is full (code 13)", None),
+            StorageFailureKind::NoSpace
+        );
+
+        // 3. Reconnect after offline restore relinks detached personal variants.
+        let remote_id = Uuid::new_v4();
+        let recon_dir = mk_dir("s75i-reconnect");
+        let recon_db = recon_dir.join("songbook.sqlite3");
+        {
+            let _ = SongbookStore::open(&recon_db).unwrap();
+        }
+        let det_payload = lumenstage_core::backup::BackupPayload {
+            format_version: lumenstage_core::backup::FORMAT_VERSION,
+            personal_variants: vec![BackupPersonalVariant {
+                song_id: remote_id,
+                song_title: "Oficial Iglesia".into(),
+                song_key: "G".into(),
+                variant: Some(json!({
+                    "id": Uuid::new_v4(),
+                    "key": "A",
+                    "chords": "[A]Acorde personal",
+                    "notes": "Tras reconectar",
+                })),
+                base_revision: Some(1),
+                local_edit_song: None,
+            }],
+            ..lumenstage_core::backup::BackupPayload::default()
+        };
+        let det_bytes = lumenstage_core::backup::pack_backup_archive(
+            lumenstage_core::backup::BackupMetadataArgs {
+                backup_id: Uuid::new_v4(),
+                app_version: "0.2.1".into(),
+                created_at_ms: 1_766_300_700_000,
+                created_at_iso: "2026-12-21T00:00:00Z".into(),
+                source_platform: BackupPlatform::EnsayoAndroid,
+                kind: BackupKind::Manual,
+                platform_warnings: Vec::new(),
+            },
+            &det_payload,
+            &[],
+            None,
+            None,
+        )
+        .unwrap();
+        apply_backup_archive_to_store(
+            NativeRestorePaths {
+                data_dir: &recon_dir,
+                db_path: &recon_db,
+                assets_dir: &recon_dir.join("media"),
+            },
+            &det_bytes,
+            None,
+            BackupPlatform::EnsayoAndroid,
+            &RestoreApplyRequest::default(),
+            &BTreeMap::new(),
+            &NativeCurrentState::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            load_detached_variants(&SongbookStore::open(&recon_db).unwrap())
+                .unwrap()
+                .len(),
+            1
+        );
+        // Simulate reconnecting church catalog containing `remote_id` in an active API profile DB.
+        let profile_id = Uuid::new_v4();
+        let ws_id = Uuid::new_v4();
+        let user_id = "user-recon";
+        let api_db = recon_dir.join(format!("api-{profile_id}.sqlite3"));
+        {
+            let api_store = SongbookStore::open(&api_db).unwrap();
+            let scope = format!("{profile_id}:{ws_id}:{user_id}");
+            api_store
+                .connection
+                .execute(
+                    "INSERT INTO api_cache(scope,kind,id,document) VALUES(?,?,?,?)",
+                    rusqlite::params![
+                        &scope,
+                        "song",
+                        remote_id.to_string(),
+                        json!({
+                            "document": {
+                                "version": 1,
+                                "revision": 1,
+                                "deleted": false,
+                                "song": {
+                                    "id": remote_id,
+                                    "title": "Oficial Iglesia"
+                                }
+                            }
+                        })
+                        .to_string()
+                    ],
+                )
+                .unwrap();
+        }
+        let relinked = relink_detached_variants_in_store(&recon_dir, &recon_db).unwrap();
+        assert_eq!(relinked.len(), 1);
+        assert!(
+            load_detached_variants(&SongbookStore::open(&recon_db).unwrap())
+                .unwrap()
+                .is_empty()
+        );
+
+        // 4. Simulated external media read failure during restore preserves existing DB & media intact.
+        let media_id = Uuid::new_v4();
+        let media_bytes = b"media-ok-bytes";
+        let ext_payload = lumenstage_core::backup::BackupPayload {
+            format_version: lumenstage_core::backup::FORMAT_VERSION,
+            service: Some(lumenstage_core::backup::BackupService {
+                service_name: "Servicio Media".into(),
+                service_date: "2026-12-21".into(),
+                entries: vec![lumenstage_core::ServiceEntry {
+                    id: Uuid::new_v4(),
+                    source_id: None,
+                    kind: lumenstage_core::ItemKind::Image,
+                    title: "Fondo".into(),
+                    slides: vec![Slide::text("")],
+                    chords: String::new(),
+                    notes: String::new(),
+                    background_image: Some("fondo.png".into()),
+                    media_path: None,
+                    media_missing: false,
+                    artist: String::new(),
+                    key: String::new(),
+                    bpm: None,
+                    time_signature: String::new(),
+                }],
+                theme: lumenstage_core::PresentationTheme::default(),
+            }),
+            ..lumenstage_core::backup::BackupPayload::default()
+        };
+        let ext_archive = lumenstage_core::backup::pack_backup_archive(
+            lumenstage_core::backup::BackupMetadataArgs {
+                backup_id: Uuid::new_v4(),
+                app_version: "0.2.0".into(),
+                created_at_ms: 1_766_300_800_000,
+                created_at_iso: "2026-12-21T00:00:00Z".into(),
+                source_platform: BackupPlatform::DesktopWindows,
+                kind: BackupKind::Manual,
+                platform_warnings: Vec::new(),
+            },
+            &ext_payload,
+            &[lumenstage_core::backup::MediaAssetInput {
+                meta: lumenstage_core::backup::BackupMediaRef {
+                    id: media_id,
+                    sha256: lumenstage_core::backup::sha256_hex(media_bytes),
+                    name: "fondo.png".into(),
+                    relative_path: "fondo.png".into(),
+                    mime: "image/png".into(),
+                    size_bytes: media_bytes.len() as u64,
+                    embedded: false,
+                    archive_path: None,
+                },
+                bytes: None,
+            }],
+            None,
+            None,
+        )
+        .unwrap();
+        let bad_reloc = BTreeMap::from([(media_id, recon_dir.join("archivo-inexistente.png"))]);
+        assert!(apply_backup_archive_to_store(
+            NativeRestorePaths {
+                data_dir: &recon_dir,
+                db_path: &recon_db,
+                assets_dir: &recon_dir.join("media"),
+            },
+            &ext_archive,
+            None,
+            BackupPlatform::DesktopWindows,
+            &RestoreApplyRequest::default(),
+            &bad_reloc,
+            &NativeCurrentState::default(),
+        )
+        .is_err());
+
+        for dir in [empty_dir, rep_dir, rep_restore_dir, recon_dir] {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
 }

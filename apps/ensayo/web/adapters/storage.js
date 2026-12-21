@@ -29,7 +29,12 @@ export async function update(key, change) {
     let value, failure;
     request.onsuccess = () => {
       try { value = change(request.result); store.put(value, key); }
-      catch (error) { failure = error; tx.abort(); }
+      catch (error) {
+        failure = error?.name === 'QuotaExceededError'
+          ? new Error('Guardado no confirmado: cuota de almacenamiento del navegador excedida (QuotaExceededError). Exporta una copia; no borres los datos.')
+          : error;
+        tx.abort();
+      }
     };
     tx.oncomplete = () => resolve(value);
     tx.onabort = tx.onerror = () => reject(failure || new Error('Guardado no confirmado: cuota o almacenamiento no disponible. Exporta una copia; no borres los datos.'));

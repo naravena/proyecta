@@ -1430,6 +1430,34 @@ mod archive_impl {
         }
     }
 
+    fn validate_unique_payload_ids(payload: &BackupPayload) -> Result<(), String> {
+        let mut song_ids = BTreeSet::new();
+        for song in &payload.songs {
+            if !song_ids.insert(song.id) {
+                return Err("La copia contiene canciones con identificador UUID duplicado".into());
+            }
+        }
+        let mut setlist_ids = BTreeSet::new();
+        for setlist in &payload.setlists {
+            if !setlist_ids.insert(setlist.id) {
+                return Err("La copia contiene repertorios con identificador UUID duplicado".into());
+            }
+            let mut entry_ids = BTreeSet::new();
+            for entry in &setlist.entries {
+                if !entry_ids.insert(entry.id) {
+                    return Err("La copia contiene apariciones de repertorio duplicadas".into());
+                }
+            }
+        }
+        let mut detached_ids = BTreeSet::new();
+        for detached in &payload.detached_variants {
+            if !detached_ids.insert(detached.id) {
+                return Err("La copia contiene variantes desvinculadas duplicadas".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn pack_backup_archive(
         meta: BackupMetadataArgs,
         payload: &BackupPayload,
@@ -1440,6 +1468,7 @@ mod archive_impl {
         if payload.format_version != FORMAT_VERSION {
             return Err("Versión de carga no compatible".into());
         }
+        validate_unique_payload_ids(payload)?;
         let payload_value =
             serde_json::to_value(payload).map_err(|_| "No se pudo serializar la copia")?;
         validate_no_forbidden_keys(&payload_value)?;
@@ -1701,6 +1730,7 @@ mod archive_impl {
         if payload.format_version != FORMAT_VERSION {
             return Err("La versión interna de los datos no coincide con el manifiesto".into());
         }
+        validate_unique_payload_ids(&payload)?;
         if payload.songs.len() != manifest.contents.songs
             || payload.setlists.len() != manifest.contents.setlists
             || payload.personal_variants.len() != manifest.contents.personal_variants
@@ -2217,5 +2247,62 @@ mod tests {
         assert!(second.skipped_identical >= 4);
         assert_eq!(mirror_state.songs.len(), 1);
         assert_eq!(mirror_state.setlists.len(), 1);
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_and_supports_legacy_app_version_compatibility() {
+        let mut dup_payload = sample_payload();
+        dup_payload.songs.push(dup_payload.songs[0].clone());
+        let dup_err = pack_backup_archive(sample_meta(), &dup_payload, &[], None, None)
+            .expect_err("duplicate song UUIDs in payload must be rejected");
+        assert!(dup_err.contains("duplicado"));
+
+        // Tampered raw archive with duplicate IDs must fail unpack validation too.
+        let payload_json = serde_json::to_vec(&dup_payload).unwrap();
+        let manifest_json = serde_json::to_vec(&serde_json::json!({
+            "format": FORMAT_ID,
+            "formatVersion": FORMAT_VERSION,
+            "backupId": Uuid::new_v4(),
+            "appVersion": "0.1.0",
+            "createdAtMs": 1_760_000_000_000u64,
+            "createdAtIso": "2026-10-10T00:00:00Z",
+            "sourcePlatform": "ensayo-android",
+            "kind": "manual",
+            "encrypted": false,
+            "payloadSha256": sha256_hex(&payload_json),
+            "contents": {
+                "songs": 2,
+                "setlists": 1,
+                "personalVariants": 1,
+                "detachedVariants": 0,
+                "singerKeys": 1,
+                "hasService": true,
+                "mediaEmbedded": 0,
+                "mediaReferencedOnly": 0,
+                "preferencesIncluded": true,
+                "displayProfiles": 1
+            },
+            "media": [],
+            "includesPreferences": true
+        }))
+        .unwrap();
+        let crafted = build_raw_zip(&[
+            ("manifest.json", manifest_json, false),
+            ("payload.json", payload_json, true),
+        ]);
+        assert!(unpack_backup_archive(&crafted, None).is_err());
+
+        // Older appVersion (0.1.0) v1 archive with omitted optional arrays restores cleanly on 0.2.0.
+        let mut legacy_meta = sample_meta();
+        legacy_meta.app_version = "0.1.0".into();
+        let compat_payload = BackupPayload {
+            format_version: FORMAT_VERSION,
+            songs: vec![sample_payload().songs[0].clone()],
+            ..BackupPayload::default()
+        };
+        let legacy_bytes = pack_backup_archive(legacy_meta, &compat_payload, &[], None, None).unwrap();
+        let loaded = unpack_backup_archive(&legacy_bytes, None).unwrap();
+        assert_eq!(loaded.manifest.app_version, "0.1.0");
+        assert_eq!(loaded.payload.songs.len(), 1);
     }
 }
