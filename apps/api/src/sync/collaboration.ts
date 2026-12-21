@@ -6,14 +6,18 @@ import {object,version,canonical,feed,type Operation} from './operations';
 
 function key(value:unknown){ensure(value===null || (typeof value==='string' && value.trim().length>0 && value.length<=24));return value as string|null;}
 function date(value:unknown){ensure(typeof value==='string' && value.length<=40 && Number.isFinite(Date.parse(value)));return value;}
+async function resolvePerson(tx:Transaction,a:Identity,band:string,userInput:unknown){
+  const user=id(userInput);
+  await bandMember(tx,{...a,user},band);
+  const member=await row(tx,'SELECT m.person_id,u.display_name FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=? AND m.user_id=? AND m.deleted_at IS NULL',a.workspace,user);ensure(member,403,'FORBIDDEN');
+  let person=member.person_id as string|null;
+  if(!person){person=uuid();await tx.execute(statement('INSERT INTO people(workspace_id,id,display_name) VALUES (?,?,?)',a.workspace,person,String(member.display_name)));await tx.execute(statement('UPDATE workspace_members SET person_id=?,version=version+1 WHERE workspace_id=? AND user_id=?',person,a.workspace,user));}
+  return {userId:user,personId:person,displayName:String(member.display_name)};
+}
 async function participants(tx:Transaction,a:Identity,band:string,input:unknown){
   ensure(Array.isArray(input) && input.length<=30);const result=[];const seen=new Set<string>();
-  for(const item of input){const p=object(item,['userId','part']),user=id(p.userId),part=name(p.part);ensure(!seen.has(user+':'+part));seen.add(user+':'+part);
-    await bandMember(tx,{...a,user},band);
-    const member=await row(tx,'SELECT m.person_id,u.display_name FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=? AND m.user_id=? AND m.deleted_at IS NULL',a.workspace,user);ensure(member,403,'FORBIDDEN');
-    let person=member.person_id as string|null;
-    if(!person){person=uuid();await tx.execute(statement('INSERT INTO people(workspace_id,id,display_name) VALUES (?,?,?)',a.workspace,person,String(member.display_name)));await tx.execute(statement('UPDATE workspace_members SET person_id=?,version=version+1 WHERE workspace_id=? AND user_id=?',person,a.workspace,user));}
-    result.push({userId:user,personId:person,part,displayName:String(member.display_name)});
+  for(const item of input){const p=object(item,['userId','part']),part=name(p.part);const person=await resolvePerson(tx,a,band,p.userId);ensure(!seen.has(person.userId+':'+part));seen.add(person.userId+':'+part);
+    result.push({...person,part});
   }
   return result;
 }
@@ -93,41 +97,104 @@ export async function collaboration(tx:Transaction,a:Identity,op:Operation){
     await audit(tx,a,op.action,op.entityId);return {entityId:op.entityId,version:next};
   }
   if(op.action==='event.write'){
-    const d=object(op.document,['bandId','name','kind','startsAt','timezone','participants']);name(d.name);ensure(['rehearsal','service','other'].includes(String(d.kind)));date(d.startsAt);ensure(typeof d.timezone==='string');try{new Intl.DateTimeFormat('en',{timeZone:d.timezone}).format();}catch{ensure(false);}
+    const d=object(op.document,['bandId','name','kind','startsAt','timezone','participants'],['directorUserId','setlistId']);
+    name(d.name);ensure(['rehearsal','service','meeting','other'].includes(String(d.kind)));date(d.startsAt);ensure(typeof d.timezone==='string');try{new Intl.DateTimeFormat('en',{timeZone:d.timezone}).format();}catch{ensure(false);}
     const current=await row(tx,'SELECT * FROM events WHERE workspace_id=? AND id=?',a.workspace,op.entityId);ensure((current?.version??0)===op.baseVersion,409,'CONFLICT');
     if(current)ensure(await row(tx,'SELECT 1 FROM band_events WHERE workspace_id=? AND event_id=? AND band_id=?',a.workspace,op.entityId,band),403,'FORBIDDEN');
     const people=await participants(tx,a,band,d.participants),next=op.baseVersion+1;
-    if(current)await tx.execute(statement('UPDATE events SET name=?,kind=?,starts_at=?,timezone=?,version=? WHERE workspace_id=? AND id=?',String(d.name),String(d.kind),String(d.startsAt),String(d.timezone),next,a.workspace,op.entityId));
-    else {await tx.execute(statement('INSERT INTO events(workspace_id,id,name,kind,starts_at,timezone) VALUES (?,?,?,?,?,?)',a.workspace,op.entityId,String(d.name),String(d.kind),String(d.startsAt),String(d.timezone)));await tx.execute(statement('INSERT INTO band_events(workspace_id,event_id,band_id) VALUES (?,?,?)',a.workspace,op.entityId,band));}
+    const extendedKind=String(d.kind);
+    const baseKind=extendedKind==='meeting'?'other':extendedKind;
+    let director:{userId:string;personId:string;displayName:string}|null=null;
+    if(d.directorUserId!==undefined && d.directorUserId!==null){director=await resolvePerson(tx,a,band,d.directorUserId);}
+    let setlistId:string|null=null;
+    if(d.setlistId!==undefined && d.setlistId!==null){
+      setlistId=id(d.setlistId);
+      ensure(await row(tx,'SELECT 1 FROM band_setlists WHERE workspace_id=? AND setlist_id=? AND band_id=?',a.workspace,setlistId,band),404,'NOT_FOUND');
+    }
+    if(current)await tx.execute(statement('UPDATE events SET name=?,kind=?,starts_at=?,timezone=?,version=? WHERE workspace_id=? AND id=?',String(d.name),baseKind,String(d.startsAt),String(d.timezone),next,a.workspace,op.entityId));
+    else {await tx.execute(statement('INSERT INTO events(workspace_id,id,name,kind,starts_at,timezone) VALUES (?,?,?,?,?,?)',a.workspace,op.entityId,String(d.name),baseKind,String(d.startsAt),String(d.timezone)));await tx.execute(statement('INSERT INTO band_events(workspace_id,event_id,band_id) VALUES (?,?,?)',a.workspace,op.entityId,band));}
+    await tx.execute(statement('INSERT INTO event_details(workspace_id,event_id,extended_kind,director_user_id,director_display_name,setlist_id) VALUES (?,?,?,?,?,?) ON CONFLICT(workspace_id,event_id) DO UPDATE SET extended_kind=excluded.extended_kind,director_user_id=excluded.director_user_id,director_display_name=excluded.director_display_name,setlist_id=excluded.setlist_id',a.workspace,op.entityId,extendedKind,director?.userId??null,director?.displayName??null,setlistId));
     await tx.execute(statement('UPDATE event_assignments SET deleted_at=?,version=version+1 WHERE workspace_id=? AND event_id=? AND deleted_at IS NULL',new Date().toISOString(),a.workspace,op.entityId));
     for(const p of people)await tx.execute(statement('INSERT INTO event_assignments(workspace_id,id,event_id,person_id,part) VALUES (?,?,?,?,?)',a.workspace,uuid(),op.entityId,p.personId,p.part));
-    await feed(tx,a,op,'event',op.entityId,next,{id:op.entityId,version:next,...d,participants:people.map(({personId,part,displayName})=>({personId,part,displayName}))});await audit(tx,a,op.action,op.entityId);return {entityId:op.entityId,version:next};
+    await feed(tx,a,op,'event',op.entityId,next,{id:op.entityId,version:next,bandId:band,name:d.name,kind:extendedKind,startsAt:d.startsAt,timezone:d.timezone,setlistId,director:director?{personId:director.personId,displayName:director.displayName}:null,participants:people.map(({personId,part,displayName})=>({personId,part,displayName}))});await audit(tx,a,op.action,op.entityId);return {entityId:op.entityId,version:next};
   }
   const d=op.document,eventId=id(d.eventId);
-  const event=await row(tx,'SELECT e.* FROM events e JOIN band_events b ON b.workspace_id=e.workspace_id AND b.event_id=e.id WHERE e.workspace_id=? AND e.id=? AND b.band_id=? AND e.deleted_at IS NULL',a.workspace,eventId,band);ensure(event,403,'FORBIDDEN');
+  const event=await row(tx,'SELECT e.*,ed.extended_kind AS extended_kind FROM events e LEFT JOIN event_details ed ON ed.workspace_id=e.workspace_id AND ed.event_id=e.id JOIN band_events b ON b.workspace_id=e.workspace_id AND b.event_id=e.id WHERE e.workspace_id=? AND e.id=? AND b.band_id=? AND e.deleted_at IS NULL',a.workspace,eventId,band);ensure(event,403,'FORBIDDEN');
   if(op.action==='performance.void'){
     object(d,['bandId','eventId','reason']);name(d.reason);ensure(op.baseVersion===1,409,'CONFLICT');
     const performance=await row(tx,'SELECT * FROM performances WHERE workspace_id=? AND id=? AND event_id=? AND sealed_at IS NOT NULL',a.workspace,op.entityId,eventId);ensure(performance,404,'NOT_FOUND');
     if(performance.recorded_by!==a.user)await authorizeMusic(tx,a,'key.write',band);
     ensure(!await row(tx,'SELECT 1 FROM performance_voids WHERE workspace_id=? AND performance_id=?',a.workspace,op.entityId),409,'CONFLICT');
-    await tx.execute(statement('INSERT INTO performance_voids(workspace_id,performance_id,reason,voided_by) VALUES (?,?,?,?)',a.workspace,op.entityId,String(d.reason),a.user));
-    await feed(tx,a,op,'performance_void',op.entityId,1,{id:op.entityId,eventId,reason:d.reason});await audit(tx,a,op.action,op.entityId);return {entityId:op.entityId,version:2};
+    const voidedAt=new Date().toISOString();
+    await tx.execute(statement('INSERT INTO performance_voids(workspace_id,performance_id,reason,voided_by,created_at) VALUES (?,?,?,?,?)',a.workspace,op.entityId,String(d.reason),a.user,voidedAt));
+    await feed(tx,a,op,'performance_void',op.entityId,1,{id:op.entityId,eventId,reason:d.reason,voidedBy:a.user,voidedAt});await audit(tx,a,op.action,op.entityId);return {entityId:op.entityId,version:2};
   }
-  object(d,['bandId','eventId','songId','revision','performedKey','performedAt','participants'],['singerIds']);id(d.songId);ensure(version(d.revision)>0 && op.baseVersion===0);key(d.performedKey);date(d.performedAt);
+  object(d,['bandId','eventId','songId','revision','performedKey','performedAt','participants'],['singerIds','setlistId','setlistRevision','setlistEntryId','improvised','plannedKey','keyChanges','directorUserId','supersedesPerformanceId']);
+  id(d.songId);ensure(version(d.revision)>0 && op.baseVersion===0);key(d.performedKey);date(d.performedAt);
   const requestHash=digest(canonical(d)),prior=await row(tx,'SELECT request_hash FROM performance_confirmations WHERE workspace_id=? AND performance_id=?',a.workspace,op.entityId);
   if(prior){ensure(prior.request_hash===requestHash,409,'CONFLICT');return {entityId:op.entityId,version:1};}
-  ensure(await row(tx,'SELECT 1 FROM song_revisions WHERE workspace_id=? AND song_id=? AND revision=?',a.workspace,String(d.songId),Number(d.revision)),404,'NOT_FOUND');
+  const songRev=await row(tx,'SELECT song_json FROM song_revisions WHERE workspace_id=? AND song_id=? AND revision=?',a.workspace,String(d.songId),Number(d.revision));ensure(songRev,404,'NOT_FOUND');
+  const songTitleSnapshot=String(JSON.parse(String(songRev.song_json)).title||d.songId);
   const people=await participants(tx,a,band,d.participants);ensure(people.length>0);
   const singerIds=d.singerIds??[];
   ensure(Array.isArray(singerIds) && singerIds.length<=30);
   const singers=new Set(singerIds.map(id));
   ensure(singers.size===singerIds.length && [...singers].every(user=>people.some(p=>p.userId===user)));
   const confirmedSingers=[...singers].map(user=>people.find(p=>p.userId===user)!);
+
+  let director:{userId:string;personId:string;displayName:string}|null=null;
+  if(d.directorUserId!==undefined && d.directorUserId!==null){director=await resolvePerson(tx,a,band,d.directorUserId);}
+  let plannedKey:string|null=null;
+  if(d.plannedKey!==undefined){plannedKey=key(d.plannedKey);}
+  const keyChangesInput=d.keyChanges??[];
+  ensure(Array.isArray(keyChangesInput) && keyChangesInput.length<=16);
+  const keyChanges=keyChangesInput.map(k=>{const v=key(k);ensure(v!==null);return v as string;});
+
+  let setlistId:string|null=null,setlistRevision:number|null=null,setlistEntryId:string|null=null;
+  if(d.setlistId!==undefined && d.setlistId!==null){
+    setlistId=id(d.setlistId);
+    ensure(await row(tx,'SELECT 1 FROM band_setlists WHERE workspace_id=? AND setlist_id=? AND band_id=?',a.workspace,setlistId,band),404,'NOT_FOUND');
+  }
+  if(d.setlistRevision!==undefined && d.setlistRevision!==null){
+    ensure(setlistId!==null);setlistRevision=version(d.setlistRevision);ensure(setlistRevision>0);
+    ensure(await row(tx,'SELECT 1 FROM setlist_revisions WHERE workspace_id=? AND setlist_id=? AND revision=?',a.workspace,setlistId,setlistRevision),404,'NOT_FOUND');
+  }
+  if(d.setlistEntryId!==undefined && d.setlistEntryId!==null){
+    setlistEntryId=id(d.setlistEntryId);
+    ensure(setlistId!==null);
+    if(setlistRevision!==null){
+      ensure(await row(tx,'SELECT 1 FROM setlist_revision_items WHERE workspace_id=? AND setlist_id=? AND revision=? AND entry_id=? AND song_id=?',a.workspace,setlistId,setlistRevision,setlistEntryId,String(d.songId)),404,'NOT_FOUND');
+    }else{
+      const draftRow=await row(tx,'SELECT document_json FROM setlist_drafts WHERE workspace_id=? AND setlist_id=?',a.workspace,setlistId);
+      const draftEntries=draftRow?JSON.parse(String(draftRow.document_json)).entries:[];
+      ensure(Array.isArray(draftEntries) && draftEntries.some((item:Record<string,unknown>)=>item.id===setlistEntryId && item.songId===String(d.songId)),404,'NOT_FOUND');
+    }
+  }
+  const improvised=d.improvised!==undefined?(ensure(typeof d.improvised==='boolean'),d.improvised):setlistEntryId===null;
+  let supersedesPerformanceId:string|null=null;
+  if(d.supersedesPerformanceId!==undefined && d.supersedesPerformanceId!==null){
+    supersedesPerformanceId=id(d.supersedesPerformanceId);
+    const superseded=await row(tx,'SELECT p.id FROM performances p JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE p.workspace_id=? AND b.band_id=? AND p.id=? AND p.sealed_at IS NOT NULL',a.workspace,band,supersedesPerformanceId);
+    ensure(superseded,404,'NOT_FOUND');
+    ensure(await row(tx,'SELECT 1 FROM performance_voids WHERE workspace_id=? AND performance_id=?',a.workspace,supersedesPerformanceId),409,'NOT_VOIDED');
+  }
+
+  const extendedEventKind=String(event.extended_kind||event.kind);
   await tx.execute(statement('INSERT INTO performances(workspace_id,id,event_id,event_kind,event_name_snapshot,event_timezone,song_id,song_revision,performed_key,performed_at,recorded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)',a.workspace,op.entityId,eventId,String(event.kind),String(event.name),String(event.timezone),String(d.songId),Number(d.revision),d.performedKey as string|null,String(d.performedAt),a.user));
   for(const p of people)await tx.execute(statement('INSERT INTO performance_participants(workspace_id,performance_id,person_id,part,display_name_snapshot) VALUES (?,?,?,?,?)',a.workspace,op.entityId,p.personId,p.part,p.displayName));
   for(const p of confirmedSingers)await tx.execute(statement('INSERT INTO performance_singers VALUES (?,?,?)',a.workspace,op.entityId,p.personId));
+  await tx.execute(statement('INSERT INTO performance_details(workspace_id,performance_id,extended_event_kind,song_title_snapshot,setlist_id,setlist_revision,setlist_entry_id,improvised,planned_key,key_changes_json,director_user_id,director_display_name,supersedes_performance_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',a.workspace,op.entityId,extendedEventKind,songTitleSnapshot,setlistId,setlistRevision,setlistEntryId,improvised?1:0,plannedKey,JSON.stringify(keyChanges),director?.userId??null,director?.displayName??null,supersedesPerformanceId));
   await tx.execute(statement('UPDATE performances SET sealed_at=? WHERE workspace_id=? AND id=?',new Date().toISOString(),a.workspace,op.entityId));
   await tx.execute(statement('INSERT INTO performance_confirmations(workspace_id,performance_id,request_hash) VALUES (?,?,?)',a.workspace,op.entityId,requestHash));
-  const {singerIds:_singerIds,...document}=d;
-  await feed(tx,a,op,'performance',op.entityId,1,{id:op.entityId,...document,participants:people.map(({personId,part,displayName})=>({personId,part,displayName})),singers:confirmedSingers.map(({personId,displayName})=>({personId,displayName})),eventName:String(event.name),eventKind:event.kind,timezone:event.timezone});await audit(tx,a,op.action,op.entityId);return {entityId:op.entityId,version:1};
+  await feed(tx,a,op,'performance',op.entityId,1,{
+    id:op.entityId,bandId:band,eventId,eventName:String(event.name),eventKind:extendedEventKind,timezone:event.timezone,
+    songId:d.songId,revision:d.revision,songTitle:songTitleSnapshot,
+    setlistId,setlistRevision,setlistEntryId,improvised,plannedKey,
+    performedKey:d.performedKey,keyChanges,performedAt:d.performedAt,recordedBy:a.user,
+    director:director?{personId:director.personId,displayName:director.displayName}:null,
+    participants:people.map(({personId,part,displayName})=>({personId,part,displayName})),
+    singers:confirmedSingers.map(({personId,displayName})=>({personId,displayName})),
+    supersedesPerformanceId,
+  });
+  await audit(tx,a,op.action,op.entityId);return {entityId:op.entityId,version:1};
 }

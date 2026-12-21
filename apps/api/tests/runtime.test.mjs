@@ -1285,3 +1285,209 @@ test('workerd: legacy vs single_admin churches enforce identity isolation and pr
     assert.equal((await s.request('/invitations/accept','POST',newChurch.session,{token:legToken,displayName:'Cruzado',deviceLabel:'Web',linkExisting:true})).status,403);
   }finally{await s.close();}
 });
+
+test('workerd history S7.6: confirmation independence, improvised vs setlist entries, modulations, unknown key, retries and snapshot immutability',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),bandId=await band(s,owner),songId=await official(s,owner);
+    const originalTitle=JSON.parse(String((await s.g.db.execute({sql:'SELECT song_json FROM song_revisions WHERE song_id=? AND revision=1',args:[songId]})).rows[0].song_json)).title;
+    const uA=await createMember(s,owner),uB=await createMember(s,owner),uDir=await createMember(s,owner);
+    for(const u of [uA,uB,uDir])assert.equal((await s.request('/bands/'+bandId+'/members','POST',owner.session,{userId:u})).status,200);
+    const a=(await accept(s,await inviteMember(s,owner,uA))).body;
+    const b=(await accept(s,await inviteMember(s,owner,uB))).body;
+    const dir=(await accept(s,await inviteMember(s,owner,uDir))).body;
+    assert.equal((await s.request('/members/'+uA,'PATCH',owner.session,{displayName:'Cantante Uno',expectedVersion:1})).status,200);
+    assert.equal((await s.request('/members/'+uB,'PATCH',owner.session,{displayName:'Baterista Uno',expectedVersion:1})).status,200);
+    assert.equal((await s.request('/members/'+uDir,'PATCH',owner.session,{displayName:'Director Reunión',expectedVersion:1})).status,200);
+    assert.equal((await s.request(`/bands/${bandId}/members/${uDir}`,'PATCH',owner.session,{role:'director',expectedVersion:1})).status,200);
+
+    const setlistId=crypto.randomUUID(),entryId=crypto.randomUUID();
+    assert.equal((await operations(s,dir,[action('setlist.write',setlistId,0,{
+      bandId,name:'Repertorio Reunión',date:'2026-12-21',entries:[{id:entryId,songId,revision:1,proposalId:null,targetKey:'G'}],
+    })])).status,200);
+    assert.equal((await operations(s,a,[action('setlist.publish',setlistId,1,{bandId})])).status,200);
+    assert.equal((await s.g.db.execute('SELECT count(*) AS n FROM performances')).rows[0].n,0);
+
+    const eventId=crypto.randomUUID();
+    const participants=[{userId:uA,part:'Voz'},{userId:uB,part:'Batería'},{userId:uDir,part:'Teclado'}];
+    assert.equal((await operations(s,dir,[action('event.write',eventId,0,{
+      bandId,name:'Reunión de oración',kind:'meeting',startsAt:'2026-12-21T18:00:00Z',timezone:'America/Santiago',participants,directorUserId:uDir,setlistId,
+    })])).status,200);
+
+    // 1) Improvised unprojected confirmation with unknown key + modulations + 2 singers.
+    const impId=crypto.randomUUID();
+    const impOp=action('performance.confirm',impId,0,{
+      bandId,eventId,songId,revision:1,performedKey:null,keyChanges:['D','Eb'],performedAt:'2026-12-21T18:15:00Z',
+      participants,singerIds:[uA,uB],directorUserId:uDir,improvised:true,
+    });
+    assert.equal((await operations(s,a,[impOp])).status,200);
+    // Lost-response retry with identical UUID and hash is idempotent; conflicting payload fails with 409.
+    assert.equal((await operations(s,a,[impOp])).status,200);
+    assert.equal((await operations(s,a,[{...impOp,document:{...impOp.document,performedKey:'C'}}])).status,409);
+
+    // 2) Planned entry confirmation and legitimate repetition of same song in same event.
+    const plan1=crypto.randomUUID(),plan2=crypto.randomUUID();
+    assert.equal((await operations(s,a,[action('performance.confirm',plan1,0,{
+      bandId,eventId,songId,revision:1,setlistId,setlistRevision:1,setlistEntryId:entryId,improvised:false,
+      plannedKey:'G',performedKey:'F',performedAt:'2026-12-21T18:30:00Z',participants,singerIds:[uA],directorUserId:uDir,
+    })])).status,200);
+    assert.equal((await operations(s,b,[action('performance.confirm',plan2,0,{
+      bandId,eventId,songId,revision:1,setlistId,setlistRevision:1,setlistEntryId:entryId,improvised:false,
+      plannedKey:'G',performedKey:'G',performedAt:'2026-12-21T18:50:00Z',participants,singerIds:[uA],directorUserId:uDir,
+    })])).status,200);
+
+    // Mutate catalog title, trash song, rename member, soft-delete participant, update event name/participants.
+    const rev1=JSON.parse(String((await s.g.db.execute({sql:'SELECT song_json FROM song_revisions WHERE song_id=? AND revision=1',args:[songId]})).rows[0].song_json));
+    assert.equal((await operations(s,owner,[officialOperation({...rev1,title:'Título editado posteriormente'},1,1)])).status,200);
+    assert.equal((await operations(s,owner,[action('song.trash',songId,2)])).status,200);
+    assert.equal((await s.request('/members/'+uA,'PATCH',owner.session,{displayName:'Nombre Actualizado',expectedVersion:3})).status,200);
+    assert.equal((await s.request('/members/'+uB,'DELETE',owner.session)).status,200);
+    assert.equal((await operations(s,dir,[action('event.write',eventId,1,{
+      bandId,name:'Reunión renombrada después',kind:'service',startsAt:'2026-12-21T18:00:00Z',timezone:'Europe/Madrid',participants:[{userId:uA,part:'Guitarra'}],
+    })])).status,200);
+
+    const hist=await s.request('/sync/history?bandId='+bandId,'GET',dir.session);
+    assert.equal(hist.status,200,JSON.stringify(hist.body));
+    assert.equal(hist.body.items.length,3);
+    const imp=hist.body.items.find(i=>i.id===impId);
+    assert.equal(imp.eventKind,'meeting');
+    assert.equal(imp.eventName,'Reunión de oración');
+    assert.equal(imp.timezone,'America/Santiago');
+    assert.equal(imp.songTitle,originalTitle);
+    assert.equal(imp.performedKey,null);
+    assert.deepEqual(imp.keyChanges,['D','Eb']);
+    assert.equal(imp.improvised,true);
+    assert.equal(imp.director.displayName,'Director Reunión');
+    assert.deepEqual(imp.singers.map(x=>x.displayName).sort(),['Baterista Uno','Cantante Uno']);
+    assert.equal(imp.participants.find(p=>p.part==='Batería').displayName,'Baterista Uno');
+
+    const plannedRow=hist.body.items.find(i=>i.id===plan1);
+    assert.equal(plannedRow.setlistId,setlistId);
+    assert.equal(plannedRow.setlistRevision,1);
+    assert.equal(plannedRow.setlistEntryId,entryId);
+    assert.equal(plannedRow.plannedKey,'G');
+    assert.equal(plannedRow.performedKey,'F');
+    assert.equal(plannedRow.improvised,false);
+  }finally{await s.close();}
+});
+
+test('workerd history S7.6: void authorization matrix, immutable void preservation and linked corrections',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),bandId=await band(s,owner),songId=await official(s,owner);
+    const uA=await createMember(s,owner),uB=await createMember(s,owner),uDir=await createMember(s,owner),uRev=await createMember(s,owner);
+    for(const u of [uA,uB,uDir,uRev])assert.equal((await s.request('/bands/'+bandId+'/members','POST',owner.session,{userId:u})).status,200);
+    const a=(await accept(s,await inviteMember(s,owner,uA))).body;
+    const b=(await accept(s,await inviteMember(s,owner,uB))).body;
+    const dir=(await accept(s,await inviteMember(s,owner,uDir))).body;
+    const rev=(await accept(s,await inviteMember(s,owner,uRev))).body;
+    assert.equal((await s.request(`/bands/${bandId}/members/${uDir}`,'PATCH',owner.session,{role:'director',expectedVersion:1})).status,200);
+
+    const eventId=crypto.randomUUID();
+    const participants=[{userId:uA,part:'Voz'},{userId:uB,part:'Guitarra'}];
+    assert.equal((await operations(s,owner,[action('event.write',eventId,0,{
+      bandId,name:'Culto dominical',kind:'service',startsAt:'2026-12-20T10:00:00Z',timezone:'Europe/Madrid',participants,
+    })])).status,200);
+
+    const p1=crypto.randomUUID(),p2=crypto.randomUUID(),p3=crypto.randomUUID();
+    for(const id of [p1,p2,p3]){
+      assert.equal((await operations(s,a,[action('performance.confirm',id,0,{
+        bandId,eventId,songId,revision:1,performedKey:'C',performedAt:'2026-12-20T10:15:00Z',participants,singerIds:[uA],
+      })])).status,200);
+    }
+
+    // Non-author ordinary member cannot void; author, appointed director and church admin can.
+    assert.equal((await operations(s,b,[action('performance.void',p1,1,{bandId,eventId,reason:'Intento no autorizado'})])).status,403);
+    assert.equal((await operations(s,a,[action('performance.void',p1,1,{bandId,eventId,reason:'Anulada por autor'})])).status,200);
+    assert.equal((await operations(s,dir,[action('performance.void',p2,1,{bandId,eventId,reason:'Anulada por director'})])).status,200);
+
+    // Linked correction requires prior or atomic void in same batch.
+    const badCorr=crypto.randomUUID();
+    assert.equal((await operations(s,dir,[action('performance.confirm',badCorr,0,{
+      bandId,eventId,songId,revision:1,performedKey:'D',performedAt:'2026-12-20T10:20:00Z',participants,singerIds:[uA],supersedesPerformanceId:p3,
+    })])).status,409);
+
+    // Atomic 2-op [performance.void, performance.confirm(supersedesPerformanceId)] by church admin.
+    const goodCorr=crypto.randomUUID();
+    assert.equal((await operations(s,owner,[
+      action('performance.void',p3,1,{bandId,eventId,reason:'Tono erróneo en acta'}),
+      action('performance.confirm',goodCorr,0,{
+        bandId,eventId,songId,revision:1,performedKey:'D',performedAt:'2026-12-20T10:20:00Z',participants,singerIds:[uA],supersedesPerformanceId:p3,
+      }),
+    ])).status,200);
+
+    // Revoked user and foreign church/band cannot void or confirm.
+    assert.equal((await s.request('/members/'+uRev,'DELETE',owner.session)).status,200);
+    assert.equal((await operations(s,rev,[action('performance.void',goodCorr,1,{bandId,eventId,reason:'Revocado'})])).status,401);
+    const otherChurch=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Ajena',displayName:'Admin Ajena',password});
+    assert.equal(otherChurch.status,200);
+    assert.equal((await operations(s,otherChurch.body,[action('performance.void',goodCorr,1,{bandId,eventId,reason:'Externa'})])).status,403);
+
+    const hist=await s.request('/sync/history?bandId='+bandId,'GET',dir.session);
+    assert.equal(hist.status,200);
+    assert.equal(hist.body.items.length,4);
+    assert.equal(hist.body.items.filter(i=>i.voided).length,3);
+    assert.equal(hist.body.items.find(i=>i.id===goodCorr).supersedesPerformanceId,p3);
+    assert.equal(hist.body.items.find(i=>i.id===p3).voidReason,'Tono erróneo en acta');
+    assert.equal(hist.body.items.find(i=>i.id===p3).voidedBy,owner.userId);
+  }finally{await s.close();}
+});
+
+test('workerd history S7.6: paginated /sync/history filters, key matching, church-wide admin scope and multi-tenant isolation',async()=>{
+  const s=await setup();
+  try{
+    const owner=await s.owner(),bandA=await band(s,owner),bandB=await band(s,owner);
+    const song1=await official(s,owner),song2=await official(s,owner);
+    const uA=await createMember(s,owner),uB=await createMember(s,owner);
+    assert.equal((await s.request('/bands/'+bandA+'/members','POST',owner.session,{userId:uA})).status,200);
+    assert.equal((await s.request('/bands/'+bandB+'/members','POST',owner.session,{userId:uB})).status,200);
+    const a=(await accept(s,await inviteMember(s,owner,uA))).body;
+    const b=(await accept(s,await inviteMember(s,owner,uB))).body;
+
+    const evA=crypto.randomUUID(),evB=crypto.randomUUID();
+    assert.equal((await operations(s,owner,[
+      action('event.write',evA,0,{bandId:bandA,name:'Ensayo A',kind:'meeting',startsAt:'2026-06-10T19:00:00Z',timezone:'Europe/Madrid',participants:[{userId:uA,part:'Voz'},{userId:owner.userId,part:'Teclado'}]}),
+      action('event.write',evB,0,{bandId:bandB,name:'Culto B',kind:'service',startsAt:'2026-07-15T10:00:00Z',timezone:'America/New_York',participants:[{userId:uB,part:'Bajo'}]}),
+    ])).status,200);
+
+    const pA1=crypto.randomUUID(),pA2=crypto.randomUUID(),pA3=crypto.randomUUID(),pB1=crypto.randomUUID();
+    for(const [eid,bandX,sid,keyX,kch,at,parts,sing] of [
+      [pA1,bandA,song1,'C',['Eb'],'2026-06-10T19:10:00Z',[{userId:uA,part:'Voz'},{userId:owner.userId,part:'Teclado'}],[uA]],
+      [pA2,bandA,song2,null,[],'2026-06-10T19:20:00Z',[{userId:uA,part:'Voz'}],[uA]],
+      [pA3,bandA,song1,'G',[],'2026-06-10T19:30:00Z',[{userId:owner.userId,part:'Guitarra'}],[]],
+      [pB1,bandB,song1,'D',[],'2026-07-15T10:15:00Z',[{userId:uB,part:'Bajo'}],[uB]],
+    ]){
+      assert.equal((await operations(s,owner,[action('performance.confirm',eid,0,{
+        bandId:bandX,eventId:bandX===bandA?evA:evB,songId:sid,revision:1,performedKey:keyX,keyChanges:kch,performedAt:at,participants:parts,singerIds:sing,
+      })])).status,200);
+    }
+    assert.equal((await operations(s,owner,[action('performance.void',pA3,1,{bandId:bandA,eventId:evA,reason:'Descartada'})])).status,200);
+
+    // Dual song + singer personId + key modulation lookup + unknown key + status + instrument.
+    const bandAll=(await s.request('/sync/history?bandId='+bandA,'GET',a.session)).body;
+    const singerPersonA=bandAll.items.find(i=>i.id===pA1).singers[0].personId;
+    const dual=await s.request(`/sync/history?bandId=${bandA}&songId=${song1}&singerPersonId=${singerPersonA}`,'GET',a.session);
+    assert.deepEqual(dual.body.items.map(i=>i.id),[pA1]);
+    assert.deepEqual((await s.request(`/sync/history?bandId=${bandA}&key=eb`,'GET',a.session)).body.items.map(i=>i.id),[pA1]);
+    assert.deepEqual((await s.request(`/sync/history?bandId=${bandA}&key=__unknown__`,'GET',a.session)).body.items.map(i=>i.id),[pA2]);
+    assert.deepEqual((await s.request(`/sync/history?bandId=${bandA}&instrument=teclado`,'GET',a.session)).body.items.map(i=>i.id),[pA1]);
+    assert.deepEqual((await s.request(`/sync/history?bandId=${bandA}&eventKind=meeting&status=voided`,'GET',a.session)).body.items.map(i=>i.id),[pA3]);
+
+    // Cursor pagination (limit=2) returns all 3 distinct bandA records without overlap.
+    const page1=(await s.request(`/sync/history?bandId=${bandA}&limit=2`,'GET',a.session)).body;
+    assert.equal(page1.items.length,2);assert(page1.nextCursor);
+    const page2=(await s.request(`/sync/history?bandId=${bandA}&limit=2&after=${encodeURIComponent(page1.nextCursor)}`,'GET',a.session)).body;
+    assert.deepEqual([...page1.items,...page2.items].map(i=>i.id),[pA3,pA2,pA1]);
+    assert.equal(page2.nextCursor,null);
+
+    // Church-wide scope strictly limited to admin; cross-band & cross-church denied.
+    assert.equal((await s.request('/sync/history?scope=church','GET',a.session)).status,403);
+    assert.equal((await s.request('/sync/history?bandId='+bandB,'GET',a.session)).status,403);
+    const churchAll=(await s.request('/sync/history?scope=church','GET',owner.session)).body;
+    assert.deepEqual(churchAll.items.map(i=>i.id),[pB1,pA3,pA2,pA1]);
+
+    const foreign=await s.request('/workspaces','POST',s.bootstrap,{workspaceName:'Otra Iglesia',displayName:'Admin Otro',password});
+    assert.equal((await s.request('/sync/history?bandId='+bandA,'GET',foreign.body.session)).status,403);
+    assert.deepEqual((await s.request('/sync/history?scope=church','GET',foreign.body.session)).body.items,[]);
+  }finally{await s.close();}
+});

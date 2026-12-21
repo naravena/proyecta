@@ -6,11 +6,11 @@ Estados: **pendiente**, **en curso**, **bloqueado**, **implementado**, **verific
 
 | Bloque | Estado | Evidencia por entorno y siguiente acción |
 | --- | --- | --- |
-| S7.6-A · Modelo de dominio y contratos | implementado | Migración aditiva [`0017_history_interpretations.sql`](database/migrations/0017_history_interpretations.sql) (`event_details`, `performance_details` inmutable con triggers), especificación [`hist.md`](docs/specs/hist.md), contrato generado [`sync-operation-v1.json`](contracts/schemas/sync-operation-v1.json) / [`openapi.yaml`](contracts/openapi.yaml) y dominio [`core-engine/src/history.rs`](crates/core-engine/src/history.rs) (`QA-HIST-001`; `lumenstage-core` 30/30, `test:tools` 23/23, `check-qa` 199). |
-| S7.6-B · Confirmación de interpretaciones | pendiente | — |
-| S7.6-C · Cantantes, instrumentos y tonalidades | pendiente | — |
-| S7.6-D · Correcciones, anulaciones y auditoría | pendiente | — |
-| S7.6-E · Consulta del historial | pendiente | — |
+| S7.6-A · Modelo de dominio y contratos | verificado | Migración aditiva [`0017_history_interpretations.sql`](database/migrations/0017_history_interpretations.sql) (`event_details`, `performance_details` inmutable con triggers), especificación [`hist.md`](docs/specs/hist.md), contrato generado [`sync-operation-v1.json`](contracts/schemas/sync-operation-v1.json) / [`openapi.yaml`](contracts/openapi.yaml) y dominio [`core-engine/src/history.rs`](crates/core-engine/src/history.rs) (`QA-HIST-001`; `lumenstage-core` 30/30, `test:tools` 23/23, `check-qa` 202). |
+| S7.6-B · Confirmación de interpretaciones | implementado | API [`collaboration.ts`](apps/api/src/sync/collaboration.ts) y [`operations.ts`](apps/api/src/sync/operations.ts) implementan confirmación manual improvisada o guiada desde `setlistId`/`setlistRevision`/`setlistEntryId`, repeticiones legítimas e idempotencia (`QA-HIST-002`, `apps/api` 44/44). Pendiente integración en UI Desktop/Ensayo. |
+| S7.6-C · Cantantes, instrumentos y tonalidades | implementado | Registro explícito de múltiples `singerIds`, partes/instrumentos normalizados, tono real o desconocido (`null`), `keyChanges` y `directorUserId` sin inferencias ni reescritura de instantáneas ante cambios o bajas posteriores (`QA-HIST-002`). Pendiente UI. |
+| S7.6-D · Correcciones, anulaciones y auditoría | implementado | Matriz de anulación por autor/director/admin con conservación de motivo/autor y correcciones enlazadas inmutables (`supersedesPerformanceId`) atómicas o secuenciales en [`collaboration.ts`](apps/api/src/sync/collaboration.ts) (`QA-HIST-003`). Pendiente UI y adaptación de cola offline. |
+| S7.6-E · Consulta del historial | implementado | Endpoint paginado [`GET /sync/history`](apps/api/src/sync/read.ts) documentado en [`openapi.yaml`](contracts/openapi.yaml) con filtros combinables (canción, cantante, participante, instrumento, evento, tipo incl. `meeting`, tonalidad/modulación/desconocido, estado, fechas) y alcance `band`/`church` (`QA-HIST-004`). Pendiente adaptador cliente/UI. |
 | S7.6-F · Estadísticas musicales | pendiente | — |
 | S7.6-G · Sincronización multidispositivo | pendiente | — |
 | S7.6-H · Interfaz de usuario | pendiente | — |

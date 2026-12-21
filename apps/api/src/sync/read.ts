@@ -40,9 +40,9 @@ const bandTables=[
   {type:'setlist',sql:`SELECT s.id AS key,json_patch(coalesce(d.document_json,'{}'),json_object('id',s.id,'name',s.name,'version',s.version,'date',s.scheduled_date,'eventId',s.event_id,'deleted',json(CASE WHEN s.deleted_at IS NULL THEN 'false' ELSE 'true' END))) AS document FROM setlists s LEFT JOIN setlist_drafts d ON d.workspace_id=s.workspace_id AND d.setlist_id=s.id JOIN band_setlists b ON b.workspace_id=s.workspace_id AND b.setlist_id=s.id WHERE s.workspace_id=? AND b.band_id=? AND s.id>? ORDER BY s.id LIMIT ?`},
   {type:'setlist_item',sql:`SELECT i.id AS key,json_object('id',i.id,'setlistId',i.setlist_id,'songId',i.song_id,'revision',i.pinned_revision,'position',i.position,'targetKey',i.target_key,'version',i.version,'deleted',json(CASE WHEN i.deleted_at IS NULL THEN 'false' ELSE 'true' END)) AS document FROM setlist_items i JOIN band_setlists b ON b.workspace_id=i.workspace_id AND b.setlist_id=i.setlist_id WHERE i.workspace_id=? AND b.band_id=? AND i.id>? ORDER BY i.id LIMIT ?`},
   {type:'setlist_publication',sql:`SELECT r.setlist_id||':'||r.revision AS key,json_object('id',r.setlist_id||':'||r.revision,'setlistId',r.setlist_id,'version',coalesce(m.source_version,0),'revision',r.revision,'name',r.name,'date',coalesce(m.scheduled_date,''),'eventId',m.event_id,'entries',json((SELECT coalesce(json_group_array(json_object('id',i.entry_id,'position',i.position,'songId',i.song_id,'revision',i.pinned_revision,'proposalId',null,'targetKey',i.target_key,'song',json(s.song_json))),'[]') FROM setlist_revision_items i JOIN song_revisions s ON s.workspace_id=i.workspace_id AND s.song_id=i.song_id AND s.revision=i.pinned_revision WHERE i.workspace_id=r.workspace_id AND i.setlist_id=r.setlist_id AND i.revision=r.revision))) AS document FROM setlist_revisions r LEFT JOIN setlist_revision_metadata m ON m.workspace_id=r.workspace_id AND m.setlist_id=r.setlist_id AND m.revision=r.revision JOIN setlist_publications p ON p.workspace_id=r.workspace_id AND p.setlist_id=r.setlist_id AND p.revision=r.revision JOIN band_setlists b ON b.workspace_id=r.workspace_id AND b.setlist_id=r.setlist_id WHERE r.workspace_id=? AND b.band_id=? AND r.setlist_id||':'||r.revision>? ORDER BY key LIMIT ?`},
-  {type:'event',sql:`SELECT e.id AS key,json_object('id',e.id,'name',e.name,'kind',e.kind,'startsAt',e.starts_at,'timezone',e.timezone,'version',e.version,'deleted',json(CASE WHEN e.deleted_at IS NULL THEN 'false' ELSE 'true' END),'participants',json((SELECT coalesce(json_group_array(json_object('personId',p.id,'displayName',p.display_name,'part',x.part)),'[]') FROM event_assignments x JOIN people p ON p.workspace_id=x.workspace_id AND p.id=x.person_id WHERE x.workspace_id=e.workspace_id AND x.event_id=e.id AND x.deleted_at IS NULL))) AS document FROM events e JOIN band_events b ON b.workspace_id=e.workspace_id AND b.event_id=e.id WHERE e.workspace_id=? AND b.band_id=? AND e.id>? ORDER BY e.id LIMIT ?`},
-  {type:'performance',sql:`SELECT p.id AS key,json_object('id',p.id,'eventId',p.event_id,'eventName',p.event_name_snapshot,'eventKind',p.event_kind,'timezone',p.event_timezone,'songId',p.song_id,'revision',p.song_revision,'performedKey',p.performed_key,'performedAt',p.performed_at,'singers',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',(SELECT min(pp.display_name_snapshot) FROM performance_participants pp WHERE pp.workspace_id=x.workspace_id AND pp.performance_id=x.performance_id AND pp.person_id=x.person_id))),'[]') FROM performance_singers x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id)),'participants',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',x.display_name_snapshot,'part',x.part)),'[]') FROM performance_participants x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id))) AS document FROM performances p JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE p.workspace_id=? AND b.band_id=? AND p.sealed_at IS NOT NULL AND p.id>? ORDER BY p.id LIMIT ?`},
-  {type:'performance_void',sql:`SELECT v.performance_id AS key,json_object('id',v.performance_id,'eventId',p.event_id,'reason',v.reason) AS document FROM performance_voids v JOIN performances p ON p.workspace_id=v.workspace_id AND p.id=v.performance_id JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE v.workspace_id=? AND b.band_id=? AND v.performance_id>? ORDER BY v.performance_id LIMIT ?`},
+  {type:'event',sql:`SELECT e.id AS key,json_object('id',e.id,'bandId',b.band_id,'name',e.name,'kind',coalesce(ed.extended_kind,e.kind),'startsAt',e.starts_at,'timezone',e.timezone,'setlistId',ed.setlist_id,'director',CASE WHEN ed.director_user_id IS NOT NULL THEN json_object('personId',coalesce((SELECT person_id FROM workspace_members wm WHERE wm.workspace_id=e.workspace_id AND wm.user_id=ed.director_user_id),ed.director_user_id),'displayName',coalesce(ed.director_display_name,'')) ELSE null END,'version',e.version,'deleted',json(CASE WHEN e.deleted_at IS NULL THEN 'false' ELSE 'true' END),'participants',json((SELECT coalesce(json_group_array(json_object('personId',p.id,'displayName',p.display_name,'part',x.part)),'[]') FROM event_assignments x JOIN people p ON p.workspace_id=x.workspace_id AND p.id=x.person_id WHERE x.workspace_id=e.workspace_id AND x.event_id=e.id AND x.deleted_at IS NULL))) AS document FROM events e LEFT JOIN event_details ed ON ed.workspace_id=e.workspace_id AND ed.event_id=e.id JOIN band_events b ON b.workspace_id=e.workspace_id AND b.event_id=e.id WHERE e.workspace_id=? AND b.band_id=? AND e.id>? ORDER BY e.id LIMIT ?`},
+  {type:'performance',sql:`SELECT p.id AS key,json_object('id',p.id,'bandId',b.band_id,'eventId',p.event_id,'eventName',p.event_name_snapshot,'eventKind',coalesce(pd.extended_event_kind,p.event_kind),'timezone',p.event_timezone,'songId',p.song_id,'revision',p.song_revision,'songTitle',coalesce(pd.song_title_snapshot,json_extract(sr.song_json,'$.title'),p.song_id),'setlistId',pd.setlist_id,'setlistRevision',pd.setlist_revision,'setlistEntryId',pd.setlist_entry_id,'improvised',json(CASE WHEN coalesce(pd.improvised,1)=1 THEN 'true' ELSE 'false' END),'plannedKey',pd.planned_key,'performedKey',p.performed_key,'keyChanges',json(coalesce(pd.key_changes_json,'[]')),'performedAt',p.performed_at,'recordedBy',p.recorded_by,'director',CASE WHEN pd.director_user_id IS NOT NULL THEN json_object('personId',coalesce((SELECT person_id FROM workspace_members wm WHERE wm.workspace_id=p.workspace_id AND wm.user_id=pd.director_user_id),pd.director_user_id),'displayName',coalesce(pd.director_display_name,'')) ELSE null END,'supersedesPerformanceId',pd.supersedes_performance_id,'singers',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',(SELECT min(pp.display_name_snapshot) FROM performance_participants pp WHERE pp.workspace_id=x.workspace_id AND pp.performance_id=x.performance_id AND pp.person_id=x.person_id))),'[]') FROM performance_singers x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id)),'participants',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',x.display_name_snapshot,'part',x.part)),'[]') FROM performance_participants x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id))) AS document FROM performances p LEFT JOIN performance_details pd ON pd.workspace_id=p.workspace_id AND pd.performance_id=p.id LEFT JOIN song_revisions sr ON sr.workspace_id=p.workspace_id AND sr.song_id=p.song_id AND sr.revision=p.song_revision JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE p.workspace_id=? AND b.band_id=? AND p.sealed_at IS NOT NULL AND p.id>? ORDER BY p.id LIMIT ?`},
+  {type:'performance_void',sql:`SELECT v.performance_id AS key,json_object('id',v.performance_id,'eventId',p.event_id,'reason',v.reason,'voidedBy',v.voided_by,'voidedAt',v.created_at) AS document FROM performance_voids v JOIN performances p ON p.workspace_id=v.workspace_id AND p.id=v.performance_id JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id WHERE v.workspace_id=? AND b.band_id=? AND v.performance_id>? ORDER BY v.performance_id LIMIT ?`},
 
 ];
 async function visible(db:DB,a:Identity,band:string,type:string,entity:string){
@@ -112,6 +112,70 @@ export async function syncRead(req:Request,env:Env,db:Client,path:string,hash:st
         structure:structure?{revision:structure.revision,sections:JSON.parse(String(structure.sections_json))}:null,
         originalMusic:music?{revision:music.revision,structureRevision:music.structure_revision,music:JSON.parse(String(music.music_json))}:null,
       };
+    });
+  }
+  if(path==='/sync/history' && req.method==='GET'){
+    const url=new URL(req.url),params=url.searchParams;
+    const allowedParams=new Set(['scope','bandId','songId','singerPersonId','participantPersonId','instrument','eventId','eventKind','key','status','from','to','after','limit']);
+    ensure([...params.keys()].every(k=>allowedParams.has(k)));
+    const scope=params.get('scope')||'band';
+    ensure(scope==='band' || scope==='church');
+    const bandParam=params.get('bandId');
+    const band=bandParam?id(bandParam):'';
+    return write(db,async tx=>{
+      const a=await authenticate(tx,hash);
+      if(scope==='church')ensure(a.role==='admin',403,'FORBIDDEN');
+      else ensure(Boolean(band),403,'FORBIDDEN');
+      if(band){
+        if(a.role==='admin')ensure(await row(tx,'SELECT 1 FROM bands WHERE workspace_id=? AND id=? AND deleted_at IS NULL',a.workspace,band),403,'FORBIDDEN');
+        else await bandMember(tx,a,band);
+      }
+      const limit=Math.min(100,Math.max(1,Number(params.get('limit')||50)||50));
+      const songId=params.get('songId')?id(params.get('songId')):null;
+      const singerPersonId=params.get('singerPersonId')?id(params.get('singerPersonId')):null;
+      const participantPersonId=params.get('participantPersonId')?id(params.get('participantPersonId')):null;
+      const eventId=params.get('eventId')?id(params.get('eventId')):null;
+      const eventKind=params.get('eventKind')||null;
+      if(eventKind)ensure(['rehearsal','service','meeting','other'].includes(eventKind));
+      const instrument=params.get('instrument')?.trim().toLowerCase()||null;
+      const keyFilter=params.get('key')?.trim()||null;
+      const status=params.get('status')||'all';
+      ensure(['all','active','voided'].includes(status));
+      const from=params.get('from')?.trim()||null;
+      const to=params.get('to')?.trim()||null;
+      const after=params.get('after')||null;
+      let afterAt:string|null=null,afterId:string|null=null;
+      if(after){
+        const sep=after.lastIndexOf('|');ensure(sep>0);
+        afterAt=after.slice(0,sep);afterId=id(after.slice(sep+1));
+      }
+
+      const conds=['p.workspace_id=?','p.sealed_at IS NOT NULL'];
+      const args:(string|number|null)[]=[a.workspace];
+      if(band){conds.push('b.band_id=?');args.push(band);}
+      if(songId){conds.push('p.song_id=?');args.push(songId);}
+      if(eventId){conds.push('p.event_id=?');args.push(eventId);}
+      if(eventKind){conds.push('coalesce(pd.extended_event_kind,p.event_kind)=?');args.push(eventKind);}
+      if(status==='active')conds.push('v.performance_id IS NULL');
+      if(status==='voided')conds.push('v.performance_id IS NOT NULL');
+      if(from){conds.push('p.performed_at>=?');args.push(from);}
+      if(to){conds.push('p.performed_at<=?');args.push(to.length===10?to+'T23:59:59.999Z':to);}
+      if(singerPersonId){conds.push('EXISTS(SELECT 1 FROM performance_singers ps WHERE ps.workspace_id=p.workspace_id AND ps.performance_id=p.id AND ps.person_id=?)');args.push(singerPersonId);}
+      if(participantPersonId){conds.push('EXISTS(SELECT 1 FROM performance_participants pp WHERE pp.workspace_id=p.workspace_id AND pp.performance_id=p.id AND pp.person_id=?)');args.push(participantPersonId);}
+      if(instrument){conds.push('EXISTS(SELECT 1 FROM performance_participants pp WHERE pp.workspace_id=p.workspace_id AND pp.performance_id=p.id AND lower(trim(pp.part))=?)');args.push(instrument);}
+      if(keyFilter==='__unknown__')conds.push('p.performed_key IS NULL');
+      else if(keyFilter){conds.push('(lower(trim(p.performed_key))=lower(trim(?)) OR EXISTS(SELECT 1 FROM json_each(coalesce(pd.key_changes_json,\'[]\')) kc WHERE lower(trim(kc.value))=lower(trim(?))))');args.push(keyFilter,keyFilter);}
+      if(afterAt && afterId){conds.push('(p.performed_at<? OR (p.performed_at=? AND p.id<?))');args.push(afterAt,afterAt,afterId);}
+
+      const sql=`SELECT p.id,b.band_id,p.performed_at,json_object('id',p.id,'bandId',b.band_id,'eventId',p.event_id,'eventName',p.event_name_snapshot,'eventKind',coalesce(pd.extended_event_kind,p.event_kind),'timezone',p.event_timezone,'songId',p.song_id,'revision',p.song_revision,'songTitle',coalesce(pd.song_title_snapshot,json_extract(sr.song_json,'$.title'),p.song_id),'setlistId',pd.setlist_id,'setlistRevision',pd.setlist_revision,'setlistEntryId',pd.setlist_entry_id,'improvised',json(CASE WHEN coalesce(pd.improvised,1)=1 THEN 'true' ELSE 'false' END),'plannedKey',pd.planned_key,'performedKey',p.performed_key,'keyChanges',json(coalesce(pd.key_changes_json,'[]')),'performedAt',p.performed_at,'recordedBy',p.recorded_by,'director',CASE WHEN pd.director_user_id IS NOT NULL THEN json_object('personId',coalesce((SELECT person_id FROM workspace_members wm WHERE wm.workspace_id=p.workspace_id AND wm.user_id=pd.director_user_id),pd.director_user_id),'displayName',coalesce(pd.director_display_name,'')) ELSE null END,'supersedesPerformanceId',pd.supersedes_performance_id,'voided',json(CASE WHEN v.performance_id IS NOT NULL THEN 'true' ELSE 'false' END),'voidReason',v.reason,'voidedBy',v.voided_by,'voidedAt',v.created_at,'singers',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',(SELECT min(pp.display_name_snapshot) FROM performance_participants pp WHERE pp.workspace_id=x.workspace_id AND pp.performance_id=x.performance_id AND pp.person_id=x.person_id))),'[]') FROM performance_singers x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id)),'participants',json((SELECT coalesce(json_group_array(json_object('personId',x.person_id,'displayName',x.display_name_snapshot,'part',x.part)),'[]') FROM performance_participants x WHERE x.workspace_id=p.workspace_id AND x.performance_id=p.id))) AS document FROM performances p JOIN band_events b ON b.workspace_id=p.workspace_id AND b.event_id=p.event_id LEFT JOIN performance_details pd ON pd.workspace_id=p.workspace_id AND pd.performance_id=p.id LEFT JOIN song_revisions sr ON sr.workspace_id=p.workspace_id AND sr.song_id=p.song_id AND sr.revision=p.song_revision LEFT JOIN performance_voids v ON v.workspace_id=p.workspace_id AND v.performance_id=p.id WHERE ${conds.join(' AND ')} ORDER BY p.performed_at DESC, p.id DESC LIMIT ?`;
+      args.push(limit+1);
+      const rows=(await tx.execute(statement(sql,...args))).rows;
+      const hasMore=rows.length>limit;
+      const pageRows=hasMore?rows.slice(0,limit):rows;
+      const items=pageRows.map(r=>JSON.parse(String(r.document)));
+      const last=pageRows[pageRows.length-1];
+      const nextCursor=hasMore && last?`${String(last.performed_at)}|${String(last.id)}`:null;
+      return {items,nextCursor,scope,workspaceId:a.workspace};
     });
   }
   if(!['/sync/snapshot','/sync/changes'].includes(path) || req.method!=='GET')return undefined;

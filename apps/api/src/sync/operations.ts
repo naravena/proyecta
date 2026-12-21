@@ -62,7 +62,14 @@ export async function syncOperations(req:Request,db:Client,path:string,hash:stri
   const operations=b.operations.map(value=>{const op=object(value,['id','action','entityId','baseVersion','document']);id(op.id);id(op.entityId);version(op.baseVersion);ensure(typeof op.action==='string');ensure(op.document && typeof op.document==='object' && !Array.isArray(op.document));return op as Operation;});
   ensure(new Set(operations.map(o=>o.id)).size===operations.length);
   ensure(operations.reduce((n,o)=>n+(Array.isArray(o.document.entries)?o.document.entries.length:0)+(Array.isArray(o.document.participants)?o.document.participants.length:0),0)<=100);
-  if(operations.some(o=>['setlist.publish','performance.confirm'].includes(o.action)))ensure(operations.length===1);
+  const singleConfirmOrPublish=operations.filter(o=>['setlist.publish','performance.confirm'].includes(o.action));
+  if(singleConfirmOrPublish.length){
+    const atomicCorrection=operations.length===2
+      && operations[0].action==='performance.void'
+      && operations[1].action==='performance.confirm'
+      && operations[1].document.supersedesPerformanceId===operations[0].entityId;
+    ensure(operations.length===1 || atomicCorrection);
+  }
   return write(db,async tx=>{
     const a=await authenticate(tx,hash),results=[];
     for(const op of operations){
