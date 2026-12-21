@@ -15,6 +15,7 @@ import { readerMarkup } from './reader.js';
 import { songById, songList, matchingSongs, songActionsMarkup } from './catalog.js';
 import { songEditorMarkup, songDraft, validateSongForm } from './song-form.js';
 import { importPanel, exportPanel, saveExport, importSelectedFile } from './song-files.js';
+import { openBackupCreateDialog, openBackupRestoreDialog, openDetachedVariantsDialog, renderMobileRecoveryScreen } from './backup-ui.js';
 const root = document.querySelector('#app');
 const modal = document.querySelector('#modal');
 let editingOriginal = null;
@@ -171,6 +172,9 @@ const actions = {
   'font-down'() { state.fontSize = Math.max(16,state.fontSize-2); preference.set('ensayo-font',state.fontSize); applyTheme(); renderReader(); },
   'font-up'() { state.fontSize = Math.min(34,state.fontSize+2); preference.set('ensayo-font',state.fontSize); applyTheme(); renderReader(); },
   import: importPanel, export: () => exportPanel(),
+  'open-backup-create': () => openBackupCreateDialog(),
+  'open-backup-restore': () => openBackupRestoreDialog(render),
+  'open-detached-variants': () => openDetachedVariantsDialog(render),
   async demo() { const result = await mutate('import_mobile_songs',{filename:'ejemplo.cho',content:'{title: Una luz en el camino}\n{artist: Ejemplo de Proyecta}\n{key: C}\n{tempo: 84}\n{time: 4/4}\n{start_of_verse: Verso 1}\n[C]Una luz en el [Am]camino,\n[F]una voz para [G]seguir.\n{end_of_verse}\n\n{start_of_chorus}\n[F]Hoy volvemos a can[C]tar,\n[Am]juntos al cami[G]nar.\n{end_of_chorus}'}); if (result) { render(); notify('Canción de ejemplo añadida.'); } },
   'delete-song': () => deleteSong(state.reader?.id),
   async 'confirm-delete-song'() {
@@ -396,15 +400,28 @@ export function start() {
     },
   });
   applyTheme();
-  const ready = invoke('shared_action', { request: { action: hasTauri ? 'openDeviceProfiles' : 'openLocal' } })
+  const ready = invoke('backup_storage_status')
     .catch(() => null)
-    .then(shared => Promise.all([
-      invoke('get_mobile_library'),
-      hasTauri ? invoke('get_legacy_recovery').catch(() => null) : Promise.resolve([]),
-      hasTauri ? invoke('get_lan_session').catch(() => null) : Promise.resolve(null),
-      shared || invoke('shared_action', { request: { action: 'status' } }).catch(() => null),
-    ]))
-    .then(([data, status, lanSession, sharedStatus]) => {
+    .then(diagnostic => {
+      if (diagnostic) {
+        renderMobileRecoveryScreen(root, {
+          diagnostic,
+          onRecovered: () => start(),
+        });
+        return { recoveredPending: true };
+      }
+      return invoke('shared_action', { request: { action: hasTauri ? 'openDeviceProfiles' : 'openLocal' } })
+        .catch(() => null)
+        .then(shared => Promise.all([
+          invoke('get_mobile_library'),
+          hasTauri ? invoke('get_legacy_recovery').catch(() => null) : Promise.resolve([]),
+          hasTauri ? invoke('get_lan_session').catch(() => null) : Promise.resolve(null),
+          shared || invoke('shared_action', { request: { action: 'status' } }).catch(() => null),
+        ]));
+    })
+    .then((result) => {
+      if (!Array.isArray(result)) return;
+      const [data, status, lanSession, sharedStatus] = result;
       state.library = data;
       state.legacyRecovery = status;
       state.lanSession = lanSession;

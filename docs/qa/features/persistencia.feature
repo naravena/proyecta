@@ -277,6 +277,24 @@ Característica: Persistencia
     Cuando se restaura una copia local de biblioteca o se intenta sustituir el servicio en directo
     Entonces no envía operaciones ni restaura sesiones ni credenciales, respeta revocaciones/colas bloqueadas y el servicio en directo no se altera
 
+  @QA-PST-035 @P1 @sistema @automatizada
+  Escenario: Interfaz Fluent 2 y Material 3 para copias, previsualización de conflictos y recuperación ante base dañada
+    # Entorno: WebView2 Windows y navegador con puente Rust/SQLite sintético
+    # Prueba: apps/desktop/tests/e2e.mjs :: Copias de seguridad: crear copia cifrada, previsualizar conflictos, conservar preferencias y recuperar base dañada en WebView2
+    # Prueba: apps/ensayo/tests/smoke.mjs :: Copias de seguridad M3: crear copia, previsualizar, resolver conflicto, variantes desvinculadas y recuperación ante SQLite dañada
+    Dado un operador o músico en Desktop Windows o Ensayo
+    Cuando crea una copia cifrada, inspecciona el manifiesto, resuelve conflictos en la previsualización o arranca ante una base SQLite dañada
+    Entonces la UI guía paso a paso sin acciones sin implementar y preserva el archivo dañado en quarantine al recuperar
+
+  @QA-PST-036 @P1 @sistema @automatizada
+  Escenario: PWA offline respalda en IndexedDB/WASM sin promesas falsas de persistencia y recupera registro dañado
+    # Entorno: Chromium y WebKit con Service Worker y IndexedDB aislados
+    # Prueba: apps/ensayo/tests/web.mjs :: chromium: PWA copias .proyectabackup offline en IndexedDB/WASM, advertencia persistencia y recuperación ante registro dañado
+    # Prueba: apps/ensayo/tests/web.mjs :: webkit: PWA copias .proyectabackup offline en IndexedDB/WASM, advertencia persistencia y recuperación ante registro dañado
+    Dada la PWA Ensayo ejecutándose offline con IndexedDB
+    Cuando muestra la advertencia de volatilidad del navegador, exporta o restaura una copia cifrada y arranca tras corromper el registro local
+    Entonces genera y valida el archivo con WASM sin prometer copias automáticas locales y conserva el registro corrupto bajo corrupt-library-* al recuperar
+
 
 
 

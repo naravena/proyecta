@@ -1,9 +1,14 @@
 import {actBible, changeBible, loadBible, navigateBible, paintBibleSelection, pickVerse, renderBiblePane} from './bible.js';
 import { mountSharedWorkspace } from './collaboration-workspace.js';
+import { mountBackupWorkspace, renderStorageRecoveryScreen } from './backup.js';
 import { mountDisplays } from './displays.js';
 import { mediaControlsMarkup, mountMediaTransport } from './media.js';
 const tauri = window.__TAURI__;
-const invoke = tauri?.core?.invoke;
+const invoke = (cmd, args) => {
+  const hook = globalThis.__PROYECTA_TEST_INVOKE__;
+  if (typeof hook === "function") return hook(cmd, args, (c, a) => tauri?.core?.invoke(c, a));
+  return tauri?.core?.invoke(cmd, args);
+};
 const convertFileSrc = tauri?.core?.convertFileSrc;
 const listen = tauri?.event?.listen;
 const windowLabel = tauri?.window?.getCurrentWindow?.().label;
@@ -44,6 +49,8 @@ let displaysCleanup = null;
 let sharedHost = null;
 let sharedCleanup = null;
 let sharedSyncSummary = null;
+let backupsHost = null;
+let backupsCleanup = null;
 const defaultLayoutPrefs = { sidebarCollapsed: false, sidebarWidth: 204, railWidth: 320, serviceSplit: 0.44 };
 let layoutPrefs = loadLayoutPrefs();
 
@@ -765,7 +772,7 @@ function renderOperator() {
     const haystack = searchScope === "all" ? [fields.title, fields.artist, fields.author, song.key, ...song.slides.map((slide) => slide.body)].join(" ") : fields[searchScope] || "";
     return haystack.toLocaleLowerCase("es").includes(q);
   });
-  const isIntegrated = workspace === "displays" || workspace === "shared";
+  const isIntegrated = workspace === "displays" || workspace === "shared" || workspace === "backups";
   const page = isIntegrated ? ""
     : workspace === "library" ? renderLibrary(filtered)
     : workspace === "bible" ? renderBiblePane(esc, renderLegacyBible(), liveEntry?.kind === "bible" ? (liveSlide?.label || liveEntry.title) : null, state.live?.entryId)
@@ -777,7 +784,7 @@ function renderOperator() {
   app.innerHTML = '<div class="shell v0-shell">' +
     '<header class="v0-titlebar"><div class="v0-brand">' + collapseBtn + '<div class="brand-mark">P</div><strong>Proyecta</strong><span class="v0-title-separator">/</span><span class="v0-document-name">' + esc(state.serviceName || "Servicio") + '</span></div><div class="v0-title-actions"><button class="btn' + active("shared") + '" data-action="shared-library">Biblioteca compartida</button><button class="btn" data-action="open-service">Abrir</button><button class="btn primary" data-action="save-service">Guardar</button></div></header>' +
     '<div class="v0-workspace ' + (isIntegrated ? "is-integrated" : "") + ' ' + (layoutPrefs.sidebarCollapsed ? "is-sidebar-collapsed" : "") + '">' +
-    '<nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service"' + (workspace === "service" ? ' aria-current="page"' : '') + '><span>▤</span><span>Servicio</span></button><button class="v0-nav-item' + active("library") + '" data-action="tab-library"' + (workspace === "library" ? ' aria-current="page"' : '') + '><span>♫</span><span>Biblioteca</span> <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible"' + (workspace === "bible" ? ' aria-current="page"' : '') + '><span>▧</span><span>Biblia</span></button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports"' + (workspace === "reports" ? ' aria-current="page"' : '') + '><span>▥</span><span>Informes</span></button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item' + active("displays") + '" data-action="display-manager"' + (workspace === "displays" ? ' aria-current="page"' : '') + '><span>▣</span><span>Pantallas</span></button><button class="v0-nav-item" data-action="lan-toggle"><span>⌁</span><span>Control LAN</span> <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span><span>Vista de escenario</span></button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
+    '<nav class="v0-sidebar" aria-label="Navegación principal"><div class="v0-nav-group"><span class="v0-nav-caption">OPERACIÓN</span><button class="v0-nav-item' + active("service") + '" data-action="tab-service"' + (workspace === "service" ? ' aria-current="page"' : '') + '><span>▤</span><span>Servicio</span></button><button class="v0-nav-item' + active("library") + '" data-action="tab-library"' + (workspace === "library" ? ' aria-current="page"' : '') + '><span>♫</span><span>Biblioteca</span> <kbd>Ctrl K</kbd></button></div><div class="v0-nav-group"><span class="v0-nav-caption">HERRAMIENTAS</span><button class="v0-nav-item' + active("bible") + '" data-action="tab-bible"' + (workspace === "bible" ? ' aria-current="page"' : '') + '><span>▧</span><span>Biblia</span></button><button class="v0-nav-item' + active("reports") + '" data-action="tab-reports"' + (workspace === "reports" ? ' aria-current="page"' : '') + '><span>▥</span><span>Informes</span></button><button class="v0-nav-item' + active("backups") + '" data-action="tab-backups"' + (workspace === "backups" ? ' aria-current="page"' : '') + '><span>⛁</span><span>Copias</span></button></div><div class="v0-sidebar-spacer"></div><button class="v0-nav-item' + active("displays") + '" data-action="display-manager"' + (workspace === "displays" ? ' aria-current="page"' : '') + '><span>▣</span><span>Pantallas</span></button><button class="v0-nav-item" data-action="lan-toggle"><span>⌁</span><span>Control LAN</span> <i class="v0-lan-dot ' + (lanInfo.running ? "is-running" : "") + '"></i></button><button class="v0-nav-item" data-action="open-stage"><span>◫</span><span>Vista de escenario</span></button><div class="v0-sidebar-tools"><button class="small-btn" data-action="edit-theme">Tema proyección</button><button class="small-btn" data-action="edit-ui-theme">Apariencia</button></div><div class="v0-sidebar-foot"><span>PROYECTA</span><small>Escritorio · local</small></div></nav>' +
     (!layoutPrefs.sidebarCollapsed ? '<div class="win-resizer" data-resize="sidebar" role="separator" aria-orientation="vertical" aria-label="Redimensionar navegación" tabindex="0"></div>' : '') +
     '<main class="v0-main ' + (isIntegrated ? "is-integrated-main" : "") + '" data-workspace="' + workspace + '"><div class="v0-page ' + (workspace === "service" ? "v0-service-page" : workspace === "bible" ? "v0-bible-page" : "v0-content-page") + '">' + page + '</div></main>' +
     (!isIntegrated ? '<div class="win-resizer" data-resize="rail" role="separator" aria-orientation="vertical" aria-label="Redimensionar panel de proyección" aria-valuemin="240" aria-valuemax="460" aria-valuenow="' + layoutPrefs.railWidth + '" tabindex="0"></div>' + renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) : '') +
@@ -789,6 +796,8 @@ function renderOperator() {
     app.querySelector(".v0-main")?.replaceChildren(displaysHost);
   } else if (workspace === "shared" && sharedHost) {
     app.querySelector(".v0-main")?.replaceChildren(sharedHost);
+  } else if (workspace === "backups" && backupsHost) {
+    app.querySelector(".v0-main")?.replaceChildren(backupsHost);
   }
   regions.forEach((selector, index) => {
     if (offsets[index]) app.querySelector(selector)?.scrollTo(...offsets[index]);
@@ -1173,6 +1182,45 @@ document.addEventListener("dragend", () => {
   document.querySelectorAll("[data-panel].is-dragging, [data-panel].is-drop-target").forEach((node) => node.classList.remove("is-dragging", "is-drop-target"));
 });
 
+function collectDesktopUiPreferences() {
+  return {
+    uiTheme,
+    layoutPrefs,
+    panelOrder,
+    panelVisibility,
+    compactLibrary,
+    serviceSlideMode,
+    previewTargetId,
+    railWidth,
+  };
+}
+
+function applyRestoredDesktopUiPreferences(prefs) {
+  if (!prefs || typeof prefs !== "object") return;
+  try {
+    if (prefs.uiTheme) localStorage.setItem("proyecta-ui-theme", JSON.stringify(prefs.uiTheme));
+    if (prefs.layoutPrefs) localStorage.setItem("proyecta-layout-prefs", JSON.stringify(prefs.layoutPrefs));
+    if (Array.isArray(prefs.panelOrder)) localStorage.setItem("proyecta-panel-order", JSON.stringify(prefs.panelOrder));
+    if (prefs.panelVisibility) localStorage.setItem("proyecta-panel-visibility", JSON.stringify(prefs.panelVisibility));
+    if (typeof prefs.compactLibrary === "boolean") localStorage.setItem("proyecta-library-compact", String(prefs.compactLibrary));
+    if (prefs.serviceSlideMode) localStorage.setItem("proyecta-service-slide-mode", String(prefs.serviceSlideMode));
+    if (prefs.previewTargetId) localStorage.setItem("proyecta-preview-target", String(prefs.previewTargetId));
+    if (prefs.railWidth) localStorage.setItem(railWidthKey, String(prefs.railWidth));
+  } catch { /* ignore storage quota errors */ }
+  uiTheme = loadUiTheme();
+  layoutPrefs = loadLayoutPrefs();
+  panelOrder = loadPanelOrder();
+  panelOrderDraft = [...panelOrder];
+  panelVisibility = loadPanelVisibility();
+  panelVisibilityDraft = { ...panelVisibility };
+  compactLibrary = localStorage.getItem("proyecta-library-compact") === "true";
+  serviceSlideMode = loadServiceSlideMode();
+  previewTargetId = localStorage.getItem("proyecta-preview-target") || "auto";
+  railWidth = Math.max(minRailWidth, Math.min(maxRailWidth, Number(localStorage.getItem(railWidthKey)) || 320));
+  applyUiTheme();
+  render();
+}
+
 function closeIntegratedWorkspace() {
   if (displaysCleanup) { displaysCleanup(); displaysCleanup = null; }
   displaysHost?.remove();
@@ -1180,14 +1228,18 @@ function closeIntegratedWorkspace() {
   if (sharedCleanup) { sharedCleanup(); sharedCleanup = null; }
   sharedHost?.remove();
   sharedHost = null;
+  if (backupsCleanup) { backupsCleanup(); backupsCleanup = null; }
+  backupsHost?.remove();
+  backupsHost = null;
   workspace = previousWorkspace || "service";
   render();
   refreshDisplayPanelCache();
 }
 
 function showDisplayManager() {
-  if (!["displays", "shared"].includes(workspace)) previousWorkspace = workspace;
+  if (!["displays", "shared", "backups"].includes(workspace)) previousWorkspace = workspace;
   if (sharedCleanup) { sharedCleanup(); sharedCleanup = null; sharedHost = null; }
+  if (backupsCleanup) { backupsCleanup(); backupsCleanup = null; backupsHost = null; }
   if (!displaysHost) {
     displaysHost = document.createElement("div");
     displaysHost.className = "screen-panel win-integrated-panel";
@@ -1198,8 +1250,9 @@ function showDisplayManager() {
 }
 
 function showSharedWorkspace() {
-  if (!["displays", "shared"].includes(workspace)) previousWorkspace = workspace;
+  if (!["displays", "shared", "backups"].includes(workspace)) previousWorkspace = workspace;
   if (displaysCleanup) { displaysCleanup(); displaysCleanup = null; displaysHost = null; }
+  if (backupsCleanup) { backupsCleanup(); backupsCleanup = null; backupsHost = null; }
   if (!sharedHost) {
     sharedHost = document.createElement("div");
     sharedHost.className = "shared-panel win-integrated-panel";
@@ -1220,6 +1273,34 @@ function showSharedWorkspace() {
     });
   }
   workspace = "shared";
+  render();
+}
+
+function showBackupWorkspace() {
+  if (!["displays", "shared", "backups"].includes(workspace)) previousWorkspace = workspace;
+  if (displaysCleanup) { displaysCleanup(); displaysCleanup = null; displaysHost = null; }
+  if (sharedCleanup) { sharedCleanup(); sharedCleanup = null; sharedHost = null; }
+  if (!backupsHost) {
+    backupsHost = document.createElement("div");
+    backupsHost.className = "backup-panel win-integrated-panel";
+    backupsCleanup = mountBackupWorkspace(backupsHost, {
+      invoke,
+      listen,
+      notify,
+      getUiPreferences: collectDesktopUiPreferences,
+      applyRestoredPreferences: applyRestoredDesktopUiPreferences,
+      onClose: closeIntegratedWorkspace,
+      onStateChange: async (nextSnap) => {
+        if (nextSnap && (!state || nextSnap.version >= state.version)) {
+          state = nextSnap;
+          render();
+          return;
+        }
+        await refreshSnapshot();
+      },
+    });
+  }
+  workspace = "backups";
   render();
 }
 
@@ -1268,6 +1349,7 @@ document.addEventListener("click", async (event) => {
       case "tab-library": workspace = "library"; render(); break;
       case "tab-service": workspace = "service"; render(); break;
       case "tab-reports": workspace = "reports"; render(); break;
+      case "tab-backups": showBackupWorkspace(); break;
       case "tab-bible": workspace = "bible"; render(); await loadBible(call); render(); break;
       case "new-song": await showSongEditor(); break;
       case "import-bible": {
@@ -1467,6 +1549,22 @@ async function refreshDisplayPanelCache({ shouldRender = true } = {}) {
 
 async function start() {
   try {
+    if (view === "operator") {
+      try {
+        const diagnostic = await invoke("backup_storage_status");
+        if (diagnostic) {
+          renderStorageRecoveryScreen({
+            root: app,
+            diagnostic,
+            invoke,
+            notify,
+            applyRestoredPreferences: applyRestoredDesktopUiPreferences,
+            onRecovered: async () => { await start(); },
+          });
+          return;
+        }
+      } catch { /* backup_storage_status optional in lightweight browser harnesses */ }
+    }
     await listen("engine-state", () => { refreshSnapshot().catch(error => console.error("No se pudo actualizar la vista", error)); });
     if (view === "operator") {
       try { lanInfo = await invoke("get_lan_status"); } catch { /* LAN may be unavailable; desktop mode still works. */ }

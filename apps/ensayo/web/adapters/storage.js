@@ -53,3 +53,119 @@ export async function migrateProfiles(expectedRevision, profiles) {
     tx.onabort=tx.onerror=()=>reject(failure || new Error('No se pudo migrar; se conserva el almacén anterior.'));
   });
 }
+
+function validLibraryRecord(record) {
+  return record === undefined || (
+    record !== null &&
+    typeof record === 'object' &&
+    record.library !== null &&
+    typeof record.library === 'object' &&
+    Array.isArray(record.library.songs) &&
+    Array.isArray(record.library.setlists)
+  );
+}
+
+export async function inspectLibraryRecord() {
+  try {
+    const db = await openStore();
+    return await new Promise((resolve) => {
+      const tx = db.transaction('records', 'readonly');
+      const store = tx.objectStore('records');
+      const libReq = store.get('library');
+      const detReq = store.get('detached-variants');
+      tx.oncomplete = () => {
+        if (!validLibraryRecord(libReq.result)) {
+          resolve({
+            ok: false,
+            diagnostic: {
+              kind: 'corrupt',
+              message: 'El registro local de IndexedDB tiene estructura dañada o ilegible. El registro original permanece intacto para recuperación.',
+              recoverable: true,
+              databasePath: 'IndexedDB:proyecta-ensayo/records/library',
+              quarantineCandidate: `corrupt-library-${Date.now()}`,
+            },
+          });
+          return;
+        }
+        resolve({ ok: true, diagnostic: null, stored: libReq.result, detached: detReq.result });
+      };
+      tx.onerror = tx.onabort = () => resolve({
+        ok: false,
+        diagnostic: {
+          kind: 'io-error',
+          message: 'No se pudo leer el almacén IndexedDB del navegador.',
+          recoverable: true,
+          databasePath: 'IndexedDB:proyecta-ensayo',
+          quarantineCandidate: null,
+        },
+      });
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    const kind = /pestaña|blocked/i.test(msg) ? 'locked' : /cuota|quota|space/i.test(msg) ? 'no-space' : 'io-error';
+    return {
+      ok: false,
+      diagnostic: {
+        kind,
+        message: msg,
+        recoverable: true,
+        databasePath: 'IndexedDB:proyecta-ensayo',
+        quarantineCandidate: null,
+      },
+    };
+  }
+}
+
+export async function replaceLibraryAndDetached(library, detached = []) {
+  const db = await openStore();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('records', 'readwrite');
+    const store = tx.objectStore('records');
+    const currentReq = store.get('library');
+    let failure = null;
+    currentReq.onsuccess = () => {
+      try {
+        const rev = (currentReq.result?.revision || 0) + 1;
+        store.put({ revision: rev, library }, 'library');
+        store.put({ revision: rev, items: Array.isArray(detached) ? detached : [] }, 'detached-variants');
+      } catch (err) {
+        failure = err;
+        tx.abort();
+      }
+    };
+    tx.oncomplete = () => resolve(true);
+    tx.onabort = tx.onerror = () => reject(failure || new Error('Guardado no confirmado: cuota de almacenamiento del navegador excedida o bloqueada.'));
+  });
+}
+
+export async function quarantineAndReplaceLibrary(nextLibrary, nextDetached = []) {
+  const db = await openStore();
+  const quarantineKey = `corrupt-library-${Date.now()}`;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('records', 'readwrite');
+    const store = tx.objectStore('records');
+    const libReq = store.get('library');
+    const detReq = store.get('detached-variants');
+    let remaining = 2;
+    let failure = null;
+    const commit = () => {
+      if (--remaining) return;
+      try {
+        store.put({
+          quarantinedAtMs: Date.now(),
+          libraryRecord: libReq.result ?? null,
+          detachedRecord: detReq.result ?? null,
+        }, quarantineKey);
+        store.put({ revision: 1, library: nextLibrary }, 'library');
+        store.put({ revision: 1, items: Array.isArray(nextDetached) ? nextDetached : [] }, 'detached-variants');
+      } catch (err) {
+        failure = err;
+        tx.abort();
+      }
+    };
+    libReq.onsuccess = commit;
+    detReq.onsuccess = commit;
+    tx.oncomplete = () => resolve(quarantineKey);
+    tx.onabort = tx.onerror = () => reject(failure || new Error('No se pudo aislar el almacén dañado; se conservan los datos actuales.'));
+  });
+}

@@ -931,6 +931,97 @@ function casesForEngine(engine) {
         });
       },
     },
+    {
+      name: `${engineName}: PWA copias .proyectabackup offline en IndexedDB/WASM, advertencia persistencia y recuperación ante registro dañado`,
+      fn: async (caseName) => {
+        await withCleanup(async (defer) => {
+          const server = await startPwaServer(webRoot, () => 0);
+          defer(() => server.close());
+          const browser = await engine.launch();
+          defer(() => browser.close());
+          const context = await createIsolatedPwaContext(browser);
+          defer(() => context.close());
+
+          await withPlaywrightDiagnostics(context, `pwa-backup-${engineName}`, caseName, async () => {
+            const page = await context.newPage();
+            /** @type {string[]} */
+            const errors = [];
+            page.on('pageerror', (error) => errors.push(String(error)));
+
+            await page.goto(server.baseUrl);
+            await page.getByRole('button', { name: 'Probar con una canción de ejemplo' }).click();
+            await page.getByRole('button', { name: /^Una luz en el camino/ }).waitFor();
+
+            await page.getByRole('button', { name: 'Conectar' }).click();
+            await page.locator('[data-testid="ensayo-backup-section"]').waitFor();
+            await page.getByText('El almacenamiento del navegador (IndexedDB) puede ser eliminado', { exact: false }).waitFor();
+
+            // Export encrypted .proyectabackup completely offline via WASM + IndexedDB.
+            await page.getByRole('button', { name: 'Crear copia', exact: true }).click();
+            await page.locator('#bk-create-pwd').fill('PwaSecret75!');
+            const downloadPromise = page.waitForEvent('download');
+            await page.locator('[data-bk-act="run-create"]').click();
+            const download = await downloadPromise;
+            const dlPath = await download.path();
+            const { readFileSync } = await import('node:fs');
+            const archiveBytes = dlPath ? readFileSync(dlPath) : Buffer.from([]);
+            assert.ok(archiveBytes.length > 64);
+            await page.locator('[data-testid="ensayo-backup-created"]').waitFor();
+            await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+            // Preview identical skip -> modify song -> resolve conflict -> verify duplicate.
+            await page.getByRole('button', { name: 'Restaurar copia', exact: true }).click();
+            await page.locator('#bk-restore-file').setInputFiles({
+              name: 'pwa.proyectabackup',
+              mimeType: 'application/octet-stream',
+              buffer: archiveBytes,
+            });
+            await page.locator('#bk-restore-pwd').fill('PwaSecret75!');
+            await page.locator('[data-bk-act="preview"]').click();
+            await page.locator('[data-testid="ensayo-backup-preview"]').filter({ hasText: 'Idénticas omitidas: 1' }).waitFor();
+            await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+            // Corrupt IndexedDB 'library' record intentionally and verify M3 recovery screen preserves corrupt-library-* intact.
+            await page.evaluate(async () => {
+              await new Promise((resolve, reject) => {
+                const req = indexedDB.open('proyecta-ensayo', 1);
+                req.onsuccess = () => {
+                  const tx = req.result.transaction('records', 'readwrite');
+                  tx.objectStore('records').put({ brokenCorruptRecord: true }, 'library');
+                  tx.oncomplete = () => resolve(true);
+                  tx.onerror = () => reject(tx.error);
+                };
+                req.onerror = () => reject(req.error);
+              });
+            });
+            await page.reload();
+            await page.locator('[data-testid="ensayo-recovery-screen"]').waitFor({ timeout: 10000 });
+            await page.locator('#rec-file-input').setInputFiles({
+              name: 'pwa.proyectabackup',
+              mimeType: 'application/octet-stream',
+              buffer: archiveBytes,
+            });
+            await page.locator('#rec-pwd').fill('PwaSecret75!');
+            await page.locator('[data-rec="restore"]').click();
+            await page.getByRole('button', { name: /^Una luz en el camino/ }).waitFor({ timeout: 10000 });
+
+            const quarantinePreserved = await page.evaluate(async () => {
+              return new Promise((resolve, reject) => {
+                const req = indexedDB.open('proyecta-ensayo', 1);
+                req.onsuccess = () => {
+                  const keysReq = req.result.transaction('records', 'readonly').objectStore('records').getAllKeys();
+                  keysReq.onsuccess = () => resolve((keysReq.result || []).some((/** @type {any} */ k) => String(k).startsWith('corrupt-library-')));
+                  keysReq.onerror = () => reject(keysReq.error);
+                };
+                req.onerror = () => reject(req.error);
+              });
+            });
+            assert.equal(quarantinePreserved, true);
+            assert.deepEqual(errors, []);
+          });
+        });
+      },
+    },
   ];
 }
 

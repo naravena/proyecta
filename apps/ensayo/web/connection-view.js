@@ -2,6 +2,7 @@ import { state } from './state.js';
 import { esc } from './format.js';
 import { button, linearProgress } from './components.js';
 import { hasTauri } from './commands.js';
+import { backupSectionMarkup } from './backup-ui.js';
 
 function activeSharedProfile() {
   const shared = state.sharedStatus;
@@ -136,7 +137,7 @@ export function connectionMarkup() {
         ${showWifi ? wifiMarkup : ''}
       </div>
       <aside class="connections-supporting">
-        ${showFile ? `<section class="panel"><h2>Usar un archivo</h2><div class="page-actions">${button('import','Importar archivo','down','tonal')}${button('export','Exportar canciones','up')}</div><p class="helper">JSON o ChordPro de entrada; salida JSON con notas, sin repertorios.</p></section>` : ''}
+        ${showFile ? `<section class="panel"><h2>Usar un archivo</h2><div class="page-actions">${button('import','Importar archivo','down','tonal')}${button('export','Exportar canciones','up')}</div><p class="helper">JSON o ChordPro de entrada; salida JSON con notas, sin repertorios.</p></section>${backupSectionMarkup()}` : ''}
         ${installPwaMarkup}
       </aside>
     </div>

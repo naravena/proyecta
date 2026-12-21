@@ -40,6 +40,7 @@ const SMOKE_ALLOWLIST = new Set([
   'connection-view.js',
   'connections.js',
   'connections.css',
+  'backup-ui.js',
   'adapters/tauri.js',
   'pwa.js',
 ]);

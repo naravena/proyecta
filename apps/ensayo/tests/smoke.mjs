@@ -1004,6 +1004,111 @@ async function withIsolatedApp(caseName, body, options = {}) {
           await page.getByRole('button', { name: /^Canción de Atelier/ }).waitFor();
         }),
     },
+
+    {
+      name: 'Copias de seguridad M3: crear copia, previsualizar, resolver conflicto, variantes desvinculadas y recuperación ante SQLite dañada',
+      fn: (name) =>
+        withIsolatedApp(name, async ({ page, shell, catalog }) => {
+          await page.getByRole('button', { name: 'Probar con una canción de ejemplo' }).click();
+          await page.getByRole('button', { name: /^Una luz en el camino/ }).waitFor();
+
+          // Navigate to Conectar -> File -> Backups M3 UI.
+          await shell.goToConnect();
+          await page.locator('[data-connect-filter="file"]').click();
+          await page.locator('[data-testid="ensayo-backup-section"]').waitFor();
+          await page.getByRole('button', { name: 'Crear copia', exact: true }).click();
+
+          // Intercept plugin:dialog|save & plugin:fs|write_file to capture real Rust-generated .proyectabackup bytes.
+          await page.evaluate(() => {
+            /** @type {any} */ const win = window;
+            const origInvoke = win.__TAURI__.core.invoke;
+            win.__capturedBackupBytes = null;
+            win.__TAURI__.core.invoke = async (/** @type {string} */ cmd, /** @type {any} */ args, /** @type {any} */ opts) => {
+              if (cmd === 'plugin:dialog|save') return 'C:\\synthetic\\ensayo.proyectabackup';
+              if (cmd === 'plugin:fs|write_file') {
+                win.__capturedBackupBytes = Array.from(args);
+                return null;
+              }
+              return origInvoke(cmd, args, opts);
+            };
+          });
+
+          await page.locator('#bk-create-pwd').fill('EnsayoPass75!');
+          await page.locator('[data-bk-act="run-create"]').click();
+          await page.locator('[data-testid="ensayo-backup-created"]').waitFor({ timeout: 15000 });
+          await page.locator('[data-testid="ensayo-backup-manifest"]').filter({ hasText: 'Cifrada con contraseña' }).waitFor();
+          const backupBytes = await page.evaluate(() => /** @type {any} */ (window).__capturedBackupBytes);
+          assert.ok(Array.isArray(backupBytes) && backupBytes.length > 64);
+          await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+          // Verify identical skip on preview, then modify local song and resolve conflict via keep-both-new-uuid.
+          await page.getByRole('button', { name: 'Restaurar copia', exact: true }).click();
+          await page.locator('#bk-restore-file').setInputFiles({
+            name: 'ensayo.proyectabackup',
+            mimeType: 'application/octet-stream',
+            buffer: Buffer.from(backupBytes),
+          });
+          await page.locator('[data-testid="ensayo-backup-manifest"]').waitFor();
+          await page.locator('#bk-restore-pwd').fill('EnsayoPass75!');
+          await page.locator('[data-bk-act="preview"]').click();
+          await page.locator('[data-testid="ensayo-backup-preview"]').filter({ hasText: 'Idénticas omitidas: 1' }).waitFor();
+          await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+          // Modify song locally to create version conflict.
+          await shell.goToSongs();
+          await catalog.openSongActions('Una luz en el camino');
+          await catalog.openEditSong();
+          await page.getByLabel('Notas para ensayar', { exact: true }).fill('Nota modificada antes de restaurar');
+          await catalog.saveSong();
+          await page.getByRole('button', { name: 'Acciones de Una luz en el camino', exact: true }).waitFor();
+
+          await shell.goToConnect();
+          await page.getByRole('button', { name: 'Restaurar copia', exact: true }).click();
+          await page.locator('#bk-restore-file').setInputFiles({
+            name: 'ensayo.proyectabackup',
+            mimeType: 'application/octet-stream',
+            buffer: Buffer.from(backupBytes),
+          });
+          await page.locator('#bk-restore-pwd').fill('EnsayoPass75!');
+          await page.locator('[data-bk-act="preview"]').click();
+          await page.locator('[data-testid="ensayo-backup-preview"]').filter({ hasText: 'Conflictos: 1' }).waitFor();
+          await page.locator('#bk-batch-res').selectOption('keep-both-new-uuid');
+          await page.locator('[data-bk-act="apply"]').click();
+          await page.locator('[data-testid="ensayo-backup-outcome"]').filter({ hasText: 'Duplicadas: 1' }).waitFor();
+          await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+          await shell.goToSongs();
+          assert.equal(await page.getByRole('button', { name: /^Una luz en el camino/ }).count(), 2);
+
+          // Simulate corrupt SQLite launch with real Rust bridge and verify M3 recovery screen restores intact.
+          const { mkdtempSync, writeFileSync, readdirSync, rmSync } = await import('node:fs');
+          const { join: pathJoin } = await import('node:path');
+          const badDir = mkdtempSync(pathJoin(tmpdir(), 'proyecta-smoke-corrupt-'));
+          const badDb = pathJoin(badDir, 'songbook.sqlite3');
+          writeFileSync(badDb, 'corrupt-sqlite-bytes-s75h');
+          const badBridge = startRustBridge(bridgeBin, [badDb]);
+          try {
+            const cPage = await page.context().newPage();
+            await installTauriTestHarness(cPage, badBridge.invoke, pathJoin(badDir, 'export.json'));
+            await cPage.goto(/** @type {any} */ (server).baseUrl);
+            await cPage.locator('[data-testid="ensayo-recovery-screen"]').waitFor({ timeout: 10000 });
+            await cPage.locator('#rec-file-input').setInputFiles({
+              name: 'ensayo.proyectabackup',
+              mimeType: 'application/octet-stream',
+              buffer: Buffer.from(backupBytes),
+            });
+            await cPage.locator('#rec-pwd').fill('EnsayoPass75!');
+            await cPage.locator('[data-rec="restore"]').click();
+            await cPage.getByRole('button', { name: /^Una luz en el camino/ }).waitFor({ timeout: 10000 });
+            const qFiles = readdirSync(pathJoin(badDir, 'quarantine'));
+            assert.ok(qFiles.some((f) => f.includes('.corrupt-')));
+            await cPage.close();
+          } finally {
+            await badBridge.close();
+            rmSync(badDir, { recursive: true, force: true });
+          }
+        }),
+    },
   ], {
     async setup() {
       server = await startSmokeServer(webRoot);

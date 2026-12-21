@@ -43,7 +43,7 @@ async function findFreePort() {
  * @param {() => Promise<string>} [describeFailure]
  */
 async function waitForView(browser, viewName, describeFailure) {
-  const selector = { operator: '.v0-shell', projector: '.projector-view', stage: '.stage-view' }[viewName];
+  const selector = { operator: '.v0-shell, [data-testid="desktop-recovery-screen"]', projector: '.projector-view', stage: '.stage-view' }[viewName];
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     for (const context of browser.contexts()) {
@@ -1386,6 +1386,100 @@ const desktopCases = smokeOnly ? [{
         } finally {
           await webBrowser.close();
         }
+      }),
+  },
+  {
+    name: 'Copias de seguridad: crear copia cifrada, previsualizar conflictos, conservar preferencias y recuperar base dañada en WebView2',
+    fn: (caseName) =>
+      withDesktopCase(caseName, async ({ dataDir, startApp }) => {
+        const backupFile = join(dataDir, 'manual-ui-test.proyectabackup');
+        let app = await startApp();
+        let operator = app.operator;
+
+        // Seed song + theme preference in Fluent 2 UI.
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
+        await operator.locator('[data-action="new-song"]').click();
+        await operator.locator('#song-title').fill('Canto para Respaldo');
+        await operator.locator('#song-lyrics').fill('Letra original respaldada');
+        await operator.locator('#save-song').click();
+        await operator.locator('.song-card', { hasText: 'Canto para Respaldo' }).waitFor();
+        await operator.evaluate(() => {
+          localStorage.setItem('proyecta-library-compact', 'true');
+        });
+
+        // Open integrated Copias workspace and wire native file pickers to deterministic paths.
+        await operator.locator('.v0-sidebar [data-action="tab-backups"]').click();
+        await operator.locator('[data-testid="desktop-backup-workspace"]').waitFor();
+        await operator.evaluate((savePath) => {
+          Reflect.set(window, '__PROYECTA_TEST_BACKUP_FILE', savePath);
+          Reflect.set(window, '__PROYECTA_TEST_INVOKE__', (/** @type {string} */ cmd, /** @type {any} */ args, /** @type {any} */ orig) => {
+            if (cmd === 'backup_create') {
+              return orig(cmd, { ...args, args: { ...args.args, targetPath: Reflect.get(window, '__PROYECTA_TEST_BACKUP_FILE') } });
+            }
+            if (cmd === 'backup_pick_open_path') {
+              return Promise.resolve(Reflect.get(window, '__PROYECTA_TEST_BACKUP_FILE'));
+            }
+            return orig(cmd, args);
+          });
+        }, backupFile);
+
+        await operator.locator('#bk-create-password').fill('ClaveSegura75!');
+        await operator.locator('[data-bk="create"]').click();
+        await operator.locator('[data-testid="backup-create-result"]').waitFor({ timeout: 15000 });
+        await operator.locator('[data-testid="backup-manifest-card"]').filter({ hasText: 'Cifrada con contraseña' }).waitFor();
+
+        // Modify the song so restore triggers conflict detection.
+        await operator.locator('[data-bk="close"]').click();
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').click();
+        await operator.locator('.song-card', { hasText: 'Canto para Respaldo' }).locator('[data-action="edit-song"]').click();
+        await operator.locator('#song-lyrics').fill('Letra modificada tras copia');
+        await operator.locator('#save-song').click();
+
+        // Inspect, fail with wrong password, then preview and resolve conflict via keep-both-new-uuid.
+        await operator.locator('.v0-sidebar [data-action="tab-backups"]').click();
+        await operator.locator('[data-bk-tab="restore"]').click();
+        await operator.locator('[data-bk="pick-open"]').click();
+        await operator.locator('[data-testid="backup-manifest-card"]').waitFor();
+
+        await operator.locator('#bk-restore-password').fill('ClaveIncorrecta');
+        await operator.locator('[data-bk="preview"]').click();
+        await operator.locator('.danger-banner').waitFor();
+
+        await operator.locator('#bk-restore-password').fill('ClaveSegura75!');
+        await operator.locator('[data-bk="preview"]').click();
+        await operator.locator('[data-testid="backup-preview-box"]').waitFor({ timeout: 15000 });
+        await operator.locator('#bk-batch-conflict').selectOption('keep-both-new-uuid');
+        await operator.locator('[data-bk="apply-restore"]').click();
+        await operator.locator('[data-testid="backup-restore-result"]').waitFor({ timeout: 15000 });
+        await operator.locator('[data-testid="backup-restore-result"]').filter({ hasText: 'Duplicadas con nuevo UUID: 1' }).waitFor();
+
+        const snapAfterRestore = await desktopInvoke(operator, 'get_snapshot');
+        assert.equal(snapAfterRestore.songs.filter((/** @type {any} */ s) => s.title === 'Canto para Respaldo').length, 2);
+
+        // Close Desktop, corrupt SQLite DB intentionally, reboot and recover via Fluent 2 recovery screen.
+        await app.stop(false);
+        await writeFile(join(dataDir, 'songbook.sqlite3'), Buffer.from('not-a-valid-sqlite-database-header'));
+
+        app = await startApp();
+        operator = app.operator;
+        await operator.locator('[data-testid="desktop-recovery-screen"]').waitFor({ timeout: 15000 });
+        await operator.evaluate((openPath) => {
+          Reflect.set(window, '__PROYECTA_TEST_INVOKE__', (/** @type {string} */ cmd, /** @type {any} */ args, /** @type {any} */ orig) => {
+            if (cmd === 'backup_pick_open_path') return Promise.resolve(openPath);
+            return orig(cmd, args);
+          });
+        }, backupFile);
+        await operator.locator('[data-rec="pick"]').click();
+        await operator.locator('#rec-password').fill('ClaveSegura75!');
+        await operator.locator('[data-rec="restore"]').click();
+
+        await operator.locator('.v0-sidebar [data-action="tab-library"]').waitFor({ timeout: 15000 });
+        const recoveredSnap = await desktopInvoke(operator, 'get_snapshot');
+        assert.ok(recoveredSnap.songs.some((/** @type {any} */ s) => s.title === 'Canto para Respaldo'));
+        const { readdir } = await import('node:fs/promises');
+        const quarantineFiles = await readdir(join(dataDir, 'quarantine'));
+        assert.ok(quarantineFiles.some((/** @type {string} */ f) => f.includes('.corrupt-')), 'Debe preservarse la base dañada en quarantine/');
+        await app.stop(false);
       }),
   },
 ];

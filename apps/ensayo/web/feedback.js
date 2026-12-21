@@ -1,4 +1,4 @@
-﻿import { state } from './state.js';
+import { state } from './state.js';
 import { button } from './components.js';
 import { esc } from './format.js';
 import { snapshot, notePopstateSkip } from './navigation.js';
@@ -10,8 +10,8 @@ let toastTimer;
 let returnFocus;
 let pendingHistoryPop = false;
 
-const sheetKinds = new Set(['import', 'export', 'song-actions', 'confirm', 'add-to-setlist', 'conflict', 'conflict-confirm']);
-const backdropDismissible = new Set(['import', 'export', 'song-actions', 'confirm', 'add-to-setlist', 'conflict', 'conflict-confirm']);
+const sheetKinds = new Set(['import', 'export', 'song-actions', 'confirm', 'add-to-setlist', 'conflict', 'conflict-confirm', 'backup']);
+const backdropDismissible = new Set(['import', 'export', 'song-actions', 'confirm', 'add-to-setlist', 'conflict', 'conflict-confirm', 'backup']);
 
 export function showActivity(message = '') {
   document.querySelector('#activity').textContent = message;

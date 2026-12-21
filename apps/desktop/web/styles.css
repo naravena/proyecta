@@ -677,3 +677,21 @@ video.projector-media { height: 85vh; object-fit: contain; background: #000; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.backup-workspace, .recovery-screen { padding: 20px; max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.backup-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.backup-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 16px; box-shadow: var(--shadow-card); display: flex; flex-direction: column; gap: 10px; }
+.backup-checks { display: flex; flex-direction: column; gap: 6px; }
+.backup-checks label { display: flex; align-items: center; gap: 8px; }
+.backup-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.backup-manifest-card, .backup-preview-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.backup-list, .backup-conflicts, .backup-media-list { display: flex; flex-direction: column; gap: 6px; }
+.backup-pick-row, .conflict-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.backup-progress-row { display: flex; align-items: center; gap: 10px; }
+.backup-sep { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 4px 0; }
+.ok-banner { background: var(--ok-bg); color: var(--ok-fg); padding: 10px 12px; border-radius: var(--radius-md); }
+.warn-banner { background: var(--warn-bg); color: var(--warn-fg); padding: 10px 12px; border-radius: var(--radius-md); }
+.danger-banner { background: var(--danger-bg); color: var(--danger-fg); padding: 10px 12px; border-radius: var(--radius-md); }
+.ok-badge { background: var(--ok-bg); color: var(--ok-fg); }
+.warn-badge { background: var(--warn-bg); color: var(--warn-fg); }
+.danger-badge { background: var(--danger-bg); color: var(--danger-fg); }

@@ -1948,6 +1948,7 @@ pub fn run() {
                 backup::backup_list_local,
                 backup::backup_pick_save_path,
                 backup::backup_pick_open_path,
+                backup::backup_pick_media_path,
                 backup::backup_create,
                 backup::backup_cancel,
                 backup::backup_inspect,

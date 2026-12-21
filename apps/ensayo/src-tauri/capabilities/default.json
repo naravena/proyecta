@@ -3,5 +3,5 @@
   "identifier": "mobile",
   "description": "Interfaz local del cancionero de ensayo",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-save", "fs:allow-write-text-file", "barcode-scanner:default"]
+  "permissions": ["core:default", "dialog:allow-save", "fs:allow-write-text-file", "fs:allow-write-file", "barcode-scanner:default"]
 }
