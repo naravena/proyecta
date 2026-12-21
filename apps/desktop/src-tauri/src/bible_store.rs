@@ -505,13 +505,64 @@ mod tests {
     #[test]
     fn bible_bad_input_does_not_change_storage() {
         let mut store = BibleStore::open(Path::new(":memory:")).unwrap();
+        let previous = store.import(&fixture("Edición previa")).unwrap();
+        assert!(store.import(b"{\"osis\": [").is_err());
         let mut json: serde_json::Value = serde_json::from_slice(&fixture("Texto")).unwrap();
         let verses = json["osis"][0]["osisText"][0]["div"][0]["chapter"][0]["verse"]
             .as_array_mut()
             .unwrap();
         verses.push(verses[0].clone());
         assert!(store.import(&serde_json::to_vec(&json).unwrap()).is_err());
-        assert!(store.editions().unwrap().is_empty());
+        json["osis"][0]["osisText"][0]["div"][0]["chapter"][0]["verse"] = serde_json::json!([]);
+        assert!(store.import(&serde_json::to_vec(&json).unwrap()).is_err());
+        assert_eq!(store.editions().unwrap().len(), 1);
+        assert_eq!(
+            store.search(&previous, "Juan 3:1").unwrap()[0].text,
+            "Edición previa"
+        );
+    }
+
+    #[test]
+    fn bible_interrupted_import_rolls_back_edition_and_search_index() {
+        let mut store = BibleStore::open(Path::new(":memory:")).unwrap();
+        let previous = store.import(&fixture("Edición previa")).unwrap();
+        store
+            .0
+            .execute_batch(
+                "CREATE TEMP TRIGGER fail_second_verse BEFORE INSERT ON verses
+             WHEN NEW.number = 2 BEGIN SELECT RAISE(ABORT, 'interrupción sintética'); END;",
+            )
+            .unwrap();
+
+        let incoming = fixture("Nueva edición");
+        assert!(store
+            .import(&incoming)
+            .unwrap_err()
+            .contains("interrupción sintética"));
+        assert_eq!(store.editions().unwrap().len(), 1);
+        assert_eq!(
+            store.search(&previous, "Juan 3:1").unwrap()[0].text,
+            "Edición previa"
+        );
+        let rows: (usize, usize, usize) = store
+            .0
+            .query_row(
+                "SELECT (SELECT count(*) FROM books), (SELECT count(*) FROM verses),
+                    (SELECT count(*) FROM verse_search WHERE verse_search MATCH 'nueva')",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(rows, (1, 2, 0));
+
+        store
+            .0
+            .execute_batch("DROP TRIGGER fail_second_verse")
+            .unwrap();
+        let id = store.import(&incoming).unwrap();
+        assert_ne!(id, previous);
+        assert_eq!(store.import(&incoming).unwrap(), id);
+        assert_eq!(store.search(&id, "nueva edición").unwrap().len(), 1);
     }
 
     #[test]

@@ -26,12 +26,12 @@ Característica: Biblia
     Entonces la edición y los resultados siguen disponibles
 
   @QA-BIB-004 @P1 @integración @automatizada
-  Escenario: Rechazar versículos duplicados sin cambios
+  Escenario: Rechazar duplicados, capítulos vacíos o JSON malformado sin cambiar las ediciones
     # Entorno: Windows; Rust/SQLite local, sin interfaz física
     # Prueba: apps/desktop/src-tauri/src/bible_store.rs :: bible_bad_input_does_not_change_storage
-    Dado un archivo de edición sintética con un versículo repetido
+    Dada una edición instalada y un archivo sintético con versículo repetido, capítulo vacío o JSON malformado
     Cuando se intenta importar
-    Entonces se informa del error y no se guarda ninguna edición
+    Entonces se informa del error, no se guarda ninguna edición nueva y la anterior sigue disponible
 
   @QA-BIB-005 @P1 @integración @bloqueada
   Escenario: Auditar la integridad del OSIS del propietario
@@ -66,3 +66,11 @@ Característica: Biblia
     Entonces se distinguen selección, fragmentos y versículos, y el texto en edición o la otra traducción no alteran el directo
     Y la lectura avanza de Génesis 1:1 a 1:17 y retrocede sin volver a proyectar
     Y la búsqueda Gn 1:1-17 muestra el rango, el selector cambia la vista previa y los versículos largos se ajustan a su fila
+
+  @QA-BIB-009 @P0 @integración @automatizada
+  Escenario: Revertir la edición e índice ante un fallo durante la importación
+    # Entorno: SQLite sintético con fallo inyectado al insertar el segundo versículo
+    # Prueba: apps/desktop/src-tauri/src/bible_store.rs :: bible_interrupted_import_rolls_back_edition_and_search_index
+    Dada una edición instalada y otra edición sintética válida
+    Cuando se interrumpe la escritura de un versículo de la nueva edición y se reintenta
+    Entonces el intento fallido no deja libros ni entradas de búsqueda parciales y el reintento instala una sola edición
