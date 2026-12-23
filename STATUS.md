@@ -1,5 +1,7 @@
 # Estado
 
+- 2026-12-23: temas reutilizables por entrada y escenario independiente integrados con el diálogo accesible y la recuperación de pantallas actuales. Los perfiles anteriores conservan su estilo. Rust workspace, Clippy, trazabilidad y regresión de perfil antiguo correctos; WebView2: 17 casos previos correctos y QA-PRO-026 correcto en repetición focalizada tras verificar geometría y cierre nativo real. Pendiente aceptación física multimonitor antes de distribuir Desktop.
+
 ## S8 · Auditoría transversal — NO-GO para S9
 
 - [Informe S8](docs/audit/S8.md): auditados A–J con límites explícitos. Dos P0 reproducidos corregidos: edición contextual que alteraba el texto público y restauración que confirmaba SQLite antes de instalar medios. Corregido el cálculo civil offline y reducido el trabajo de paginación.

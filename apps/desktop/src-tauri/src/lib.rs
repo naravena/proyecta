@@ -23,7 +23,7 @@ use displays::{
 };
 use lumenstage_core::{
     AlertDestination, AlertMessage, AppSnapshot, BibleModule, EntityId, PresentationTheme,
-    ServiceFile, SongDraft,
+    ServiceFile, SongDraft, StageSettings,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
@@ -371,6 +371,11 @@ fn output_snapshot(snapshot: &AppSnapshot, public: bool) -> AppSnapshot {
     let mut output = AppSnapshot {
         version: snapshot.version,
         theme: snapshot.theme.clone(),
+        stage_settings: if public {
+            StageSettings::default()
+        } else {
+            snapshot.stage_settings.clone()
+        },
         live: snapshot.live.clone(),
         bible_live: snapshot.bible_live.clone(),
         blank_mode: if public {
@@ -1119,12 +1124,28 @@ fn update_presentation_theme(
     app: AppHandle,
     store: State<'_, AppStore>,
     theme: PresentationTheme,
+    entry_id: Option<EntityId>,
+    preset_name: Option<String>,
 ) -> Result<AppSnapshot, String> {
     store
         .snapshot
         .lock()
         .map_err(|_| "State lock poisoned".to_owned())?
-        .set_theme(theme)?;
+        .apply_theme(theme, entry_id, preset_name)?;
+    commit(&app, &store)
+}
+
+#[tauri::command]
+fn update_stage_settings(
+    app: AppHandle,
+    store: State<'_, AppStore>,
+    settings: StageSettings,
+) -> Result<AppSnapshot, String> {
+    store
+        .snapshot
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?
+        .set_stage_settings(settings)?;
     commit(&app, &store)
 }
 
@@ -1874,7 +1895,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, WindowEvent::CloseRequested { .. }) {
+            if matches!(
+                event,
+                WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+            ) {
                 if window.label() == "main" {
                     window.app_handle().exit(0);
                 } else {
@@ -1926,6 +1950,7 @@ pub fn run() {
                 clear_slide_background,
                 update_service_metadata,
                 update_presentation_theme,
+                update_stage_settings,
                 move_service_entry,
                 remove_service_entry,
                 update_service_notes,
@@ -2097,6 +2122,7 @@ mod tests {
         fs::write(&source, image_bytes).expect("fixture should be written");
 
         let service = vec![ServiceEntry {
+            theme: None,
             id: Uuid::new_v4(),
             source_id: None,
             kind: ItemKind::Image,

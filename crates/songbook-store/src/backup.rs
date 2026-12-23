@@ -1924,6 +1924,7 @@ mod tests {
             service_name: "Domingo Local".into(),
             service_date: "2026-12-21".into(),
             entries: vec![ServiceEntry {
+                theme: None,
                 id: Uuid::new_v4(),
                 source_id: Some(local_song_id),
                 kind: lumenstage_core::ItemKind::Image,
@@ -2279,6 +2280,7 @@ mod tests {
                 service_name: "Servicio Con Medios".into(),
                 service_date: "2026-12-21".into(),
                 entries: vec![ServiceEntry {
+                    theme: None,
                     id: Uuid::new_v4(),
                     source_id: Some(local_song_id),
                     kind: lumenstage_core::ItemKind::Video,
@@ -2953,6 +2955,7 @@ mod tests {
                 service_name: "Servicio Media".into(),
                 service_date: "2026-12-21".into(),
                 entries: vec![lumenstage_core::ServiceEntry {
+                    theme: None,
                     id: Uuid::new_v4(),
                     source_id: None,
                     kind: lumenstage_core::ItemKind::Image,
@@ -3088,6 +3091,7 @@ mod tests {
             service_name: "Servicio Completo".into(),
             service_date: "2026-12-21".into(),
             entries: vec![ServiceEntry {
+                theme: None,
                 id: Uuid::new_v4(),
                 source_id: Some(local_song_id),
                 kind: lumenstage_core::ItemKind::Image,

@@ -169,6 +169,8 @@ impl Assignment {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Profile {
+    #[serde(default)] // Existing profiles keep their explicitly configured style.
+    use_theme: bool,
     name: String,
     fields: Vec<String>,
     font: String,
@@ -212,6 +214,7 @@ fn profiles() -> BTreeMap<String, Profile> {
         (
             id.into(),
             Profile {
+                use_theme: true,
                 name: name.into(),
                 fields: fields.iter().map(|field| (*field).into()).collect(),
                 font: "Segoe UI".into(),
@@ -396,6 +399,7 @@ pub(super) struct DisplayPanel {
     hotkey_conflict: bool,
     projection_active: bool,
     capture_workers: usize,
+    public_projection_active: bool,
 }
 
 #[cfg(windows)]
@@ -442,6 +446,7 @@ pub(super) fn display_panel(
         cursor: cursor_position(),
         rescue_key: preferences.rescue_key,
         hotkey_conflict: runtime.hotkey_conflict,
+        public_projection_active: projector_is_open(&app),
         projection_active: runtime.public_open
             || app
                 .get_webview_window("stage")
@@ -1506,9 +1511,17 @@ mod tests {
             })
             .unwrap();
         drop(manager);
+        let mut legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        legacy["profiles"]["custom"]
+            .as_object_mut()
+            .unwrap()
+            .remove("useTheme");
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
         let manager = Displays::open(path.clone()).unwrap();
         let prefs = manager.preferences.lock().unwrap();
         assert_eq!(prefs.assignments["pnp-a"].slot, slot);
+        assert!(!prefs.profiles["custom"].use_theme);
         assert_eq!(prefs.profiles["custom"].background, "#221148");
         assert_ne!(prefs.profiles["director"].background, "#221148");
         assert!(manager.runtime.lock().unwrap().active.is_empty());

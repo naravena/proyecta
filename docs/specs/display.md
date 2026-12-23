@@ -12,6 +12,7 @@ Estado: bloque 7 de S6 ratificado; aceptación física pendiente.
 | REQ-DISPLAY-002 | observado | El radar no solicita captura; la captura real es explícita, acotada y libera sus recursos al abandonarla o fallar. | QA-MON-001, QA-MON-002, QA-MON-003, QA-MON-004, QA-MON-005 |
 | REQ-DISPLAY-003 | confirmado | Solo se recupera automáticamente una salida que estaba habilitada y reaparece con identidad inequívoca. En otros casos requiere intervención del operador y no se traslada a otra pantalla. | QA-PRO-008, QA-PRO-010, QA-PRO-012, QA-PRO-014 |
 | REQ-DISPLAY-004 | confirmado | El radar funciona sin captura. La captura real se activa explícitamente, se limita al operador local, se detiene al salir y no se conserva ni se entrega por LAN o nube. | QA-MON-002, QA-MON-003, QA-MON-004 |
+| REQ-DISPLAY-005 | confirmado | Los temas generales, por entrada y guardados son independientes; el escenario permite configurar acordes, notas y siguiente sin alterar el público. Cerrar el operador termina las salidas. | QA-PRO-026 |
 
 ## Evidencia y límites
 

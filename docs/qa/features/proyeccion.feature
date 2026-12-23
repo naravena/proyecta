@@ -217,3 +217,14 @@ Característica: Proyección
     Cuando el operador corrige su letra en el servicio y guarda sin volver a proyectarla
     Entonces la salida pública conserva el texto anterior incluso tras alternar negro
     Y la publicación explícita muestra el texto corregido sin alterar acordes, tono ni biblioteca
+
+  @QA-PRO-026 @P1 @sistema @automatizada
+  Escenario: Reutilizar un tema por entrada y configurar el escenario independientemente
+    # Entorno: Desktop Windows y WebView2 real con servicio sintético
+    # Prueba: apps/desktop/tests/e2e.mjs :: Temas reutilizables, escenario sin duplicación y cierre completo del operador
+    # Prueba: crates/core-engine/src/lib.rs :: theme_presets_are_independent_and_invalid_updates_are_atomic
+    # Prueba: crates/core-engine/src/lib.rs :: stage_settings_validate_without_changing_public_theme
+    Dadas dos entradas del servicio y una salida pública abierta
+    Cuando se guarda un tema y se adapta su copia para la otra entrada
+    Entonces el tema original y el directo conservan sus ajustes
+    Y la configuración de escenario persiste sin duplicar la letra ni dejar salidas abiertas al cerrar el operador

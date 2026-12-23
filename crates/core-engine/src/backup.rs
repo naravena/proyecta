@@ -1809,6 +1809,7 @@ mod tests {
             background_image: None,
             media_path: None,
             media_missing: false,
+            theme: None,
             artist: song.artist.clone(),
             key: song.key.clone(),
             bpm: song.bpm,

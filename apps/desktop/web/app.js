@@ -1,3 +1,4 @@
+import {editTheme, themeStyle} from './themes.js';
 import {actBible, changeBible, loadBible, navigateBible, paintBibleSelection, pickVerse, renderBiblePane} from './bible.js';
 import { mountSharedWorkspace } from './collaboration-workspace.js';
 import { mountBackupWorkspace, renderStorageRecoveryScreen } from './backup.js';
@@ -155,6 +156,7 @@ function buildOutputPreviewTargets() {
       align: profile.align || "center",
       fields: Array.isArray(profile.fields) ? profile.fields : ["current", "reference", "alert"],
       role: assignment.role,
+      useTheme: profile.useTheme,
     });
   });
 
@@ -172,6 +174,7 @@ function buildOutputPreviewTargets() {
       align: profile.align || "center",
       fields: Array.isArray(profile.fields) ? profile.fields : ["current", "reference", "alert"],
       role: pid === "director" || pid === "musicians" ? "stage" : "public",
+      useTheme: profile.useTheme,
     });
   });
   return targets;
@@ -188,6 +191,10 @@ function resolveStageTarget(preferredId) {
 }
 
 function stageViewportMarkup(entry, slide, target, { isBlack = false, emptyText = "Selecciona una diapositiva", previewMedia = false } = {}) {
+  if (target.role === "public" && target.useTheme !== false) {
+    const theme = entry?.theme || state.theme;
+    target = {...target, font: theme.fontFamily, size: theme.fontSizePx, foreground: theme.textColor, background: theme.backgroundColor, margin: theme.marginPercent, align: theme.alignment, theme};
+  }
   const bgImg = safeImageUrl(entry?.backgroundImage || (entry?.kind === "image" ? "" : slide?.imagePath));
   const resolved = slide ? resolveBibleSlide(entry, slide) : null;
   const isBible = entry?.kind === "bible";
@@ -195,7 +202,7 @@ function stageViewportMarkup(entry, slide, target, { isBlack = false, emptyText 
   const showNext = !isBlack && target.fields.includes("next") && entry && slide;
   const next = showNext ? nextContent(entry.id === state?.live?.entryId ? state.live : state?.preview) : null;
   const showChords = !isBlack && target.role === "stage" && target.fields.includes("chords") && slide;
-  const chords = showChords ? [entry?.key || "", chordChart(slide, entry?.chords)].filter(Boolean).join(" · ") : "";
+  const chords = showChords ? chordChart(slide, entry?.chords) : "";
   const alert = !isBlack && target.fields.includes("alert") ? (target.role === "stage" ? privateAlert() : publicAlert()) : null;
 
   let bodyHtml = "";
@@ -209,18 +216,23 @@ function stageViewportMarkup(entry, slide, target, { isBlack = false, emptyText 
     bodyHtml = (previewMedia ? mediaMarkup(entry, "preview-media", true) : "")
       || `<div class="stage-media-tag">${entry.kind === "video" ? "Vídeo" : "Audio"} · ${esc(entry.title)}</div>`;
   } else {
-    bodyHtml = `<div class="stage-slide-body">${esc(resolved.body)}</div>`;
+    bodyHtml = `<div class="stage-slide-body">${esc(chords || resolved.body)}</div>`;
   }
 
   const refHtml = showRef
     ? `<div class="stage-bible-ref"><span>${esc(resolved.reference)}</span>${resolved.translation ? `<span class="stage-bible-tr">${esc(resolved.translation)}</span>` : ""}</div>`
     : (!isBlack && entry && !isBible && slide ? `<div class="stage-entry-footer">${esc(entry.title)}</div>` : "");
-  const chordsHtml = chords ? `<div class="stage-extra-line stage-extra-chords">${esc(chords)}</div>` : "";
   const nextHtml = next ? `<div class="stage-extra-line">Siguiente: ${esc(next.title)}</div>` : "";
   const alertHtml = alert ? `<div class="stage-extra-alert">${esc(alert.text)}</div>` : "";
 
   const safeFont = String(target.font || "Segoe UI").replace(/["'\\;]/g, "");
+  const visual = target.theme || {};
   const frameStyle = [
+    `font-weight:${visual.bold === false ? 400 : 700}`,
+    `font-style:${visual.italic ? "italic" : "normal"}`,
+    `line-height:${(visual.lineHeightPercent || 130) / 100}`,
+    `text-shadow:${visual.shadow === false ? "none" : "0 2px 8px #000b"}`,
+    `--theme-vertical:${({top:"flex-start",bottom:"flex-end"})[visual.verticalAlignment] || "center"}`,
     `width:${target.width}px`,
     `height:${target.height}px`,
     `font-family:'${safeFont}', system-ui, sans-serif`,
@@ -234,7 +246,7 @@ function stageViewportMarkup(entry, slide, target, { isBlack = false, emptyText 
 
   return `<div class="stage-aspect-box ${isBlack ? "is-black" : ""}" style="aspect-ratio:${target.width} / ${target.height}" data-stage-w="${target.width}" data-stage-h="${target.height}">
     <div class="stage-virtual-frame" style="${frameStyle}">
-      <div class="stage-virtual-inner">${bodyHtml}${chordsHtml}${nextHtml}</div>
+      <div class="stage-virtual-inner">${bodyHtml}${nextHtml}</div>
       ${refHtml}
       ${alertHtml}
     </div>
@@ -358,7 +370,7 @@ function imageMarkup(value, className = "") {
   return src ? `<img class="${className}" src="${esc(src)}" alt="" />` : "";
 }
 function applyPresentationTheme() {
-  const theme = state?.theme || {};
+  const theme = currentEntry(state?.live)?.theme || state?.theme || {};
   const root = document.documentElement.style;
   root.setProperty("--projection-background", theme.backgroundColor || "#050609");
   root.setProperty("--projection-color", theme.textColor || "#ffffff");
@@ -496,7 +508,7 @@ function renderControlRail(previewEntry, previewSlide, liveEntry, liveSlide) {
   return '<aside class="right-rail v0-live-rail" aria-label="Estado y vistas de proyección">' +
     '<section class="v0-card live-card"><div class="v0-card-head"><div><span class="v0-eyebrow"><i class="v0-live-dot ' + status.state + '"></i> ' + status.label + '</span><strong>' + (liveEntry ? esc(liveEntry.title) : "Proyección en espera") + '</strong></div><button class="small-btn" data-action="toggle-projector" aria-label="' + (projectorOpen ? "Cerrar" : "Abrir") + ' proyección">' + (projectorOpen ? "Cerrar" : "Abrir") + '</button></div>' + stageViewportMarkup(liveEntry, liveSlide, liveTarget, { isBlack: state.blankMode === "black", emptyText: "La salida está en espera" }) + (['audio', 'video'].includes(liveEntry?.kind) && !liveEntry.mediaMissing ? mediaControlsMarkup : '') + missingMediaActionsMarkup(liveEntry) + '<div class="v0-card-foot"><span>' + (liveEntry ? esc(liveEntry.title) : "Sin diapositiva en directo") + '</span><button class="text-button" data-action="open-stage">Vista de escenario</button></div></section>' +
     order.map((id) => blocks[id]).join("") +
-    '<section class="v0-card stage-peek"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA DE ESCENARIO</span><strong>' + (liveEntry ? "AHORA · " + esc(liveEntry.title) : "Esperando proyección") + '</strong></div><button class="text-button" data-action="open-stage">Abrir</button></div><div class="v0-stage-next"><span>SIGUIENTE</span><strong>' + (next ? esc(next.title) : "Fin del servicio") + '</strong><small>' + (next ? esc(next.body) : "") + '</small></div></section>' +
+    '<section class="v0-card stage-peek"><div class="v0-card-head"><div><span class="v0-eyebrow">VISTA DE ESCENARIO</span><strong>' + (liveEntry ? "AHORA · " + esc(liveEntry.title) : "Esperando proyección") + '</strong></div><button class="text-button" data-action="edit-stage">Configurar</button><button class="text-button" data-action="open-stage">Abrir</button></div><div class="v0-stage-next"><span>SIGUIENTE</span><strong>' + (next ? esc(next.title) : "Fin del servicio") + '</strong><small>' + (next ? esc(next.body) : "") + '</small></div></section>' +
     '<div class="v0-panel-tools">' + panelEditTools() + '</div></aside>';
 }
 function renderControlDock(previewEntry, previewSlide, liveEntry) {
@@ -666,6 +678,16 @@ function render(previousState) {
     requestAnimationFrame(fitStageViewports);
   }
 
+  if (view === "projector") {
+    const theme = currentEntry(state.live)?.theme || state.theme;
+    const root = app.querySelector('.projector-view:not(.blackout), .configured-output');
+    if (root && outputProfile?.useTheme !== false && !outputBlack && state.blankMode !== 'black') {
+      Object.assign(root.style, themeStyle(theme));
+      if (outputProfile && theme.autoFontSize) root.style.fontSize = `min(${theme.fontSizePx}px, 5vw, 8vh)`;
+      const content = root.querySelector('.projector-content');
+      if (content) Object.assign(content.style, {fontWeight: theme.bold ? '700' : '400', fontStyle: theme.italic ? 'italic' : 'normal', lineHeight: String(theme.lineHeightPercent / 100), textShadow: theme.shadow ? '0 2px 8px #000b' : 'none', margin: '0'});
+    }
+  }
   void refreshMedia?.();
   const nextMedia = app.querySelector("[data-local-media]");
   if (!nextMedia) return;
@@ -710,7 +732,9 @@ function renderConfiguredOutput() {
   if (view === "stage") {
     const index = indexForCursor(state.live);
     content.song = index < 0 ? "" : esc(state.service.slice(index + 1).find(item => item.kind === "song")?.title);
-    content.chords = [esc(entry?.key || ""), esc(chordChart(slide, entry?.chords))].filter(Boolean).join("<br>");
+    const chart = chordChart(slide, entry?.chords);
+    if (fields.includes("chords") && chart) content.current = esc(chart);
+    content.chords = fields.includes("current") ? "" : esc(chart);
     content.notes = esc(entry?.notes || "");
   }
   const node = document.createElement("main");
@@ -721,7 +745,7 @@ function renderConfiguredOutput() {
   });
   if (backgroundImage) node.style.backgroundImage = `url("${backgroundImage.replace(/["\\]/g, "")}")`;
   node.innerHTML = fields.filter(field => Object.hasOwn(content, field) && content[field]).map(field =>
-    `<div class="${field === "current" ? "output-current" : "output-secondary"}">${content[field]}</div>`
+    `<div class="${(field === "current" || field === "chords") ? "output-current" : "output-secondary"}">${content[field]}</div>`
   ).join("");
   app.replaceChildren(node);
   tickOutputClock();
@@ -761,6 +785,8 @@ function renderStage() {
   const slide = currentSlide(cursor);
   const resolved = slide ? resolveBibleSlide(entry, slide) : { body: "", reference: "", translation: "", fullReference: "" };
   const next = nextContent(cursor);
+  const settings = state.stageSettings;
+  const chart = settings.showChords ? chordChart(slide, entry?.chords) : '';
   const note = entry?.notes || "Sin notas para este elemento";
   const alert = privateAlert();
   const stageHeading = entry
@@ -772,14 +798,18 @@ function renderStage() {
     <div class="stage-grid">
       <section class="stage-panel stage-current">
         <h2>En vivo · ${stageHeading}</h2>
-        <div class="stage-current-text">${slide ? `${imageMarkup(slide.imagePath, "rail-image")}${esc(resolved.body)}` : "Esperando la proyección"}</div>
+        <div class="stage-current-text">${slide ? `${imageMarkup(slide.imagePath, "rail-image")}${esc(chart || resolved.body)}` : "Esperando la proyección"}</div>
       </section>
-      <section class="stage-panel"><h2>Acordes${entry?.key ? ` · ${esc(entry.key)}` : ""}${entry?.bpm ? ` · ${esc(entry.bpm)} BPM` : ""}${entry?.timeSignature ? ` · ${esc(entry.timeSignature)}` : ""}</h2><div class="stage-chords">${chordChart(slide, entry?.chords) ? esc(chordChart(slide, entry?.chords)) : "Aún no hay acordes en esta canción"}</div></section>
-      <section class="stage-panel"><h2>Siguiente</h2><div class="stage-next">${next ? `<strong>${esc(next.title)}</strong><br>${esc(next.body)}` : "Fin del servicio"}</div></section>
-      <section class="stage-panel"><h2>Notas privadas</h2><div class="stage-notes">${esc(note)}</div></section>
+      ${settings.showNext ? `<section class="stage-panel"><h2>Siguiente</h2><div class="stage-next">${next ? `<strong>${esc(next.title)}</strong><br>${esc(next.body)}` : "Fin del servicio"}</div></section>` : ""}
+      ${settings.showNotes ? `<section class="stage-panel"><h2>Notas privadas</h2><div class="stage-notes">${esc(note)}</div></section>` : ""}
       ${alert ? `<div class="alert-banner">${esc(alert.text)}</div>` : ""}
     </div>
   </main>`;
+  const style = themeStyle(settings.theme);
+  Object.assign(app.querySelector('.stage-view').style, {backgroundColor: style.backgroundColor, color: style.color, fontFamily: style.fontFamily});
+  Object.assign(app.querySelector('.stage-current-text').style, style, {padding: '1rem', fontSize: settings.theme.autoFontSize ? `min(${settings.theme.fontSizePx}px, 5vw, 8vh)` : style.fontSize});
+  app.querySelector('.stage-grid').classList.toggle('stage-only-current', !settings.showNext && !settings.showNotes);
+
 }
 
 function renderOperator() {
@@ -875,7 +905,7 @@ function renderLibrary(songs) {
 function renderService() {
   const entries = state.service.map((entry, index) => {
     const selected = state.preview?.entryId === entry.id;
-    const live = state.live?.entryId === entry.id;
+    const live = projectorOpen && state.blankMode !== "black" && state.live?.entryId === entry.id;
     const kindLabel = entry.kind === "image" ? "Imagen" : entry.kind === "audio" ? "Audio" : entry.kind === "video" ? "Vídeo" : entry.kind === "bible" ? "Biblia" : entry.kind === "custom-text" ? "Texto" : "Canción";
     return `<article class="service-card ${selected ? "selected" : ""} ${live ? "live" : ""}" data-action="select-entry" data-id="${entry.id}">
       <span class="service-number">${String(index + 1).padStart(2, "0")}</span>
@@ -903,7 +933,7 @@ function renderService() {
     <div class="slide-strip is-mode-${serviceSlideMode}">
       ${selected.slides.map((slide, i) => {
         const isPreviewSlide = state.preview?.entryId === selected.id && state.preview?.slideIndex === i;
-        const isLiveSlide = state.live?.entryId === selected.id && state.live?.slideIndex === i;
+        const isLiveSlide = projectorOpen && state.blankMode !== "black" && state.live?.entryId === selected.id && state.live?.slideIndex === i;
         const resolved = resolveBibleSlide(selected, slide);
         const fullText = resolved.body || (slide.imagePath ? "[Imagen]" : "Sin texto");
         const firstLine = fullText.split(/\r?\n/)[0] || fullText;
@@ -977,30 +1007,9 @@ function showServiceMetadataEditor() {
   });
 }
 
-async function showThemeEditor() {
+async function showThemeEditor(stage = false) {
   const fonts = await loadInstalledFonts();
-  const theme = state.theme || { backgroundColor: "#050609", textColor: "#ffffff", fontFamily: "Segoe UI", fontSizePx: 64, alignment: "center" };
-  openOperatorModal(`<div class="modal-backdrop"><section class="modal"><h2>Tema de proyección</h2><div class="form-grid"><div class="form-row"><label for="theme-background">Fondo</label><input id="theme-background" type="color" class="field color-field" value="${esc(theme.backgroundColor)}" /></div><div class="form-row"><label for="theme-text">Texto</label><input id="theme-text" type="color" class="field color-field" value="${esc(theme.textColor)}" /></div></div><div class="form-row"><label for="theme-font">Tipografía</label>${fontPickerMarkup("theme-font", theme.fontFamily || "Segoe UI", fonts)}</div><div class="form-row"><label for="theme-size">Tamaño: <span id="theme-size-label">${theme.fontSizePx}px</span></label><input id="theme-size" type="range" min="24" max="120" step="2" value="${theme.fontSizePx}" /></div><label><input id="theme-auto" type="checkbox" ${theme.autoFontSize ? "checked" : ""} /> Reducir el tamaño en pantallas pequeñas</label><p id="theme-font-sample">Así se verá el texto</p><p id="theme-font-status" role="status"></p><div class="form-row"><label for="theme-align">Alineación</label><select id="theme-align" class="field"><option value="left" ${theme.alignment === "left" ? "selected" : ""}>Izquierda</option><option value="center" ${theme.alignment === "center" ? "selected" : ""}>Centro</option><option value="right" ${theme.alignment === "right" ? "selected" : ""}>Derecha</option></select></div><div class="modal-footer"><button class="btn" data-modal-cancel>Cancelar</button><button class="btn primary" id="save-theme">Guardar tema</button></div></section></div>`);
-  const font = overlay.querySelector("#theme-font");
-  const size = overlay.querySelector("#theme-size");
-  const sample = overlay.querySelector("#theme-font-sample");
-  const fontStatus = overlay.querySelector("#theme-font-status");
-  const updateSample = () => {
-    const family = font.value.trim().toLowerCase();
-    sample.style.fontFamily = `${JSON.stringify(font.value.trim())}, "Segoe UI", sans-serif`;
-    sample.style.fontSize = `${Number(size.value) / 4}px`;
-    fontStatus.textContent = family && !fonts.some(item => item.toLowerCase() === family)
-      ? "Fuente no detectada en este equipo. Se usará una alternativa."
-      : "";
-    overlay.querySelector("#theme-size-label").textContent = `${size.value}px`;
-  };
-  font.addEventListener("input", updateSample);
-  size.addEventListener("input", updateSample);
-  updateSample();
-  overlay.querySelector("#save-theme").addEventListener("click", async () => {
-    await call("update_presentation_theme", { theme: { backgroundColor: overlay.querySelector("#theme-background").value, textColor: overlay.querySelector("#theme-text").value, fontFamily: font.value.trim(), fontSizePx: Number(size.value), autoFontSize: overlay.querySelector("#theme-auto").checked, alignment: overlay.querySelector("#theme-align").value } });
-    closeOperatorModal();
-  });
+  editTheme({overlay, openOperatorModal, closeOperatorModal, state, fonts, fontPickerMarkup, esc, call, stage});
 }
 
 async function showUiThemeEditor() {
@@ -1488,6 +1497,7 @@ document.addEventListener("click", async (event) => {
       case "save-service": { const path = await call("save_service_as"); if (path) notify(`Servicio guardado: ${path}`); break; }
       case "open-service": { const loaded = await call("open_service_dialog"); if (loaded) { if(lanInfo.running)lanInfo=await call("get_lan_status"); workspace = "service"; } render(); break; }
       case "send-alert": showAlertEditor(); break;
+      case "edit-stage": await showThemeEditor(true); break;
       case "stage-cue": showAlertEditor("stage"); break;
       case "clear-alert": await call("clear_alert"); break;
     }
@@ -1580,6 +1590,7 @@ async function refreshDisplayPanelCache({ shouldRender = true } = {}) {
     if (nextJson === lastDisplayPanelJson) return;
     lastDisplayPanelJson = nextJson;
     displayPanelCache = next;
+    projectorOpen = Boolean(next.publicProjectionActive);
     if (shouldRender && state) render();
   } catch { /* display_panel optional in non-desktop browser harnesses */ }
 }
