@@ -202,7 +202,7 @@ async function launchDesktop(dataDir, wv2Dir, caseName) {
     const operator = await waitForView(browser, 'operator', describeFailure);
     await access(join(dataDir, 'songbook.sqlite3'));
     operator.on('dialog', (dialog) => dialog.accept());
-    return { browser, operator, stop, describeFailure };
+    return { browser, operator, stop, describeFailure, closed };
   } catch (error) {
     await withCleanup(async (defer) => {
       defer(() => stop(true));
@@ -472,7 +472,8 @@ await runSuite(suiteName, smokeOnly ? [{
         await operator.locator('.service-card').first().locator('.service-title').click();
         const secondSlide = operator.locator('.slide-chip', { hasText: 'Diapo dos' });
         await secondSlide.dblclick({ delay: 120 });
-        await operator.locator('.slide-chip.is-live', { hasText: 'Diapo dos' }).waitFor();
+        await operator.waitForFunction(async () => (await Reflect.get(window, '__TAURI__').core.invoke('get_snapshot')).live?.slideIndex === 1);
+        assert.equal(await operator.locator('.slide-chip.is-live').count(), 0);
         assert.equal((await desktopInvoke(operator, 'get_snapshot')).live.slideIndex, 1);
         await operator.locator('.slide-chip', { hasText: 'Diapo uno' }).click();
         await operator.locator('.live-card [data-action="toggle-projector"]').click();
@@ -556,6 +557,7 @@ await runSuite(suiteName, smokeOnly ? [{
         await operator.keyboard.press('Escape');
         await operator.locator('.live-card [data-action="toggle-projector"]', { hasText: 'Abrir' }).waitFor();
         assert.equal(await operator.locator('.service-card').count(), 1);
+        assert.equal(await operator.locator('.state-badge.is-live').count(), 0);
         assert.match(await operator.locator('.live-card .stage-aspect-box').innerText(), /Diapo uno/);
       }),
   },
@@ -963,6 +965,87 @@ await runSuite(suiteName, smokeOnly ? [{
         await operator.locator('.slide-strip.is-mode-grid').waitFor();
         assert.equal(await operator.locator('[data-action="slide-view-mode"][data-mode="grid"]').getAttribute('aria-pressed'), 'true');
       }),
+  },
+  {
+    name: 'Temas reutilizables, escenario sin duplicación y cierre completo del operador',
+    fn: (caseName) => withDesktopCase(caseName, async ({ startApp, dataDir }) => {
+      const firstId = '51000000-0000-4000-8000-000000000001';
+      const secondId = '51000000-0000-4000-8000-000000000002';
+      await mkdir(dataDir, {recursive:true});
+      await writeFile(join(dataDir, 'library.json'), JSON.stringify({
+        service: [firstId, secondId].map((id, i) => ({id, title:'Tema ' + (i + 1), kind:'song', slides:[{id, body:'Letra sintética', chordsBody:'C G\nLetra sintética'}]})),
+        preview:{entryId:firstId,slideIndex:0}, live:{entryId:firstId,slideIndex:0},
+      }));
+      const session = await startApp();
+      const {operator,browser,describeFailure} = session;
+      assert.equal(await operator.locator('.state-badge.is-live').count(), 0);
+      await operator.locator('[data-action="edit-theme"]').click();
+      await operator.locator('#theme-text').fill('#aabbcc');
+      assert.equal(await operator.locator('#theme-font-sample').evaluate(node => getComputedStyle(node).color), 'rgb(170, 187, 204)');
+      await operator.locator('[data-modal-cancel]').click();
+      assert.equal((await desktopInvoke(operator,'get_snapshot')).theme.textColor, '#ffffff');
+      await operator.locator('[data-action="edit-theme"]').click();
+      await operator.locator('#theme-scope').selectOption('entry');
+      await operator.locator('#theme-font').fill('Consolas');
+      await operator.locator('#theme-italic').check();
+      await operator.locator('#theme-bold').uncheck();
+      await operator.locator('#theme-size').fill('80');
+      await operator.locator('#theme-text').fill('#aabbcc');
+      await operator.locator('#theme-margin').fill('8');
+      await operator.locator('#theme-line').fill('150');
+      await operator.locator('#theme-vertical').selectOption('top');
+      await operator.locator('#theme-name').fill('Reutilizable');
+      await operator.locator('#save-theme').click();
+      await operator.locator('#save-theme').waitFor({state:'detached'});
+      await operator.locator('.live-card [data-action="toggle-projector"]').click();
+      const projector = await waitForView(browser,'projector',describeFailure);
+      await operator.locator('.slide-chip.is-live').waitFor();
+      await projector.waitForFunction(() => { const node = document.querySelector('.projector-content'); return node && getComputedStyle(node).fontSize === '80px'; });
+      assert.equal(await projector.locator('.projector-content').evaluate(node => getComputedStyle(node).color), 'rgb(170, 187, 204)');
+      assert.equal(await projector.locator('.projector-content').evaluate(node => getComputedStyle(node).fontStyle), 'italic');
+      assert.equal(await projector.locator('.projector-view').evaluate(node => getComputedStyle(node).justifyContent), 'flex-start');
+      await operator.bringToFront();
+      await operator.locator('.service-card').nth(1).locator('.service-title').click();
+      await operator.locator('[data-action="edit-theme"]').click();
+      await operator.locator('#theme-scope').selectOption('entry');
+      await operator.locator('#theme-preset').selectOption('Reutilizable');
+      await operator.locator('#theme-size').fill('60');
+      await operator.locator('#save-theme').click();
+      await operator.locator('#save-theme').waitFor({state:'detached'});
+      const snapshot = await desktopInvoke(operator,'get_snapshot');
+      assert.equal(snapshot.service[0].theme.fontSizePx,80);
+      assert.equal(snapshot.service[1].theme.fontSizePx,60);
+      assert.equal(snapshot.themePresets.Reutilizable.fontSizePx,80);
+      assert.equal(await projector.locator('.projector-content').evaluate(node => getComputedStyle(node).fontSize),'80px');
+      await operator.locator('.live-card [data-action="open-stage"]').click();
+      const stage = await waitForView(browser,'stage',describeFailure);
+      await stage.locator('.stage-current-text').filter({hasText:'C G'}).waitFor();
+      assert.equal((await stage.locator('.stage-current-text').innerText()).split('Letra sintética').length - 1, 1);
+      assert.equal(await stage.locator('.stage-chords').count(),0);
+      await operator.bringToFront();
+      await operator.locator('[data-action="edit-stage"]').click();
+      await operator.locator('#stage-chords').uncheck();
+      await operator.locator('#stage-next').uncheck();
+      await operator.locator('#stage-notes').uncheck();
+      await operator.locator('#theme-size').fill('50');
+      await operator.locator('#theme-text').fill('#ffeeaa');
+      await operator.locator('#save-theme').click();
+      await operator.locator('#save-theme').waitFor({state:'detached'});
+      await stage.waitForFunction(() => !document.querySelector('.stage-current-text')?.textContent?.includes('C G') && !document.querySelector('.stage-next'));
+      assert.equal(await stage.locator('.stage-current-text').evaluate(node => getComputedStyle(node).fontSize),'50px');
+      assert.equal(await stage.locator('.stage-current-text').evaluate(node => getComputedStyle(node).color),'rgb(255, 238, 170)');
+      // Native close must end the process without the harness killing it.
+      await operator.evaluate(() => { void Reflect.get(window,'__TAURI__').window.getCurrentWindow().close(); });
+      await Promise.race([session.closed, new Promise((_,reject) => setTimeout(() => reject(new Error('Operador dejó salidas abiertas')),10000))]);
+      assert(projector.isClosed()); assert(stage.isClosed());
+      const restarted = await startApp();
+      assert.equal(await restarted.operator.locator('.state-badge.is-live').count(),0);
+      const restored = await desktopInvoke(restarted.operator,'get_snapshot');
+      assert.equal(restored.themePresets.Reutilizable.fontSizePx,80);
+      assert.equal(restored.service[1].theme.fontSizePx,60);
+      assert.equal(restored.stageSettings.showChords,false);
+      assert.equal(restored.stageSettings.theme.fontSizePx,50);
+    }),
   },
   {
     name: 'Biblioteca compartida: espacio integrado en siete secciones y cierre limpio',

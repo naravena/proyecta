@@ -416,6 +416,7 @@ export function mountDisplays(root, { floating = false, onClose } = {}) {
       <div class="screen-toolbar screen-profile-actions"><button class="btn primary" name="operation" value="${creating ? "new" : "save"}">Guardar perfil</button>
       ${creating ? "" : '<button class="btn" name="operation" value="duplicate">Duplicar perfil</button>'}</div>
       <label>Nombre <input class="field" name="name" maxlength="80" required value="${escape(profile.name)}"></label>
+      <label><input type="checkbox" name="useTheme" ${profile.useTheme !== false ? "checked" : ""}> En público, usar el tema de la canción/general (desmarcar para usar el estilo de este perfil)</label>
       <label>Fuente <select class="field" name="font">${fonts.map(font => option(font, font, profile.font)).join("")}</select></label>
       <label>Tamaño <input class="field" type="number" name="size" min="16" max="120" required value="${profile.size}"></label>
       <label>Texto <input type="color" name="foreground" value="${escape(profile.foreground)}"></label>
@@ -793,7 +794,7 @@ export function mountDisplays(root, { floating = false, onClose } = {}) {
     if (!form) return;
     event.preventDefault();
     const data = new FormData(form);
-    const profile = { ...Object.fromEntries(data), fields: data.getAll("fields"), size: Number(data.get("size")), margin: Number(data.get("margin")) };
+    const profile = { ...Object.fromEntries(data), useTheme: data.has("useTheme"), fields: data.getAll("fields"), size: Number(data.get("size")), margin: Number(data.get("margin")) };
     const id = config.querySelector("[data-profile-editor]").value;
     if (event.submitter.value === "duplicate") profile.name = (profile.name + " (copia)").slice(0, 80);
     await send({ action: "profile", id: event.submitter.value === "save" ? id : null, profile });

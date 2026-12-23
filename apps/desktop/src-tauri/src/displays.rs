@@ -165,6 +165,8 @@ impl Assignment {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Profile {
+    #[serde(default = "default_auto_open")]
+    use_theme: bool,
     name: String,
     fields: Vec<String>,
     font: String,
@@ -208,6 +210,7 @@ fn profiles() -> BTreeMap<String, Profile> {
         (
             id.into(),
             Profile {
+                use_theme: true,
                 name: name.into(),
                 fields: fields.iter().map(|field| (*field).into()).collect(),
                 font: "Segoe UI".into(),
@@ -358,6 +361,7 @@ pub(super) struct DisplayPanel {
     rescue_key: u8,
     hotkey_conflict: bool,
     projection_active: bool,
+    public_projection_active: bool,
 }
 
 #[cfg(windows)]
@@ -400,6 +404,7 @@ pub(super) fn display_panel(
         cursor: cursor_position(),
         rescue_key: preferences.rescue_key,
         hotkey_conflict: runtime.hotkey_conflict,
+        public_projection_active: projector_is_open(&app),
         projection_active: runtime.public_open
             || app
                 .get_webview_window("stage")

@@ -103,6 +103,7 @@ pub struct BibleVerse {
 #[serde(default)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceEntry {
+    pub theme: Option<PresentationTheme>,
     pub id: EntityId,
     pub source_id: Option<EntityId>,
     pub kind: ItemKind,
@@ -126,6 +127,7 @@ pub struct ServiceEntry {
 impl Default for ServiceEntry {
     fn default() -> Self {
         Self {
+            theme: None,
             id: Uuid::new_v4(),
             source_id: None,
             kind: ItemKind::CustomText,
@@ -170,6 +172,7 @@ pub enum TextAlignment {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 #[serde(rename_all = "camelCase")]
 pub struct PresentationTheme {
     pub background_color: String,
@@ -179,6 +182,12 @@ pub struct PresentationTheme {
     #[serde(default)]
     pub auto_font_size: bool,
     pub alignment: TextAlignment,
+    pub vertical_alignment: String,
+    pub margin_percent: u8,
+    pub bold: bool,
+    pub italic: bool,
+    pub line_height_percent: u16,
+    pub shadow: bool,
 }
 
 impl Default for PresentationTheme {
@@ -190,6 +199,12 @@ impl Default for PresentationTheme {
             font_size_px: 64,
             auto_font_size: false,
             alignment: TextAlignment::Center,
+            vertical_alignment: "center".into(),
+            margin_percent: 5,
+            bold: true,
+            italic: false,
+            line_height_percent: 130,
+            shadow: true,
         }
     }
 }
@@ -213,7 +228,37 @@ impl PresentationTheme {
         if !(24..=120).contains(&self.font_size_px) {
             return Err("El tamaño del texto debe estar entre 24 y 120 px".into());
         }
+        if self.margin_percent > 20
+            || !(100..=200).contains(&self.line_height_percent)
+            || !["top", "center", "bottom"].contains(&self.vertical_alignment.as_str())
+        {
+            return Err("Margen, interlineado o alineación vertical no válidos".into());
+        }
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StageSettings {
+    pub theme: PresentationTheme,
+    pub show_chords: bool,
+    pub show_next: bool,
+    pub show_notes: bool,
+}
+
+impl Default for StageSettings {
+    fn default() -> Self {
+        Self {
+            theme: PresentationTheme {
+                font_size_px: 44,
+                background_color: "#15161b".into(),
+                ..Default::default()
+            },
+            show_chords: true,
+            show_next: true,
+            show_notes: true,
+        }
     }
 }
 
@@ -244,6 +289,8 @@ pub struct Cursor {
 #[serde(default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {
+    pub theme_presets: std::collections::BTreeMap<String, PresentationTheme>,
+    pub stage_settings: StageSettings,
     pub version: u64,
     pub songs: Vec<Song>,
     pub service: Vec<ServiceEntry>,
@@ -603,6 +650,7 @@ impl AppSnapshot {
 
     pub fn add_song_record(&mut self, song: &Song) -> EntityId {
         let entry = ServiceEntry {
+            theme: None,
             id: Uuid::new_v4(),
             source_id: Some(song.id),
             kind: ItemKind::Song,
@@ -636,6 +684,7 @@ impl AppSnapshot {
         }
         let id = Uuid::new_v4();
         self.service.push(ServiceEntry {
+            theme: None,
             id,
             source_id: None,
             kind: ItemKind::CustomText,
@@ -670,6 +719,7 @@ impl AppSnapshot {
         }
         let id = Uuid::new_v4();
         self.service.push(ServiceEntry {
+            theme: None,
             id,
             source_id: None,
             kind: ItemKind::Image,
@@ -713,6 +763,7 @@ impl AppSnapshot {
         }
         let id = Uuid::new_v4();
         self.service.push(ServiceEntry {
+            theme: None,
             id,
             source_id: None,
             kind,
@@ -844,6 +895,7 @@ impl AppSnapshot {
         }
         let id = Uuid::new_v4();
         Ok(ServiceEntry {
+            theme: None,
             id,
             source_id: None,
             kind: ItemKind::Bible,
@@ -932,6 +984,43 @@ impl AppSnapshot {
     pub fn set_theme(&mut self, theme: PresentationTheme) -> Result<(), String> {
         theme.validate()?;
         self.theme = theme;
+        self.bump_version();
+        Ok(())
+    }
+
+    pub fn apply_theme(
+        &mut self,
+        theme: PresentationTheme,
+        entry_id: Option<EntityId>,
+        preset_name: Option<String>,
+    ) -> Result<(), String> {
+        theme.validate()?;
+        let name = preset_name.as_deref().map(str::trim);
+        if name.is_some_and(|name| {
+            name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control)
+        }) {
+            return Err("El nombre del tema debe tener entre 1 y 80 caracteres".into());
+        }
+        if let Some(id) = entry_id {
+            let entry = self
+                .service
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or("No se encontró el elemento del servicio")?;
+            entry.theme = Some(theme.clone());
+        } else {
+            self.theme = theme.clone();
+        }
+        if let Some(name) = name {
+            self.theme_presets.insert(name.to_owned(), theme);
+        }
+        self.bump_version();
+        Ok(())
+    }
+
+    pub fn set_stage_settings(&mut self, settings: StageSettings) -> Result<(), String> {
+        settings.theme.validate()?;
+        self.stage_settings = settings;
         self.bump_version();
         Ok(())
     }
@@ -1286,6 +1375,88 @@ mod tests {
 
     fn add_song(snapshot: &mut AppSnapshot, song_id: EntityId) -> EntityId {
         snapshot.add_song(song_id).expect("song should be addable")
+    }
+
+    #[test]
+    fn theme_presets_are_independent_and_invalid_updates_are_atomic() {
+        let mut snapshot = AppSnapshot::default();
+        let first = snapshot
+            .add_custom_text("Uno".into(), "Primera línea".into())
+            .unwrap();
+        let second = snapshot
+            .add_custom_text("Dos".into(), "Segunda línea".into())
+            .unwrap();
+        let theme = PresentationTheme {
+            italic: true,
+            margin_percent: 8,
+            line_height_percent: 150,
+            ..Default::default()
+        };
+        snapshot
+            .apply_theme(theme.clone(), Some(first), Some("Canto".into()))
+            .unwrap();
+        snapshot
+            .apply_theme(snapshot.theme_presets["Canto"].clone(), Some(second), None)
+            .unwrap();
+        snapshot
+            .apply_theme(
+                PresentationTheme::default(),
+                Some(first),
+                Some("Canto".into()),
+            )
+            .unwrap();
+        assert_eq!(snapshot.service[1].theme.as_ref(), Some(&theme));
+        assert_eq!(snapshot.theme, PresentationTheme::default());
+        let before = serde_json::to_value(&snapshot).unwrap();
+        assert!(snapshot
+            .apply_theme(theme.clone(), Some(Uuid::new_v4()), Some("Otro".into()))
+            .is_err());
+        assert!(snapshot
+            .apply_theme(theme.clone(), Some(first), Some(" ".into()))
+            .is_err());
+        let invalid = PresentationTheme {
+            margin_percent: 21,
+            ..theme.clone()
+        };
+        assert!(snapshot.apply_theme(invalid, None, None).is_err());
+        assert_eq!(serde_json::to_value(&snapshot).unwrap(), before);
+        let restored: AppSnapshot = serde_json::from_value(before).unwrap();
+        assert_eq!(restored.service[1].theme.as_ref(), Some(&theme));
+        assert!(restored.theme_presets.contains_key("Canto"));
+        let legacy: PresentationTheme = serde_json::from_str(r##"{"backgroundColor":"#000000","textColor":"#ffffff","fontFamily":"Arial","fontSizePx":64,"alignment":"center"}"##).unwrap();
+        assert_eq!(legacy.line_height_percent, 130);
+        assert!(legacy.bold);
+        assert_eq!(legacy.margin_percent, 5);
+    }
+
+    #[test]
+    fn stage_settings_validate_without_changing_public_theme() {
+        let mut snapshot = AppSnapshot::default();
+        assert!(snapshot.stage_settings.show_chords);
+        let settings = StageSettings {
+            show_chords: false,
+            show_notes: false,
+            theme: PresentationTheme {
+                font_size_px: 38,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        snapshot.set_stage_settings(settings.clone()).unwrap();
+        assert_eq!(snapshot.theme, PresentationTheme::default());
+        assert!(!snapshot.stage_settings.show_chords);
+        let invalid = StageSettings {
+            theme: PresentationTheme {
+                line_height_percent: 99,
+                ..Default::default()
+            },
+            ..settings
+        };
+        assert!(snapshot.set_stage_settings(invalid).is_err());
+        assert_eq!(snapshot.stage_settings.theme.font_size_px, 38);
+        let restored: AppSnapshot =
+            serde_json::from_slice(&serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        assert!(!restored.stage_settings.show_notes);
     }
 
     #[test]
